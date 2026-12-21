@@ -3,6 +3,8 @@ import type { AssetTemplate, PaintKind, Vec3, WorldObject } from "../shared/sche
 import type { WorldEngine } from "./world.ts";
 import type { WorldLibrary } from "./library.ts";
 import type { ForceKind as ForceInputKind } from "../shared/physics.ts";
+import { atmosphereSnapshot, normalizeWeather, sunElevation } from "../shared/atmosphere.ts";
+import type { Weather } from "../shared/schema.ts";
 
 export interface McpTool {
   name: string;
@@ -65,6 +67,18 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Create or upgrade a reusable asset template. Every instance updates in place and keeps its coordinates.",
     inputSchema: { type: "object", properties: { template: { type: "object" } }, required: ["template"] },
   },
+  { name: "get_atmosphere", description: "Return the current time of day, weather, sun, moon, and star visibility.", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "set_atmosphere",
+    description: "Set the time of day from 0 to 24 and/or the weather state.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeOfDay: { type: "number" },
+        weather: { type: "string", enum: ["clear", "partly_cloudy", "overcast", "misty_fog", "light_rain", "rainstorm", "snow_flurry", "fog", "rain", "snow"] },
+      },
+    },
+  },
   {
     name: "set_environment",
     description: "Set time of day, sun elevation, weather, and sky preset.",
@@ -73,7 +87,7 @@ export const MCP_TOOLS: McpTool[] = [
       properties: {
         timeOfDay: { type: "number" },
         sunElevation: { type: "number" },
-        weather: { type: "string", enum: ["clear", "fog", "rain", "snow"] },
+        weather: { type: "string", enum: ["clear", "fog", "rain", "snow", "partly_cloudy", "overcast", "misty_fog", "light_rain", "rainstorm", "snow_flurry"] },
         skyPreset: { type: "string" },
       },
     },
@@ -261,6 +275,27 @@ export async function callTool(
       return textResult({ templates: [...world.templates.values()] });
     case "register_or_upgrade_template":
       return textResult(world.registerOrUpgradeTemplate(args.template as AssetTemplate));
+    case "get_atmosphere": {
+      const weather = normalizeWeather(world.environment.weather);
+      return textResult(atmosphereSnapshot({
+        timeOfDay: world.environment.timeOfDay,
+        weather,
+        targetWeather: weather,
+        blend: 1,
+        blendSeconds: 60,
+        untilChange: 180,
+        epoch: world.environment.atmosphereEpoch ?? 0,
+      }));
+    }
+    case "set_atmosphere": {
+      const patch: { timeOfDay?: number; weather?: Weather; sunElevation?: number } = {};
+      if (typeof args.timeOfDay === "number") {
+        patch.timeOfDay = ((args.timeOfDay % 24) + 24) % 24;
+        patch.sunElevation = Math.max(4, sunElevation(patch.timeOfDay));
+      }
+      if (typeof args.weather === "string") patch.weather = normalizeWeather(args.weather);
+      return textResult(world.setEnvironment(patch));
+    }
     case "set_environment":
       return textResult(world.setEnvironment(args));
     case "sculpt_terrain":

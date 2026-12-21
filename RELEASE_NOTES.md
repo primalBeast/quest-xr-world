@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.11 — 2026-12-21
+
+Day and night cycle, stars, clouds, and changing weather.
+
+### Summary
+v0.5.11 runs a 30-minute day, starts at a random time and weather, and slowly shifts clouds, rain, snow, and fog.
+
 ## v0.5.10 — 2026-12-21
 
 Whole-world physics, destruction, and restore.

@@ -616,7 +616,11 @@ export class WorldEngine {
 
   setEnvironment(patch: Partial<EnvironmentState>): EnvironmentState {
     return this.mutate(() => {
-      this.environment = { ...this.environment, ...patch };
+      this.environment = {
+        ...this.environment,
+        ...patch,
+        atmosphereEpoch: (this.environment.atmosphereEpoch ?? 0) + 1,
+      };
       return this.environment;
     });
   }

@@ -25,6 +25,8 @@ import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import { DebrisField } from "./debris.ts";
 import type { DebrisBody, ForceKind } from "../shared/physics.ts";
+import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
+import { createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
 
 type Mode = "building" | "playing";
@@ -76,10 +78,15 @@ sun.shadow.bias = -0.00025;
 scene.add(sun);
 scene.add(sun.target);
 
+const skyRig = createSkyRig(scene);
+let atmosphere: AtmosphereState = createAtmosphere();
+let seenAtmosphereEpoch = 0;
+let atmosphereReady = false;
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(700, 24, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    depthWrite: false,
     uniforms: {
       top: { value: new THREE.Color("#6f9ec8") },
       bottom: { value: new THREE.Color("#f0c89a") },
@@ -274,28 +281,56 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
   }
+  adoptServerAtmosphere();
   applyEnvironment();
   fillTemplates();
   drawMap();
 }
 
-function applyEnvironment() {
-  if (!state) return;
-  const t = state.environment.timeOfDay / 24;
-  const elev = THREE.MathUtils.degToRad(state.environment.sunElevation);
-  const azim = t * Math.PI * 2;
+function applyEnvironment(lightning = 0) {
+  const snap = atmosphereSnapshot(atmosphere);
+  const weather = normalizeWeather(snap.weather);
+  const elev = THREE.MathUtils.degToRad(Math.max(8, snap.sunElevation > 0 ? snap.sunElevation : snap.moonElevation));
+  const azim = snap.sunElevation > 0 ? ((atmosphere.timeOfDay - 6) / 12) * Math.PI : ((atmosphere.timeOfDay - 18) / 12) * Math.PI;
   sun.position.set(Math.cos(azim) * 60, Math.sin(elev) * 70 + 8, Math.sin(azim) * 60);
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
-  const weather = state.environment.weather;
-  const fogDensity = weather === "fog" ? 0.028 : weather === "rain" ? 0.014 : weather === "snow" ? 0.012 : 0.0065;
+  const fogDensity = weather === "misty_fog" ? 0.03 : weather === "rainstorm" ? 0.016 : weather === "light_rain" ? 0.012 : weather === "snow_flurry" ? 0.011 : 0.0065;
   (scene.fog as THREE.FogExp2).density = fogDensity;
-  const night = state.environment.timeOfDay < 6 || state.environment.timeOfDay > 19;
-  renderer.toneMappingExposure = night ? 0.62 : 1.05;
-  hemi.intensity = night ? 0.38 : 1.05;
-  sun.intensity = night ? 0.4 : 2.35;
+  const night = snap.sunElevation <= 0;
+  renderer.toneMappingExposure = (night ? 0.98 : 1.05) + lightning * 0.45;
+  hemi.intensity = night ? 0.92 : 1.05;
+  sun.intensity = night ? 1.15 : 2.35;
+  sun.color.set(night ? "#c5d7f2" : snap.sunElevation < 18 ? "#ffc48a" : "#ffe2b0");
+  const palette = skyPalette(atmosphere.timeOfDay, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
-  top.uniforms.top.value.set(night ? "#0b1730" : weather === "fog" ? "#9aafc0" : "#6ea8d8");
-  top.uniforms.bottom.value.set(night ? "#1a2438" : "#d7e6f2");
+  top.uniforms.top.value.set(palette.top);
+  top.uniforms.bottom.value.set(palette.bottom);
+  (scene.fog as THREE.FogExp2).color.set(palette.bottom);
+  const badge = document.getElementById("sky-badge");
+  if (badge) {
+    const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
+    badge.textContent = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
+  }
+}
+
+function adoptServerAtmosphere() {
+  if (!state) return;
+  const epoch = state.environment.atmosphereEpoch ?? 0;
+  if (!atmosphereReady) {
+    atmosphereReady = true;
+    seenAtmosphereEpoch = epoch;
+    return;
+  }
+  if (epoch <= seenAtmosphereEpoch) return;
+  seenAtmosphereEpoch = epoch;
+  atmosphere = {
+    ...atmosphere,
+    timeOfDay: state.environment.timeOfDay,
+    weather: normalizeWeather(state.environment.weather),
+    targetWeather: normalizeWeather(state.environment.weather),
+    blend: 1,
+    epoch,
+  };
 }
 
 function fillTemplates() {
@@ -1803,7 +1838,10 @@ renderer.setAnimationLoop((time) => {
   const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
-  setTreeWind(clock);
+  atmosphere = stepAtmosphere(atmosphere, dt);
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z);
+  applyEnvironment(skyNow.lightning);
+  setTreeWind(clock * skyNow.wind);
   if (christmasWorld) updateChristmas(christmasWorld, clock, dt);
   animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
