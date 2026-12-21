@@ -108,6 +108,12 @@ describe("biome rules", () => {
 });
 
 describe("downhill water", () => {
+  it("caps oversized sculpt radii instead of walking unbounded chunks", () => {
+    const { world } = tempWorld();
+    const chunks = world.sculptTerrain(0, 0, 10_000, 1, "raise");
+    expect(chunks.length).toBeLessThan(20);
+  });
+
   it("flows downhill and never climbs the heightfield", () => {
     const rules = defaultBiomeRules();
     const deltas = new Map();

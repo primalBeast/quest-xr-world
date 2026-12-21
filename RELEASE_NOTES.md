@@ -1,5 +1,22 @@
 # Release Notes
 
+## v0.1.1 — 2026-12-21
+
+Hardened live world control while keeping the same Quest, desktop, and MCP workflow.
+
+### Summary
+v0.1.1 keeps object coordinates and the v0.1.0 feature set, and tightens who can change the shared world, how template names are shown, and how large a single terrain edit can be.
+
+### Features
+- Signed-in builders and MCP clients with the app bearer token can edit the world
+- Visitor share links stay read-only on the server
+- Template names render as text
+- Terrain sculpt and paint radii are capped
+- Build-request text is length-limited and stripped of markup
+
+### MCP tools
+Same tool list as v0.1.0. Published MCP calls require `MCP_BEARER_TOKEN`.
+
 ## v0.1.0 — 2026-12-21
 
 First playable Quest 3 XR World: a stereoscopic infinite landscape that Grok can edit live over MCP.

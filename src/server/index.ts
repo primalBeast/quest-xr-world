@@ -10,6 +10,16 @@ import { openSqlite } from "./sqlite.ts";
 import { openWorld, type WorldEngine } from "./world.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
 import { sql, usingPostgres } from "./pg.ts";
+import { getIdentity } from "../../cursor/identity.ts";
+import {
+  createSession,
+  mcpAuthorized,
+  publishedApp,
+  readSession,
+  requireWriter,
+  sanitizeText,
+  type SessionRole,
+} from "./auth.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -65,13 +75,6 @@ async function readBody(req: IncomingMessage): Promise<string> {
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
-}
-
-function mcpAuthorized(req: IncomingMessage): boolean {
-  const token = process.env.MCP_BEARER_TOKEN?.trim() ?? "";
-  if (!token) return true;
-  const header = req.headers.authorization ?? "";
-  return header === `Bearer ${token}`;
 }
 
 function broadcast(message: unknown, except?: WebSocket): void {
@@ -205,12 +208,23 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { markdown: notes });
     return true;
   }
+  if (url.pathname === "/api/session" && req.method === "GET") {
+    const identity = await getIdentity(req);
+    const roleParam = url.searchParams.get("role");
+    const role: SessionRole = roleParam === "visitor" || roleParam === "cobuilder" ? roleParam : "builder";
+    const session = createSession(res, role, identity.verified ? identity.sub : "local");
+    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" });
+    return true;
+  }
   if (url.pathname === "/api/prefs" && req.method === "GET") {
-    const key = url.searchParams.get("user") ?? "local";
+    const identity = await getIdentity(req);
+    const key = identity.verified ? identity.sub : "local";
     json(res, 200, world.prefs.get(key) ?? defaultCameraRig());
     return true;
   }
   if (req.method === "POST" && url.pathname.startsWith("/api/")) {
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
     const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
     try {
       if (url.pathname === "/api/objects") {
@@ -246,11 +260,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         return true;
       }
       if (url.pathname === "/api/build-requests") {
-        json(res, 200, world.addBuildRequest(String(body.text ?? ""), body.position as Vec3));
+        json(res, 200, world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3));
         return true;
       }
       if (url.pathname === "/api/snapshots") {
-        json(res, 200, world.createSnapshot(String(body.name ?? "snapshot")));
+        json(res, 200, world.createSnapshot(sanitizeText(body.name ?? "snapshot", 80) || "snapshot"));
         return true;
       }
       if (url.pathname === "/api/snapshots/restore") {
@@ -266,11 +280,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         return true;
       }
       if (url.pathname === "/api/prefs") {
-        json(res, 200, world.savePrefs(String(body.user ?? "local"), body.rig as CameraRig));
+        json(res, 200, world.savePrefs(writer.sub, body.rig as CameraRig));
         return true;
       }
       if (url.pathname === "/api/landmarks") {
-        json(res, 200, world.addLandmark(String(body.name ?? "Landmark"), body.position as Vec3));
+        json(res, 200, world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3));
         return true;
       }
     } catch (error) {
@@ -311,9 +325,12 @@ async function serveStatic(url: URL, res: ServerResponse): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await hydrateFromPostgres().catch((error) => {
+  try {
+    await hydrateFromPostgres();
+  } catch (error) {
+    if (publishedApp()) throw error;
     console.error("postgres hydrate skipped", error instanceof Error ? error.message : error);
-  });
+  }
 
   const vite = isProd
     ? null
@@ -347,7 +364,8 @@ async function main(): Promise<void> {
   wss.on("connection", (socket, req) => {
     const url = new URL(req.url ?? "/ws", "http://localhost");
     const roleParam = url.searchParams.get("role");
-    const role = roleParam === "visitor" || roleParam === "cobuilder" ? roleParam : "builder";
+    const cookieRole = readSession(req)?.role;
+    const role = cookieRole ?? (roleParam === "visitor" || roleParam === "cobuilder" ? roleParam : "builder");
     const info: ClientInfo = {
       id: `user_${Math.random().toString(36).slice(2, 8)}`,
       role,

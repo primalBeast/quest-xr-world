@@ -20,7 +20,7 @@ await page.waitForTimeout(1500);
 const canvas = page.locator("#scene");
 await canvas.waitFor();
 const version = await page.locator("#version-badge").textContent();
-if (!version?.includes("0.1.0")) errors.push(`version badge was ${version}`);
+if (!version?.includes("0.1.1")) errors.push(`version badge was ${version}`);
 
 const pixels = await page.evaluate(() => {
   const canvas = document.querySelector("#scene");
@@ -61,7 +61,7 @@ await page.screenshot({ path: "/opt/cursor/artifacts/third_person_camera.png" })
 await page.click("#btn-notes");
 await page.waitForTimeout(200);
 const notes = await page.locator("#notes-body").textContent();
-if (!notes?.includes("v0.1.0")) errors.push("release notes missing v0.1.0");
+if (!notes?.includes("v0.1.1")) errors.push("release notes missing v0.1.1");
 await page.screenshot({ path: "/opt/cursor/artifacts/release_notes.png" });
 await page.keyboard.press("Escape");
 

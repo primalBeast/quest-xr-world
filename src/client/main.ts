@@ -135,6 +135,7 @@ function setStatus(text: string) {
 async function api(path: string, body?: unknown) {
   const res = await fetch(path, {
     method: body ? "POST" : "GET",
+    credentials: "include",
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -177,7 +178,13 @@ function fillTemplates() {
   if (!state) return;
   const select = $("template-select") as HTMLSelectElement;
   const current = select.value;
-  select.innerHTML = state.templates.map((item) => `<option value="${item.id}">${item.name}</option>`).join("");
+  select.replaceChildren();
+  for (const item of state.templates) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name;
+    select.append(option);
+  }
   if (current) select.value = current;
 }
 
@@ -523,6 +530,7 @@ function connectSocket() {
 async function boot() {
   $("version-badge").textContent = `v${APP_VERSION}`;
   $("mcp-url").textContent = `${location.origin}/mcp`;
+  await api(`/api/session?role=${encodeURIComponent(role)}`);
   const version = await api("/api/version");
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");

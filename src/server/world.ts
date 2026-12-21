@@ -341,9 +341,12 @@ export class WorldEngine {
   }
 
   registerOrUpgradeTemplate(template: AssetTemplate): AssetTemplate {
+    const id = String(template.id ?? "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
+    const name = String(template.name ?? "Template").replace(/[<>]/g, "").slice(0, 80);
+    if (!id) throw new Error("Template id required");
     return this.mutate(() => {
-      const existing = this.templates.get(template.id);
-      const next = { ...template, version: existing ? existing.version + 1 : template.version || 1 };
+      const existing = this.templates.get(id);
+      const next = { ...template, id, name, version: existing ? existing.version + 1 : template.version || 1 };
       this.templates.set(next.id, next);
       return next;
     });
@@ -364,11 +367,17 @@ export class WorldEngine {
   }
 
   sculptTerrain(x: number, z: number, radius: number, amount: number, mode: "raise" | "lower" | "smooth"): TerrainChunkDelta[] {
-    return this.mutate(() => sculptAt(this.terrain, x, z, radius, amount, mode, this.biomeRules));
+    const safeRadius = Math.min(24, Math.max(0.5, Number.isFinite(radius) ? radius : 6));
+    const safeAmount = Math.min(8, Math.max(0.05, Number.isFinite(amount) ? amount : 1.4));
+    if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error("Invalid sculpt coordinates");
+    return this.mutate(() => sculptAt(this.terrain, x, z, safeRadius, safeAmount, mode, this.biomeRules));
   }
 
   paintTerrain(x: number, z: number, radius: number, paint: PaintKind): TerrainChunkDelta[] {
-    return this.mutate(() => paintAt(this.terrain, x, z, radius, PAINT_INDEX[paint]));
+    const safeRadius = Math.min(24, Math.max(0.5, Number.isFinite(radius) ? radius : 5));
+    if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error("Invalid paint coordinates");
+    if (!(paint in PAINT_INDEX)) throw new Error("Unknown paint");
+    return this.mutate(() => paintAt(this.terrain, x, z, safeRadius, PAINT_INDEX[paint]));
   }
 
   addWaterSource(x: number, z: number, flow = 1): { source: WaterSource; path: ReturnType<typeof downhillFlow> } {
@@ -380,18 +389,24 @@ export class WorldEngine {
   }
 
   addLandmark(name: string, position: Vec3): Landmark {
+    const clean = String(name ?? "Landmark").replace(/[<>]/g, "").trim().slice(0, 80) || "Landmark";
     return this.mutate(() => {
-      const landmark = { id: createId("mark"), name, position };
+      const landmark = { id: createId("mark"), name: clean, position };
       this.landmarks.set(landmark.id, landmark);
       return landmark;
     });
   }
 
   addBuildRequest(text: string, position: Vec3): BuildRequest {
+    const clean = String(text ?? "").replace(/[<>]/g, "").trim().slice(0, 500);
+    if (!clean) throw new Error("Build request text required");
+    if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
+      throw new Error("Build request needs a finite position");
+    }
     return this.mutate(() => {
       const request: BuildRequest = {
         id: createId("build"),
-        text,
+        text: clean,
         position,
         status: "pending",
         createdAt: nowIso(),
