@@ -22,29 +22,36 @@ type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const params = new URLSearchParams(location.search);
-const role = params.get("role") === "visitor" || params.get("role") === "cobuilder" ? params.get("role")! : "builder";
-if (role === "visitor") document.body.classList.add("visitor");
+const invite = params.get("invite") ?? "";
+let role = "builder";
+const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-renderer.setSize(innerWidth, innerHeight);
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !mobile,
+  alpha: false,
+  preserveDrawingBuffer: true,
+  powerPreference: "high-performance",
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75));
+renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !mobile;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xc5d7e6, 0.0065);
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.08, 900);
-camera.position.set(0, 8, 14);
+scene.fog = new THREE.FogExp2(0xc5d7e6, 0.0038);
+const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, viewportHeight()), 0.12, 1200);
+camera.position.set(0, 12, 28);
 
 const hemi = new THREE.HemisphereLight(0xd7ebff, 0x5a6844, 1.05);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.15);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 180;
 sun.shadow.camera.left = -50;
@@ -63,26 +70,35 @@ const sky = new THREE.Mesh(
       top: { value: new THREE.Color("#6ea8d8") },
       bottom: { value: new THREE.Color("#d7e6f2") },
     },
-    vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
+    vertexShader: `precision highp float; varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `precision highp float; varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
   }),
 );
 scene.add(sky);
 
 const maps = makeSurfaceMaps();
 const terrainMaterial = makeTerrainMaterial(maps);
-const waterMaterial = new THREE.MeshPhysicalMaterial({
-  color: "#2a6f96",
-  map: maps.water,
-  roughness: 0.08,
-  metalness: 0.12,
-  transmission: 0.35,
-  transparent: true,
-  opacity: 0.86,
-  clearcoat: 0.8,
-  clearcoatRoughness: 0.12,
-  envMapIntensity: 1.1,
-});
+const waterMaterial = mobile
+  ? new THREE.MeshStandardMaterial({
+      color: "#2a6f96",
+      map: maps.water,
+      roughness: 0.12,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.88,
+    })
+  : new THREE.MeshPhysicalMaterial({
+      color: "#2a6f96",
+      map: maps.water,
+      roughness: 0.08,
+      metalness: 0.12,
+      transmission: 0.35,
+      transparent: true,
+      opacity: 0.86,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.1,
+    });
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envRT = pmrem.fromScene(scene, 0.04);
@@ -91,8 +107,11 @@ scene.environment = envRT.texture;
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 1, 1), waterMaterial);
+ocean.rotation.x = -Math.PI / 2;
+ocean.receiveShadow = true;
 const vegGroup = new THREE.Group();
-scene.add(terrainGroup, objectGroup, waterGroup, vegGroup);
+scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, ocean);
 const avatar = createCharacter();
 scene.add(avatar);
 
@@ -124,6 +143,24 @@ let turnMode: "smooth" | "snap" = "smooth";
 const userKey = localStorage.getItem("qxr-user") ?? `user_${Math.random().toString(36).slice(2, 8)}`;
 localStorage.setItem("qxr-user", userKey);
 
+function viewportWidth() {
+  return Math.max(1, Math.round(window.visualViewport?.width ?? innerWidth));
+}
+
+function viewportHeight() {
+  return Math.max(1, Math.round(window.visualViewport?.height ?? innerHeight));
+}
+
+function resizeRenderer() {
+  const width = viewportWidth();
+  const height = viewportHeight();
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height, false);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+}
+
 function $(id: string) {
   return document.getElementById(id)!;
 }
@@ -147,6 +184,7 @@ function applyState(next: WorldState, paths?: WaterPath[]) {
   state = next;
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
+  ocean.position.y = next.biomeRules.waterLevel;
   rebuildObjects();
   rebuildWater();
   refreshChunks(true);
@@ -303,6 +341,7 @@ function rebuildVegetation() {
 function maybeShiftOrigin() {
   if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
   origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
+  ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
   refreshChunks(true);
   rebuildObjects();
   rebuildWater();
@@ -530,7 +569,9 @@ function connectSocket() {
 async function boot() {
   $("version-badge").textContent = `v${APP_VERSION}`;
   $("mcp-url").textContent = `${location.origin}/mcp`;
-  await api(`/api/session?role=${encodeURIComponent(role)}`);
+  const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
+  role = session.role;
+  document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
   const version = await api("/api/version");
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");
@@ -538,16 +579,20 @@ async function boot() {
   const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
   if (spawn) {
     player.x = spawn.position.x;
-    player.z = spawn.position.z + 6;
+    player.z = spawn.position.z;
   }
-  player.y = groundY(player.x, player.z);
-  player.yaw = Math.atan2(-(6 - player.x), -(-4 - player.z));
-  player.pitch = -0.06;
-  rig.azimuth = 0.18;
+  player.y = Math.max(groundY(player.x, player.z), (world.biomeRules?.waterLevel ?? 1.6) + 2.2);
+  player.yaw = Math.atan2(-(4 - player.x), -(62 - player.z));
+  player.pitch = -0.18;
+  rig.azimuth = 0.12;
+  rig.distance = mobile ? 5.4 : 4.2;
   mapPan = { x: player.x, z: player.z };
   drawMap();
-  const prefs = await api(`/api/prefs?user=${userKey}`);
+  const prefs = await api("/api/prefs");
   rig = { ...defaultCameraRig(), ...prefs };
+  document.body.classList.toggle("third", rig.mode === "third");
+  $("camera-toggle").textContent = rig.mode === "first" ? "1st Person" : "3rd Person";
+  avatar.visible = rig.mode === "third";
   syncRigInputs();
   const notes = await api("/api/release-notes");
   $("notes-body").textContent = notes.markdown;
@@ -565,6 +610,16 @@ async function boot() {
       // polling is a fallback when the socket drops
     }
   }, 1500);
+}
+
+function setPanelCollapsed(id: string, collapsed: boolean) {
+  const panel = $(id);
+  panel.classList.toggle("collapsed", collapsed);
+  const button = panel.querySelector<HTMLButtonElement>("[data-collapse]");
+  if (button) {
+    button.textContent = collapsed ? "Expand" : "Collapse";
+    button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
 }
 
 function syncRigInputs() {
@@ -585,8 +640,22 @@ function bindUi() {
     rig.mode = rig.mode === "first" ? "third" : "first";
     document.body.classList.toggle("third", rig.mode === "third");
     $("camera-toggle").textContent = rig.mode === "first" ? "1st Person" : "3rd Person";
-    await api("/api/prefs", { user: userKey, rig });
+    if (rig.mode === "third" && mobile) setPanelCollapsed("camera-panel", true);
+    avatar.visible = rig.mode === "third";
+    await api("/api/prefs", { rig });
   };
+  document.querySelectorAll<HTMLButtonElement>("[data-collapse]").forEach((button) => {
+    button.onclick = () => {
+      const id = button.dataset.collapse!;
+      const panel = $(id);
+      setPanelCollapsed(id, !panel.classList.contains("collapsed"));
+    };
+  });
+  if (mobile) {
+    setPanelCollapsed("build-panel", true);
+    setPanelCollapsed("comfort-panel", true);
+    setPanelCollapsed("camera-panel", true);
+  }
   $("btn-vr").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
     const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
@@ -614,7 +683,8 @@ function bindUi() {
     if (!dialog.open) dialog.showModal();
   };
   $("btn-share").onclick = async () => {
-    const url = `${location.origin}${location.pathname}?role=visitor`;
+    const inviteInfo = await api("/api/invites", { role: "visitor" });
+    const url = `${location.origin}${location.pathname}?invite=${encodeURIComponent(inviteInfo.token)}`;
     await navigator.clipboard.writeText(url).catch(() => undefined);
     $("btn-share").textContent = "Visitor link copied";
   };
@@ -748,11 +818,10 @@ addEventListener("keydown", (event) => {
   if (event.code === "KeyE" && turnMode === "snap") player.yaw -= Math.PI / 6;
 });
 addEventListener("keyup", (event) => keys.delete(event.code));
-addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+addEventListener("resize", resizeRenderer);
+window.visualViewport?.addEventListener("resize", resizeRenderer);
+new ResizeObserver(resizeRenderer).observe(document.documentElement);
+resizeRenderer();
 
 let last = performance.now();
 let mapTimer = 0;

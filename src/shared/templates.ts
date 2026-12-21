@@ -78,6 +78,18 @@ export const DEFAULT_TEMPLATES: AssetTemplate[] = [
     light: { color: "#ffcc77", intensity: 2.4, distance: 16 },
   },
   {
+    id: "dock",
+    name: "Shore Dock",
+    category: "building",
+    version: 1,
+    lod: [{ level: 0, maxDistance: 160, primitive: "box" }],
+    color: "#8a6238",
+    roughness: 0.82,
+    metalness: 0.04,
+    interactive: false,
+    movable: false,
+  },
+  {
     id: "crate",
     name: "Wooden Crate",
     category: "prop",

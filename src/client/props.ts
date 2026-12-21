@@ -161,6 +161,24 @@ export function createProp(
     toggle.position.set(0, 1.2, 0.05);
     toggle.name = "switch-toggle";
     group.add(plate, toggle);
+  } else if (template.id === "dock") {
+    const plankMat = new THREE.MeshStandardMaterial({ map: maps.wood, color: "#8a6238", roughness: 0.84, metalness: 0.03 });
+    for (let i = 0; i < 7; i++) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.42), plankMat);
+      plank.position.set(0, 0.55, i * 0.48 - 1.4);
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      group.add(plank);
+    }
+    for (const x of [-1.0, 1.0]) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.11, 1.3, 8),
+        new THREE.MeshStandardMaterial({ map: maps.bark, color: "#5a3b24", roughness: 0.9, metalness: 0.02 }),
+      );
+      post.position.set(x, 0.2, 1.5);
+      post.castShadow = true;
+      group.add(post);
+    }
   } else if (template.movable || template.lod[0]?.primitive === "crate") {
     const crate = new THREE.Mesh(
       new THREE.BoxGeometry(0.8, 0.8, 0.8),

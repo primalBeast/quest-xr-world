@@ -40,13 +40,24 @@ function sign(value: string): string {
   return createHmac("sha256", cookieSecret).update(value).digest("hex");
 }
 
-function parseCookies(req: IncomingMessage): Record<string, string> {
+function safeDecode(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+export function parseCookies(req: IncomingMessage): Record<string, string> {
   const header = String(req.headers.cookie ?? "");
   const out: Record<string, string> = {};
   for (const part of header.split(";")) {
     const idx = part.indexOf("=");
     if (idx < 0) continue;
-    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    const key = part.slice(0, idx).trim();
+    const decoded = safeDecode(part.slice(idx + 1).trim());
+    if (!key || decoded == null) continue;
+    out[key] = decoded;
   }
   return out;
 }
@@ -77,16 +88,18 @@ export async function requireWriter(
   res: ServerResponse,
   json: (res: ServerResponse, status: number, body: unknown) => void,
 ): Promise<{ sub: string } | null> {
+  if (bearerMatches(req)) return { sub: "mcp" };
+  const identity = await getIdentity(req);
+  if (!identity.verified) {
+    json(res, 401, { error: "unauthorized" });
+    return null;
+  }
   const session = readSession(req);
-  if (session?.role === "visitor") {
+  if (!session || session.sub !== identity.sub || session.role === "visitor") {
     json(res, 403, { error: "visitor sessions are read-only" });
     return null;
   }
-  if (bearerMatches(req)) return { sub: "mcp" };
-  const identity = await getIdentity(req);
-  if (identity.verified) return { sub: identity.sub };
-  json(res, 401, { error: "unauthorized" });
-  return null;
+  return { sub: identity.sub };
 }
 
 export function sanitizeText(value: unknown, max = 500): string {

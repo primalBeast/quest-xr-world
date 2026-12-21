@@ -11,8 +11,8 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+html, body { margin: 0; height: 100%; height: 100dvh; overflow: hidden; background: #6ea8d8; color: var(--text); }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; display: block; touch-action: none; }
 
 #topbar, #status-bar, #build-panel, #play-hud, #camera-panel, #comfort-panel, dialog {
   background: var(--panel);
@@ -49,6 +49,13 @@ select, textarea { width: 100%; padding: 6px; }
   position: fixed; right: 12px; z-index: 4; padding: 10px 12px; width: min(260px, calc(100vw - 24px));
 }
 #camera-panel { top: 64px; display: none; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel-head h2 { margin: 0; }
+.collapsed .panel-body,
+#build-panel.collapsed > :not(.panel-head),
+#camera-panel.collapsed > :not(.panel-head),
+#comfort-panel.collapsed > :not(.panel-head) { display: none !important; }
+#build-panel.collapsed { width: auto; max-height: none; }
 #comfort-panel { bottom: 56px; }
 #camera-panel label, #comfort-panel label, #build-panel label { display: grid; gap: 4px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 
@@ -78,6 +85,8 @@ body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
 
 @media (max-width: 800px) {
   #topbar { flex-direction: column; align-items: stretch; }
-  #build-panel { top: 148px; }
-  #camera-panel { top: auto; bottom: 150px; }
+  #build-panel { top: 148px; width: min(420px, calc(100vw - 24px)); }
+  #camera-panel, #comfort-panel { left: 12px; right: 12px; width: auto; }
+  #camera-panel { top: auto; bottom: 118px; }
+  #comfort-panel { bottom: 56px; }
 }

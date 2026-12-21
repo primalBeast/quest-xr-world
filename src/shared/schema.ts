@@ -158,10 +158,10 @@ export function defaultEnvironment(): EnvironmentState {
 export function defaultBiomeRules(): BiomeRules {
   return {
     seed: 1337,
-    treeLine: 28,
-    snowLine: 46,
+    treeLine: 26,
+    snowLine: 38,
     amplitude: 62,
-    waterLevel: 2.4,
+    waterLevel: 1.6,
   };
 }
 

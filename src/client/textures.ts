@@ -121,6 +121,10 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
          uniform sampler2D snowMap;`,
       )
       .replace(
+        "void main() {",
+        "precision highp float;\nvoid main() {",
+      )
+      .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
          vec4 rockSample = texture2D(rockMap, vMapUv * 0.7);

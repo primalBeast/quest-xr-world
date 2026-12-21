@@ -38,15 +38,31 @@ export function fbm(x: number, z: number, seed: number, octaves = 5): number {
   return sum / norm;
 }
 
+export function islandMask(x: number, z: number): number {
+  const dist = Math.hypot(x * 0.92, z * 1.05);
+  const wobble = (fbm(x / 70, z / 70, 41, 3) - 0.5) * 16;
+  const edge = 1 - smoothstep(58 + wobble, 96 + wobble, dist);
+  return edge * edge * (3 - 2 * edge);
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 export function baseHeight(x: number, z: number, rules: BiomeRules): number {
   const nx = x / 86;
   const nz = z / 86;
   const rolling = fbm(nx, nz, rules.seed, 5);
-  const ridges = 1 - Math.abs(fbm(nx * 0.55 + 12, nz * 0.55 - 7, rules.seed + 91, 4) * 2 - 1);
-  const mountains = Math.pow(ridges, 2.1);
   const detail = fbm(x / 18, z / 18, rules.seed + 3, 3);
-  const basin = Math.exp(-((x * x + z * z) / 1800));
-  return rolling * rules.amplitude * 0.42 + mountains * rules.amplitude * 0.78 + detail * 2.4 - 6 - basin * 10;
+  const mask = islandMask(x, z);
+  const peak = Math.exp(-(((x - 28) ** 2 + (z - 6) ** 2) / 620));
+  const meadow = 5.2 + rolling * 7.5 + detail * 1.6;
+  const alpine = peak * 36;
+  const land = meadow + alpine;
+  const oceanFloor = rules.waterLevel - 5.5 - fbm(x / 40, z / 40, rules.seed + 17, 3) * 2.2;
+  const shoreBlend = mask;
+  return oceanFloor * (1 - shoreBlend) + land * shoreBlend;
 }
 
 export function chunkKey(chunkX: number, chunkZ: number): string {

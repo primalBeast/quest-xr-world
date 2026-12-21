@@ -46,6 +46,7 @@ async function hydrateFromPostgres(): Promise<void> {
   if (rows[0]?.payload) {
     world.restoreFromState(JSON.parse(rows[0].payload));
   }
+  world.ensureIslandPreset();
 }
 
 async function persistPostgres(): Promise<void> {
@@ -93,10 +94,21 @@ function presence() {
   }));
 }
 
+let lastPersistError: string | null = null;
+
 world.onChange((event) => {
   broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? world.getState() : undefined });
-  void persistPostgres();
 });
+
+async function persistOrThrow(): Promise<void> {
+  try {
+    await persistPostgres();
+    lastPersistError = null;
+  } catch (error) {
+    lastPersistError = error instanceof Error ? error.message : "database write failed";
+    throw new Error(`World save failed: ${lastPersistError}`);
+  }
+}
 
 async function requestClientCapture(camera: unknown): Promise<string | undefined> {
   const client = [...clients.values()][0];
@@ -169,6 +181,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
         teleport: (position) => broadcast({ type: "teleport", position }),
         capture: requestClientCapture,
       });
+      await persistOrThrow();
     } else if (message.method === "ping") {
       result = {};
     } else {
@@ -187,7 +200,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname === "/api/version" && req.method === "GET") {
-    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision });
+    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError });
     return true;
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
@@ -210,10 +223,19 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   }
   if (url.pathname === "/api/session" && req.method === "GET") {
     const identity = await getIdentity(req);
-    const roleParam = url.searchParams.get("role");
-    const role: SessionRole = roleParam === "visitor" || roleParam === "cobuilder" ? roleParam : "builder";
+    const invite = url.searchParams.get("invite") ?? "";
+    const invited = invite ? world.consumeInvite(invite) : null;
+    const role: SessionRole = invited ?? (identity.verified ? "builder" : "visitor");
     const session = createSession(res, role, identity.verified ? identity.sub : "local");
-    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" });
+    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && identity.verified });
+    return true;
+  }
+  if (url.pathname === "/api/invites" && req.method === "POST") {
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
+    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    const role = body.role === "cobuilder" ? "cobuilder" : "visitor";
+    json(res, 200, world.createInvite(role));
     return true;
   }
   if (url.pathname === "/api/prefs" && req.method === "GET") {
@@ -227,68 +249,29 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     if (!writer) return true;
     const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
     try {
-      if (url.pathname === "/api/objects") {
-        json(res, 200, world.addObject(body as never));
-        return true;
-      }
-      if (url.pathname === "/api/objects/update") {
-        json(res, 200, world.updateObject(String(body.id), (body.patch ?? {}) as never));
-        return true;
-      }
-      if (url.pathname === "/api/objects/move") {
-        json(res, 200, world.moveObject(String(body.id), body.position as Vec3, body.rotation as never));
-        return true;
-      }
-      if (url.pathname === "/api/objects/delete") {
-        json(res, 200, world.deleteObject(String(body.id)));
-        return true;
-      }
-      if (url.pathname === "/api/environment") {
-        json(res, 200, world.setEnvironment(body));
-        return true;
-      }
-      if (url.pathname === "/api/terrain/sculpt") {
-        json(res, 200, world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise"));
-        return true;
-      }
-      if (url.pathname === "/api/terrain/paint") {
-        json(res, 200, world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never));
-        return true;
-      }
-      if (url.pathname === "/api/water") {
-        json(res, 200, world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1)));
-        return true;
-      }
-      if (url.pathname === "/api/build-requests") {
-        json(res, 200, world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3));
-        return true;
-      }
-      if (url.pathname === "/api/snapshots") {
-        json(res, 200, world.createSnapshot(sanitizeText(body.name ?? "snapshot", 80) || "snapshot"));
-        return true;
-      }
-      if (url.pathname === "/api/snapshots/restore") {
-        json(res, 200, world.restoreSnapshot(String(body.id)));
-        return true;
-      }
-      if (url.pathname === "/api/undo") {
-        json(res, 200, world.undo());
-        return true;
-      }
-      if (url.pathname === "/api/redo") {
-        json(res, 200, world.redo());
-        return true;
-      }
-      if (url.pathname === "/api/prefs") {
-        json(res, 200, world.savePrefs(writer.sub, body.rig as CameraRig));
-        return true;
-      }
-      if (url.pathname === "/api/landmarks") {
-        json(res, 200, world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3));
-        return true;
-      }
+      let result: unknown;
+      if (url.pathname === "/api/objects") result = world.addObject(body as never);
+      else if (url.pathname === "/api/objects/update") result = world.updateObject(String(body.id), (body.patch ?? {}) as never);
+      else if (url.pathname === "/api/objects/move") result = world.moveObject(String(body.id), body.position as Vec3, body.rotation as never);
+      else if (url.pathname === "/api/objects/delete") result = world.deleteObject(String(body.id));
+      else if (url.pathname === "/api/environment") result = world.setEnvironment(body);
+      else if (url.pathname === "/api/terrain/sculpt") result = world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
+      else if (url.pathname === "/api/terrain/paint") result = world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never);
+      else if (url.pathname === "/api/water") result = world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1));
+      else if (url.pathname === "/api/build-requests") result = world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3);
+      else if (url.pathname === "/api/snapshots") result = world.createSnapshot(sanitizeText(body.name ?? "snapshot", 80) || "snapshot");
+      else if (url.pathname === "/api/snapshots/restore") result = world.restoreSnapshot(String(body.id));
+      else if (url.pathname === "/api/undo") result = world.undo();
+      else if (url.pathname === "/api/redo") result = world.redo();
+      else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
+      else if (url.pathname === "/api/landmarks") result = world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3);
+      else return false;
+      await persistOrThrow();
+      json(res, 200, result);
+      return true;
     } catch (error) {
-      json(res, 400, { error: error instanceof Error ? error.message : "bad request" });
+      const message = error instanceof Error ? error.message : "bad request";
+      json(res, message.startsWith("World save failed") ? 500 : 400, { error: message });
       return true;
     }
   }
@@ -363,9 +346,8 @@ async function main(): Promise<void> {
   const wss = new WebSocketServer({ server, path: "/ws" });
   wss.on("connection", (socket, req) => {
     const url = new URL(req.url ?? "/ws", "http://localhost");
-    const roleParam = url.searchParams.get("role");
     const cookieRole = readSession(req)?.role;
-    const role = cookieRole ?? (roleParam === "visitor" || roleParam === "cobuilder" ? roleParam : "builder");
+    const role = cookieRole ?? "visitor";
     const info: ClientInfo = {
       id: `user_${Math.random().toString(36).slice(2, 8)}`,
       role,

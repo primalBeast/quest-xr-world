@@ -7,6 +7,7 @@ import { openWorld } from "../src/server/world.ts";
 import { callTool, MCP_TOOLS } from "../src/server/mcp.ts";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { biomeAt, canGrowTrees, sampleHeight } from "../src/shared/terrain.ts";
+import { parseCookies } from "../src/server/auth.ts";
 import { downhillFlow, isDownhill } from "../src/shared/water.ts";
 
 function tempWorld() {
@@ -16,6 +17,14 @@ function tempWorld() {
   const world = openWorld(db);
   return { dir, path, db, world };
 }
+
+describe("cookie parsing", () => {
+  it("ignores malformed cookie values instead of throwing", () => {
+    const cookies = parseCookies({ headers: { cookie: "qxr_session=%E0%A4%A; other=ok" } } as never);
+    expect(cookies.other).toBe("ok");
+    expect(cookies.qxr_session).toBeUndefined();
+  });
+});
 
 describe("MCP tools", () => {
   it("lists the required v0.1.0 tools", () => {
@@ -104,6 +113,24 @@ describe("biome rules", () => {
     }
     expect(foundAlpine).toBe(true);
     expect(foundForestBand).toBe(true);
+  });
+});
+
+describe("starter island", () => {
+  it("raises land around the origin and drops to ocean beyond the shore", () => {
+    const rules = defaultBiomeRules();
+    const deltas = new Map();
+    const center = sampleHeight(0, 0, rules, deltas);
+    const shore = sampleHeight(0, 120, rules, deltas);
+    expect(center).toBeGreaterThan(rules.waterLevel + 2);
+    expect(shore).toBeLessThan(rules.waterLevel);
+  });
+});
+
+describe("object validation", () => {
+  it("rejects objects without a finite position", () => {
+    const { world } = tempWorld();
+    expect(() => world.addObject({ templateId: "crate", position: { x: Number.NaN, y: 1, z: 1 } })).toThrow(/finite/);
   });
 });
 

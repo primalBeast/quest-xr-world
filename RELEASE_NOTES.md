@@ -1,5 +1,22 @@
 # Release Notes
 
+## v0.1.2 — 2026-12-21
+
+Starter island, iPhone Safari framing, and the remaining world-safety fixes.
+
+### Summary
+v0.1.2 opens on a realistic island surrounded by water, keeps infinite chunk streaming beyond that island, and fixes the mobile all-blue load plus third-person overlay covering the character.
+
+### Features
+- Default heightfield is a lush island with shoreline, meadows, trees, alpine peak, stream, dock, cabin, and rocks
+- Spawn stands on elevated island ground looking slightly down across props, shore, and sea
+- Mobile Safari WebGL sizing, shader precision, pixel-ratio clamp, and touch-look
+- Collapsible third-person and overlay panels, collapsed by default on narrow screens
+- Server-issued visitor invites, safe cookie parsing, validated object transforms, capped terrain edits, and surfaced database save errors
+
+### MCP tools
+Same tool list as v0.1.0.
+
 ## v0.1.1 — 2026-12-21
 
 Hardened live world control while keeping the same Quest, desktop, and MCP workflow.

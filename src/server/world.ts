@@ -32,11 +32,15 @@ import {
   worldToChunk,
 } from "../shared/terrain.ts";
 import { computeAllFlows, downhillFlow } from "../shared/water.ts";
+import { validateQuat, validateScale, validateVec3 } from "../shared/validate.ts";
 import type { SqliteDb } from "./sqlite.ts";
 
 const MAX_OBJECTS = 4000;
 const MAX_UNDO = 40;
 const MAX_SNAPSHOTS = 30;
+const MAX_TERRAIN_CHUNKS = 256;
+const WORLD_PRESET = "island-v2";
+const COORD_LIMIT = 100_000;
 
 export interface ViewpointCapture {
   requestId: string;
@@ -56,6 +60,7 @@ export class WorldEngine {
   terrain = new Map<string, TerrainChunkDelta>();
   buildRequests = new Map<string, BuildRequest>();
   prefs = new Map<string, CameraRig>();
+  invites = new Map<string, "visitor" | "cobuilder">();
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
@@ -112,34 +117,65 @@ export class WorldEngine {
       this.prefs.set(row.user_key, JSON.parse(row.payload) as CameraRig);
     }
 
-    if (this.templates.size === 0) this.seed();
+    const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
+    if (this.templates.size === 0 || preset !== WORLD_PRESET) this.seed();
   }
 
   private seed(): void {
+    this.templates.clear();
+    this.objects.clear();
+    this.landmarks.clear();
+    this.waterSources.clear();
+    this.terrain.clear();
+    this.buildRequests.clear();
+    this.biomeRules = defaultBiomeRules();
+    this.environment = defaultEnvironment();
     for (const template of DEFAULT_TEMPLATES) this.templates.set(template.id, structuredClone(template));
-    const spawnY = sampleHeight(0, 8, this.biomeRules, this.terrain);
-    const cabinY = sampleHeight(6, -4, this.biomeRules, this.terrain);
-    this.putObject(this.makeObject("cabin", "Trail Cabin", { x: 6, y: cabinY, z: -4 }));
-    this.putObject(this.makeObject("door", "Cabin Door", { x: 6, y: cabinY + 1.1, z: -1.55 }));
-    this.putObject(this.makeObject("lantern", "Porch Lantern", { x: 4.2, y: cabinY + 1.6, z: -1.4 }));
-    this.putObject(this.makeObject("switch", "Porch Switch", { x: 7.6, y: cabinY + 1.2, z: -1.5 }));
-    this.putObject(this.makeObject("crate", "Supply Crate", { x: 2.4, y: spawnY + 0.4, z: 3.2 }));
-    this.putObject(this.makeObject("granite-rock", "Camp Rock", { x: -3.5, y: sampleHeight(-3.5, 2, this.biomeRules, this.terrain), z: 2 }));
+    const spawn = this.findSpawn();
+    const cabinY = sampleHeight(8, 10, this.biomeRules, this.terrain);
+    const dockY = Math.max(sampleHeight(4, 62, this.biomeRules, this.terrain), this.biomeRules.waterLevel + 0.15);
+    this.putObject(this.makeObject("cabin", "Shore Cabin", { x: 8, y: cabinY, z: 10 }));
+    this.putObject(this.makeObject("door", "Cabin Door", { x: 8, y: cabinY + 1.1, z: 12.4 }));
+    this.putObject(this.makeObject("lantern", "Porch Lantern", { x: 6.2, y: cabinY + 1.6, z: 12.5 }));
+    this.putObject(this.makeObject("switch", "Porch Switch", { x: 9.6, y: cabinY + 1.2, z: 12.5 }));
+    this.putObject(this.makeObject("crate", "Supply Crate", { x: 4.2, y: spawn.y + 0.4, z: 16 }));
+    this.putObject(this.makeObject("granite-rock", "Shore Rock", { x: -2.5, y: sampleHeight(-2.5, 54, this.biomeRules, this.terrain), z: 54 }));
+    this.putObject(this.makeObject("dock", "Shore Dock", { x: 4, y: dockY, z: 62 }));
     this.scatterStarterTrees();
-    this.landmarks.set("spawn", { id: "spawn", name: "Trailhead", position: { x: 0, y: spawnY, z: 8 } });
-    this.landmarks.set("cabin", { id: "cabin", name: "Trail Cabin", position: { x: 6, y: cabinY, z: -4 } });
-    const overlook = this.findElevation(34);
-    this.landmarks.set("overlook", { id: "overlook", name: "Alpine Overlook", position: overlook });
-    const spring = { id: "spring-1", x: -10, z: -12, flow: 1 };
+    this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: spawn });
+    this.landmarks.set("cabin", { id: "cabin", name: "Shore Cabin", position: { x: 8, y: cabinY, z: 10 } });
+    this.landmarks.set("dock", { id: "dock", name: "Shore Dock", position: { x: 4, y: dockY, z: 62 } });
+    const overlook = this.findElevation(this.biomeRules.treeLine + 6);
+    this.landmarks.set("overlook", { id: "overlook", name: "Alpine Peak", position: overlook });
+    const spring = { id: "spring-1", x: 10, z: -18, flow: 1 };
     this.waterSources.set(spring.id, spring);
     this.persistAll();
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "worldPreset",
+      WORLD_PRESET,
+    );
+  }
+
+  private findSpawn(): Vec3 {
+    let best = { x: 0, y: sampleHeight(0, 28, this.biomeRules, this.terrain), z: 28 };
+    for (let z = 16; z <= 34; z += 2) {
+      for (let x = -8; x <= 16; x += 2) {
+        const y = sampleHeight(x, z, this.biomeRules, this.terrain);
+        if (y > this.biomeRules.waterLevel + 3 && y < this.biomeRules.treeLine && y > best.y) {
+          best = { x, y, z };
+        }
+      }
+    }
+    return best;
   }
 
   private scatterStarterTrees(): void {
     let planted = 0;
     for (let z = -48; z <= 48 && planted < 46; z += 7) {
       for (let x = -48; x <= 48 && planted < 46; x += 7) {
-        if (Math.hypot(x - 6, z + 4) < 10) continue;
+        if (Math.hypot(x - 8, z - 10) < 10) continue;
+        if (Math.hypot(x - 12, z - 18) < 8) continue;
+        if (Math.hypot(x, z) > 70) continue;
         const height = sampleHeight(x, z, this.biomeRules, this.terrain);
         if (!canGrowTrees(height, this.biomeRules)) continue;
         const biome = biomeAt(x, z, this.biomeRules, this.terrain);
@@ -212,6 +248,11 @@ export class WorldEngine {
   restoreFromState(state: WorldState): void {
     this.restorePayload(JSON.stringify(state));
     this.revision = state.revision || this.revision;
+  }
+
+  ensureIslandPreset(): void {
+    const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
+    if (preset !== WORLD_PRESET) this.seed();
   }
 
   private restorePayload(payload: string): void {
@@ -297,10 +338,13 @@ export class WorldEngine {
   addObject(input: Partial<WorldObject> & { templateId: string; position: Vec3 }): WorldObject {
     if (this.objects.size >= MAX_OBJECTS) throw new Error("Object limit reached");
     if (!this.templates.has(input.templateId)) throw new Error(`Unknown template ${input.templateId}`);
+    const position = validateVec3(input.position, "position");
+    const rotation = input.rotation ? validateQuat(input.rotation) : undefined;
+    const scale = input.scale ? validateScale(input.scale) : undefined;
     return this.mutate(() => {
-      const object = this.makeObject(input.templateId, input.name ?? this.templates.get(input.templateId)!.name, input.position);
-      if (input.rotation) object.rotation = input.rotation;
-      if (input.scale) object.scale = input.scale;
+      const object = this.makeObject(input.templateId, input.name ?? this.templates.get(input.templateId)!.name, position);
+      if (rotation) object.rotation = rotation;
+      if (scale) object.scale = scale;
       if (input.props) object.props = input.props;
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
@@ -317,9 +361,9 @@ export class WorldEngine {
         ...current,
         ...patch,
         id: current.id,
-        position: patch.position ?? current.position,
-        rotation: patch.rotation ?? current.rotation,
-        scale: patch.scale ?? current.scale,
+        position: patch.position ? validateVec3(patch.position, "position") : current.position,
+        rotation: patch.rotation ? validateQuat(patch.rotation) : current.rotation,
+        scale: patch.scale ? validateScale(patch.scale) : current.scale,
         props: patch.props ?? current.props,
         updatedAt: nowIso(),
       };
@@ -329,7 +373,7 @@ export class WorldEngine {
   }
 
   moveObject(id: string, position: Vec3, rotation?: WorldObject["rotation"]): WorldObject {
-    return this.updateObject(id, { position, rotation });
+    return this.updateObject(id, { position: validateVec3(position, "position"), rotation: rotation ? validateQuat(rotation) : undefined });
   }
 
   deleteObject(id: string): { id: string } {
@@ -367,17 +411,54 @@ export class WorldEngine {
   }
 
   sculptTerrain(x: number, z: number, radius: number, amount: number, mode: "raise" | "lower" | "smooth"): TerrainChunkDelta[] {
+    const point = validateVec3({ x, y: 0, z }, "sculpt");
     const safeRadius = Math.min(24, Math.max(0.5, Number.isFinite(radius) ? radius : 6));
     const safeAmount = Math.min(8, Math.max(0.05, Number.isFinite(amount) ? amount : 1.4));
-    if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error("Invalid sculpt coordinates");
-    return this.mutate(() => sculptAt(this.terrain, x, z, safeRadius, safeAmount, mode, this.biomeRules));
+    this.assertTerrainBudget(point.x, point.z, safeRadius);
+    return this.mutate(() => {
+      const chunks = sculptAt(this.terrain, point.x, point.z, safeRadius, safeAmount, mode, this.biomeRules);
+      this.compactTerrain();
+      return chunks;
+    });
   }
 
   paintTerrain(x: number, z: number, radius: number, paint: PaintKind): TerrainChunkDelta[] {
+    const point = validateVec3({ x, y: 0, z }, "paint");
     const safeRadius = Math.min(24, Math.max(0.5, Number.isFinite(radius) ? radius : 5));
-    if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error("Invalid paint coordinates");
     if (!(paint in PAINT_INDEX)) throw new Error("Unknown paint");
-    return this.mutate(() => paintAt(this.terrain, x, z, safeRadius, PAINT_INDEX[paint]));
+    this.assertTerrainBudget(point.x, point.z, safeRadius);
+    return this.mutate(() => {
+      const chunks = paintAt(this.terrain, point.x, point.z, safeRadius, PAINT_INDEX[paint]);
+      this.compactTerrain();
+      return chunks;
+    });
+  }
+
+  private assertTerrainBudget(x: number, z: number, radius: number): void {
+    const minCX = Math.floor((x - radius) / CHUNK_SIZE);
+    const maxCX = Math.floor((x + radius) / CHUNK_SIZE);
+    const minCZ = Math.floor((z - radius) / CHUNK_SIZE);
+    const maxCZ = Math.floor((z + radius) / CHUNK_SIZE);
+    let added = 0;
+    for (let cz = minCZ; cz <= maxCZ; cz++) {
+      for (let cx = minCX; cx <= maxCX; cx++) {
+        if (!this.terrain.has(chunkKey(cx, cz))) added++;
+      }
+    }
+    if (this.terrain.size + added > MAX_TERRAIN_CHUNKS) {
+      throw new Error("Terrain edit limit reached");
+    }
+  }
+
+  private compactTerrain(): void {
+    for (const [key, chunk] of this.terrain) {
+      const heightsEmpty = !chunk.heights || chunk.heights.every((value) => Math.abs(value) < 1e-4);
+      const paintEmpty = !chunk.paint || chunk.paint.every((value) => value === 0);
+      if (heightsEmpty && paintEmpty) this.terrain.delete(key);
+    }
+    if (this.terrain.size > MAX_TERRAIN_CHUNKS) {
+      throw new Error("Terrain edit limit reached");
+    }
   }
 
   addWaterSource(x: number, z: number, flow = 1): { source: WaterSource; path: ReturnType<typeof downhillFlow> } {
@@ -474,6 +555,28 @@ export class WorldEngine {
     this.restorePayload(row.payload);
     this.bump();
     return this.getState();
+  }
+
+  createInvite(role: "visitor" | "cobuilder"): { token: string; role: "visitor" | "cobuilder" } {
+    const token = createId("invite");
+    this.invites.set(token, role);
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "invites",
+      JSON.stringify([...this.invites.entries()]),
+    );
+    return { token, role };
+  }
+
+  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+    if (this.invites.size === 0) {
+      const row = this.db.prepare("select value from world_meta where key = ?").get("invites") as { value: string } | undefined;
+      if (row?.value) {
+        for (const [key, role] of JSON.parse(row.value) as Array<[string, "visitor" | "cobuilder"]>) {
+          this.invites.set(key, role);
+        }
+      }
+    }
+    return this.invites.get(token) ?? null;
   }
 
   savePrefs(userKey: string, rig: CameraRig): CameraRig {
