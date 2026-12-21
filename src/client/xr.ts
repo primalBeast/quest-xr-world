@@ -44,6 +44,7 @@ export interface XrContext {
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
+  cycleWorld: () => Promise<void>;
 }
 
 interface ControllerState {
@@ -80,6 +81,7 @@ const MENU_BUTTONS = [
   "Undo",
   "Redo",
   "Exit VR",
+  "Worlds",
 ] as const;
 
 export function createXrSystem(ctx: XrContext) {
@@ -87,7 +89,7 @@ export function createXrSystem(ctx: XrContext) {
   const controllers: ControllerState[] = [];
   const menuCanvas = document.createElement("canvas");
   menuCanvas.width = 1024;
-  menuCanvas.height = 768;
+  menuCanvas.height = 820;
   const menuTexture = new THREE.CanvasTexture(menuCanvas);
   menuTexture.colorSpace = THREE.SRGBColorSpace;
   const menu = new THREE.Mesh(
@@ -263,7 +265,7 @@ export function createXrSystem(ctx: XrContext) {
   function buttonAt(uv?: THREE.Vector2): string | null {
     if (!uv) return null;
     const col = uv.x < 0.5 ? 0 : 1;
-    const row = Math.floor((1 - uv.y) * 10);
+    const row = Math.floor((1 - uv.y) * Math.ceil(MENU_BUTTONS.length / 2));
     return MENU_BUTTONS[row * 2 + col] ?? null;
   }
 
@@ -289,6 +291,7 @@ export function createXrSystem(ctx: XrContext) {
     if (button === "Undo") await ctx.undo();
     if (button === "Redo") await ctx.redo();
     if (button === "Exit VR") await ctx.renderer.xr.getSession()?.end();
+    if (button === "Worlds") await ctx.cycleWorld();
     drawMenu();
   }
 
@@ -303,7 +306,7 @@ export function createXrSystem(ctx: XrContext) {
       const col = index % 2;
       const row = Math.floor(index / 2);
       const x = 28 + col * 490;
-      const y = 28 + row * 72;
+      const y = 18 + row * 66;
       const active =
         label.toLowerCase() === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||

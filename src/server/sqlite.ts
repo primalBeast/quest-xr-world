@@ -57,6 +57,14 @@ create table if not exists user_prefs (
   user_key text primary key,
   payload text not null
 );
+create table if not exists saved_worlds (
+  id text primary key,
+  name text not null,
+  preset text not null,
+  updated_at text not null,
+  thumbnail text,
+  payload text not null
+);
 `;
 
 export function openSqlite(path: string): SqliteDb {

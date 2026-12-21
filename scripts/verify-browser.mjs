@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.3.0")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.4.0")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -49,6 +49,29 @@ async function runViewport(browser, name, viewport) {
   if (unique.size < 2 || allBlue) errors.push(`${name} initial view looks like a flat blue screen: ${JSON.stringify(sample.samples)}`);
   await page.screenshot({ path: `/opt/cursor/artifacts/${name}_island_load.png` });
 
+  if (name === "desktop") {
+    await page.click("#btn-worlds");
+    await page.waitForTimeout(600);
+    const cards = await page.locator(".world-card").count();
+    if (cards < 1) errors.push("world manager has no cards");
+    await page.screenshot({ path: "/opt/cursor/artifacts/world_manager.png" });
+    await page.click("#btn-worlds-close");
+    await page.click("#btn-close-world");
+    await page.waitForTimeout(700);
+    const thumb = await page.evaluate(async () => {
+      const data = await fetch("/api/worlds").then((res) => res.json());
+      return data.worlds.find((item) => item.id === data.activeId)?.thumbnail ?? "";
+    });
+    if (!String(thumb).startsWith("data:image/")) errors.push("close world did not save a screenshot thumbnail");
+    await page.screenshot({ path: "/opt/cursor/artifacts/world_manager_after_close.png" });
+    await page.click("#btn-worlds-close");
+  }
+  if (name === "mobile") {
+    await page.click("#btn-worlds");
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: "/opt/cursor/artifacts/mobile_world_manager.png" });
+    await page.click("#btn-worlds-close");
+  }
   if (name === "desktop") {
     const mapOpen = await page.evaluate(() => document.body.classList.contains("map-open"));
     if (!mapOpen) await page.click("#btn-map");

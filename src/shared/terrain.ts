@@ -57,7 +57,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function baseHeight(x: number, z: number, rules: BiomeRules): number {
+function islandHeight(x: number, z: number, rules: BiomeRules): number {
   const nx = x / 86;
   const nz = z / 86;
   const rolling = fbm(nx, nz, rules.seed, 5);
@@ -74,6 +74,38 @@ export function baseHeight(x: number, z: number, rules: BiomeRules): number {
     islet(x, z, -240, 190, 22, 5.5) +
     islet(x, z, 180, 230, 18, 4.8);
   return oceanFloor * (1 - mask) + land * mask + islets;
+}
+
+function localIsland(x: number, z: number, cx: number, cz: number, radius: number, peak: number, rules: BiomeRules): number {
+  const dist = Math.hypot(x - cx, z - cz);
+  const mask = 1 - smoothstep(radius * 0.62, radius, dist);
+  const ocean = rules.waterLevel - 5.4;
+  const land = rules.waterLevel + 2.4 + peak * Math.exp(-(dist * dist) / (radius * radius * 0.35));
+  return ocean * (1 - mask) + land * mask;
+}
+
+export function baseHeight(x: number, z: number, rules: BiomeRules): number {
+  const preset = rules.preset ?? "starter-island";
+  if (preset === "archipelago") {
+    return Math.max(
+      localIsland(x, z, 0, 0, 42, 8, rules),
+      localIsland(x, z, 78, 36, 30, 6, rules),
+      localIsland(x, z, -64, 48, 26, 5, rules),
+      localIsland(x, z, 36, -72, 34, 7, rules),
+    );
+  }
+  if (preset === "alpine-valley") {
+    const valley = Math.abs(x) / 38;
+    const floor = rules.waterLevel + 2.2 + fbm(x / 30, z / 40, rules.seed, 4) * 2.4;
+    const walls = Math.pow(Math.min(1.4, valley), 1.6) * 28;
+    const ridge = Math.exp(-(((x - 46) ** 2) / 500)) * 16;
+    return floor + walls + ridge;
+  }
+  if (preset === "calm-ocean") {
+    const bar = Math.exp(-((x * x + z * z) / 280));
+    return rules.waterLevel - 2.4 + bar * 5.4;
+  }
+  return islandHeight(x, z, rules);
 }
 
 export function chunkKey(chunkX: number, chunkZ: number): string {

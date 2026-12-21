@@ -17,6 +17,7 @@ import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMe
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
+import { WorldPreview } from "./worldPreview.ts";
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
@@ -573,6 +574,120 @@ function connectSocket() {
   };
 }
 
+let worldPreview: WorldPreview | null = null;
+let selectedWorldId = "";
+
+function captureThumb(): string {
+  renderer.render(scene, camera);
+  return canvas.toDataURL("image/jpeg", 0.55);
+}
+
+async function enterActiveWorld() {
+  const world = await api("/api/world");
+  applyState(world, world.waterPaths);
+  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
+  if (spawn) {
+    player.x = spawn.position.x;
+    player.z = spawn.position.z;
+  }
+  player.y = Math.max(groundY(player.x, player.z), (world.biomeRules?.waterLevel ?? 1.6) + 2.2);
+  player.yaw = Math.PI;
+  player.pitch = -0.12;
+}
+
+async function openWorldManager() {
+  const data = await api("/api/worlds");
+  selectedWorldId = data.activeId;
+  renderWorldGallery(data.worlds, data.activeId);
+  const manager = $("world-manager") as HTMLDialogElement;
+  if (!manager.open) manager.showModal();
+  if (!worldPreview) worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement);
+  await showWorldPreview(selectedWorldId);
+}
+
+async function showWorldPreview(id: string) {
+  const state = await api(`/api/worlds/preview?id=${encodeURIComponent(id)}`);
+  worldPreview?.show(state);
+  $("world-preview-label").textContent = `${state.worldName ?? "World"} · ${state.objects?.length ?? 0} objects`;
+}
+
+function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: string; updatedAt: string; thumbnail: string | null; objectCount: number }>, activeId: string) {
+  const gallery = $("world-gallery");
+  gallery.replaceChildren();
+  for (const world of worlds) {
+    const card = document.createElement("article");
+    card.className = `world-card${world.id === selectedWorldId ? " active" : ""}`;
+    if (world.thumbnail?.startsWith("data:image/")) {
+      const img = document.createElement("img");
+      img.src = world.thumbnail;
+      img.alt = "";
+      card.append(img);
+    } else {
+      const fallback = document.createElement("div");
+      fallback.className = "world-fallback";
+      card.append(fallback);
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const title = document.createElement("h3");
+    title.textContent = world.name;
+    const info = document.createElement("p");
+    info.textContent = `${world.preset} · ${world.objectCount} objects · ${new Date(world.updatedAt).toLocaleString()}`;
+    const actions = document.createElement("div");
+    actions.className = "world-actions";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = "Open";
+    open.onclick = async (event) => {
+      event.stopPropagation();
+      await api("/api/worlds/open", { id: world.id });
+      await enterActiveWorld();
+      ($("world-manager") as HTMLDialogElement).close();
+    };
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.textContent = "Rename";
+    rename.onclick = async (event) => {
+      event.stopPropagation();
+      const name = prompt("Rename world", world.name);
+      if (!name) return;
+      await api("/api/worlds/rename", { id: world.id, name });
+      await openWorldManager();
+    };
+    const dup = document.createElement("button");
+    dup.type = "button";
+    dup.textContent = "Duplicate";
+    dup.onclick = async (event) => {
+      event.stopPropagation();
+      await api("/api/worlds/duplicate", { id: world.id });
+      await openWorldManager();
+    };
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Delete";
+    del.onclick = async (event) => {
+      event.stopPropagation();
+      if (!confirm(`Delete ${world.name}?`)) return;
+      await api("/api/worlds/delete", { id: world.id });
+      await openWorldManager();
+    };
+    actions.append(open, rename, dup, del);
+    meta.append(title, info, actions);
+    card.append(meta);
+    card.onclick = async () => {
+      selectedWorldId = world.id;
+      renderWorldGallery(worlds, activeId);
+      await showWorldPreview(world.id);
+    };
+    gallery.append(card);
+  }
+}
+
+async function closeWorld() {
+  await api("/api/worlds/close", { thumbnail: captureThumb() });
+  await openWorldManager();
+}
+
 async function boot() {
   $("version-badge").textContent = `v${APP_VERSION}`;
   $("mcp-url").textContent = `${location.origin}/mcp`;
@@ -688,6 +803,19 @@ function bindUi() {
     audio.setMuted(!audio.muted);
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
   };
+  $("btn-worlds").onclick = () => openWorldManager();
+  $("btn-worlds-close").onclick = () => {
+    ($("world-manager") as HTMLDialogElement).close();
+  };
+  $("btn-close-world").onclick = () => closeWorld();
+  $("new-world-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = ($("new-world-name") as HTMLInputElement).value;
+    const preset = ($("new-world-preset") as HTMLSelectElement).value;
+    await api("/api/worlds", { name, preset });
+    await enterActiveWorld();
+    ($("world-manager") as HTMLDialogElement).close();
+  });
   $("btn-map").onclick = () => {
     document.body.classList.toggle("map-open");
     drawMap();
@@ -936,6 +1064,14 @@ const xrSystem = createXrSystem({
   },
   redo: async () => {
     await api("/api/redo", {});
+  },
+  cycleWorld: async () => {
+    const data = await api("/api/worlds");
+    const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
+    const next = data.worlds[(index + 1) % data.worlds.length];
+    if (!next) return;
+    await api("/api/worlds/open", { id: next.id });
+    await enterActiveWorld();
   },
   setSpeakPoint: (point) => {
     speakPoint = point;

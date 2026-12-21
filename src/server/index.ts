@@ -8,6 +8,7 @@ import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
 import { openSqlite } from "./sqlite.ts";
 import { openWorld, type WorldEngine } from "./world.ts";
+import { WorldLibrary } from "./library.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
 import { sql, usingPostgres } from "./pg.ts";
 import { getIdentity } from "../../cursor/identity.ts";
@@ -36,6 +37,8 @@ type ClientInfo = {
 
 const db = openSqlite(sqlitePath);
 const world = openWorld(db);
+const library = new WorldLibrary(db, world);
+if (!usingPostgres()) library.migrate();
 const clients = new Map<WebSocket, ClientInfo>();
 const sessions = new Map<string, { createdAt: number }>();
 
@@ -52,7 +55,14 @@ async function hydrateFromPostgres(): Promise<void> {
     world.ownerSub = parsed.ownerSub ?? world.ownerSub;
     for (const [sub, role] of parsed.roleGrants ?? []) world.roleGrants.set(sub, role);
   }
+  const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
+  if (catalog[0]?.payload) library.importCatalog(JSON.parse(catalog[0].payload));
+  else {
+    library.migrate();
+    library.saveActive();
+  }
   world.ensureIslandPreset();
+  library.saveActive();
   await persistPostgres();
 }
 
@@ -66,6 +76,11 @@ async function persistPostgres(): Promise<void> {
   await sql(
     "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
     ["access", JSON.stringify({ ownerSub: world.ownerSub, roleGrants: [...world.roleGrants.entries()] })],
+  );
+  library.saveActive();
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
+    ["catalog", JSON.stringify(library.exportCatalog())],
   );
 }
 
@@ -113,6 +128,7 @@ world.onChange((event) => {
 
 async function persistOrThrow(): Promise<void> {
   try {
+    library.saveActive();
     await persistPostgres();
     lastPersistError = null;
   } catch (error) {
@@ -191,6 +207,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
       result = await callTool(world, name, args, {
         teleport: (position) => broadcast({ type: "teleport", position }),
         capture: requestClientCapture,
+        library,
       });
       await persistOrThrow();
     } else if (message.method === "ping") {
@@ -215,7 +232,15 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
-    json(res, 200, { ...world.getState(), waterPaths: world.waterPaths(), prefsHint: true });
+    json(res, 200, { ...world.getState(), waterPaths: world.waterPaths(), prefsHint: true, activeWorldId: library.activeId });
+    return true;
+  }
+  if (url.pathname === "/api/worlds" && req.method === "GET") {
+    json(res, 200, { activeId: library.activeId, worlds: library.list() });
+    return true;
+  }
+  if (url.pathname === "/api/worlds/preview" && req.method === "GET") {
+    json(res, 200, library.preview(url.searchParams.get("id") ?? library.activeId));
     return true;
   }
   if (url.pathname === "/api/mcp-info" && req.method === "GET") {
@@ -278,6 +303,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       else if (url.pathname === "/api/redo") result = world.redo();
       else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
       else if (url.pathname === "/api/landmarks") result = world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3);
+      else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
+      else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
+      else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
+      else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));
+      else if (url.pathname === "/api/worlds/duplicate") result = library.duplicate(String(body.id ?? ""));
+      else if (url.pathname === "/api/worlds/delete") result = library.delete(String(body.id ?? ""));
+      else if (url.pathname === "/api/worlds/thumbnail") result = library.saveActive(typeof body.thumbnail === "string" ? body.thumbnail : null);
       else return false;
       await persistOrThrow();
       json(res, 200, result);

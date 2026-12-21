@@ -1,6 +1,7 @@
 import { APP_NAME, APP_VERSION } from "../shared/version.ts";
 import type { AssetTemplate, PaintKind, Vec3, WorldObject } from "../shared/schema.ts";
 import type { WorldEngine } from "./world.ts";
+import type { WorldLibrary } from "./library.ts";
 
 export interface McpTool {
   name: string;
@@ -16,6 +17,11 @@ const vec3 = {
 
 export const MCP_TOOLS: McpTool[] = [
   { name: "get_version", description: "Return app version, schema version, and world revision.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_worlds", description: "List saved worlds.", inputSchema: { type: "object", properties: {} } },
+  { name: "create_world", description: "Create and open a named world from a preset.", inputSchema: { type: "object", properties: { name: { type: "string" }, preset: { type: "string" } }, required: ["name"] } },
+  { name: "open_world", description: "Open a saved world by id.", inputSchema: { type: "object", properties: { worldId: { type: "string" } }, required: ["worldId"] } },
+  { name: "close_world", description: "Save and close the active world.", inputSchema: { type: "object", properties: {} } },
+  { name: "delete_world", description: "Delete a saved world.", inputSchema: { type: "object", properties: { worldId: { type: "string" } }, required: ["worldId"] } },
   { name: "get_world_state", description: "Return the full versioned world state.", inputSchema: { type: "object", properties: {} } },
   { name: "list_objects", description: "List placed world objects, optionally filtered by template.", inputSchema: { type: "object", properties: { templateId: { type: "string" } } } },
   {
@@ -165,9 +171,23 @@ export async function callTool(
   hooks?: {
     teleport?: (position: Vec3) => void;
     capture?: (payload: unknown) => Promise<string | undefined>;
+    library?: WorldLibrary;
   },
 ) {
+  if (typeof args.worldId === "string" && hooks?.library && args.worldId !== hooks.library.activeId && name !== "open_world" && name !== "delete_world") {
+    hooks.library.open(args.worldId);
+  }
   switch (name) {
+    case "list_worlds":
+      return textResult({ activeId: hooks?.library?.activeId, worlds: hooks?.library?.list() ?? [] });
+    case "create_world":
+      return textResult(hooks?.library?.create(String(args.name ?? "New World"), String(args.preset ?? "starter-island")));
+    case "open_world":
+      return textResult(hooks?.library?.open(String(args.worldId)));
+    case "close_world":
+      return textResult(hooks?.library?.close());
+    case "delete_world":
+      return textResult(hooks?.library?.delete(String(args.worldId)));
     case "get_version":
       return textResult({ name: APP_NAME, version: APP_VERSION, schemaVersion: world.getState().schemaVersion, revision: world.revision });
     case "get_world_state":

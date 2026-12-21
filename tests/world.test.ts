@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openSqlite } from "../src/server/sqlite.ts";
 import { openWorld } from "../src/server/world.ts";
+import { WorldLibrary } from "../src/server/library.ts";
 import { callTool, MCP_TOOLS } from "../src/server/mcp.ts";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { biomeAt, canGrowTrees, sampleHeight } from "../src/shared/terrain.ts";
@@ -138,6 +139,33 @@ describe("island migration", () => {
     const migrated = openWorld(openSqlite(path));
     expect([...migrated.objects.values()].some((object) => object.name === "Bradley Lantern")).toBe(true);
     expect(migrated.landmarks.get("spawn")?.name).toBe("Island Overlook");
+  });
+});
+
+describe("multi-world library", () => {
+  it("migrates the single world and keeps worlds independent across restart", () => {
+    const { path, db, world } = tempWorld();
+    const library = new WorldLibrary(db, world);
+    library.migrate();
+    const starter = library.list()[0];
+    expect(starter.name).toBe("Starter Island");
+    world.addObject({ templateId: "lantern", name: "Island Lamp", position: { x: 1, y: 3, z: 2 } });
+    library.saveActive();
+    const created = library.create("North Atoll", "archipelago");
+    world.addObject({ templateId: "crate", name: "Atoll Crate", position: { x: 4, y: 2, z: 4 } });
+    library.saveActive();
+    db.close();
+
+    const reopened = openSqlite(path);
+    const restored = openWorld(reopened);
+    const again = new WorldLibrary(reopened, restored);
+    again.migrate();
+    expect(again.list().map((item) => item.name).sort()).toEqual(["North Atoll", "Starter Island"]);
+    again.open(starter.id);
+    expect([...restored.objects.values()].some((object) => object.name === "Island Lamp")).toBe(true);
+    expect([...restored.objects.values()].some((object) => object.name === "Atoll Crate")).toBe(false);
+    again.open(created.id);
+    expect([...restored.objects.values()].some((object) => object.name === "Atoll Crate")).toBe(true);
   });
 });
 

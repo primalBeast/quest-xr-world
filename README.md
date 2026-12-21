@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.3.0**
+Current version: **0.4.0**
 
 ## What you get
 
@@ -49,6 +49,10 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 grip: grab and move the aimed object; right stick adjusts distance, A/B rotate, release saves the new position
 - Quest 3 X/Y: show or hide the left-wrist tool menu
 - Hand tracking: pinch uses the same select action as the trigger
+
+## Worlds
+
+Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, and Calm Ocean.
 
 ## Visitor links
 

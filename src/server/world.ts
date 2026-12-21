@@ -11,6 +11,7 @@ import {
   type CameraRig,
   type EnvironmentState,
   type Landmark,
+  type WorldPresetId,
   type PaintKind,
   type SnapshotMeta,
   type TerrainChunkDelta,
@@ -80,6 +81,9 @@ export class WorldEngine {
   invites = new Map<string, "visitor" | "cobuilder">();
   roleGrants = new Map<string, "builder" | "visitor" | "cobuilder">();
   ownerSub = "";
+  worldId = "";
+  worldName = "Starter Island";
+  thumbnail = "";
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
@@ -149,9 +153,19 @@ export class WorldEngine {
     this.waterSources.clear();
     this.terrain.clear();
     this.buildRequests.clear();
-    this.biomeRules = defaultBiomeRules();
+    const preset = this.biomeRules.preset ?? "starter-island";
+    this.biomeRules = { ...defaultBiomeRules(), preset, seed: preset === "starter-island" ? 1337 : 2000 + preset.length * 17 };
     this.environment = defaultEnvironment();
     for (const template of DEFAULT_TEMPLATES) this.templates.set(template.id, structuredClone(template));
+    if (preset !== "starter-island") {
+      const spawnY = sampleHeight(0, 8, this.biomeRules, this.terrain);
+      this.landmarks.set("spawn", { id: "spawn", name: "Start", position: { x: 0, y: spawnY, z: 8 } });
+      if (preset === "alpine-valley") {
+        this.waterSources.set("spring-1", { id: "spring-1", x: 0, z: -40, flow: 1 });
+      }
+      this.persistAll();
+      return;
+    }
     const spawn = this.findSpawn();
     const cabinY = sampleHeight(-2, 46, this.biomeRules, this.terrain);
     const dockY = Math.max(sampleHeight(0, 84, this.biomeRules, this.terrain), this.biomeRules.waterLevel + 0.2);
@@ -252,6 +266,11 @@ export class WorldEngine {
     return {
       schemaVersion: SCHEMA_VERSION,
       worldPreset: WORLD_PRESET,
+      worldId: this.worldId,
+      worldName: this.worldName,
+      startPreset: this.biomeRules.preset ?? "starter-island",
+      thumbnail: this.thumbnail,
+      updatedAt: nowIso(),
       revision: this.revision,
       environment: this.environment,
       biomeRules: this.biomeRules,
@@ -268,9 +287,19 @@ export class WorldEngine {
     return JSON.stringify(this.getState());
   }
 
+  resetToPreset(preset: WorldPresetId): void {
+    this.biomeRules = { ...defaultBiomeRules(), preset };
+    this.terrain.clear();
+    this.seed();
+  }
+
   restoreFromState(state: WorldState): void {
     this.restorePayload(JSON.stringify(state));
     this.revision = state.revision || this.revision;
+    this.worldId = state.worldId ?? this.worldId;
+    this.worldName = state.worldName ?? this.worldName;
+    this.thumbnail = state.thumbnail ?? this.thumbnail;
+    if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -306,6 +335,10 @@ export class WorldEngine {
     this.terrain = new Map(state.terrainChunks.map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
     this.buildRequests = new Map(state.buildRequests.map((item) => [item.id, item]));
     this.persistAll();
+  }
+
+  announce(): void {
+    this.bump();
   }
 
   private bump(): void {

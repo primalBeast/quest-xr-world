@@ -1,5 +1,21 @@
 # Release Notes
 
+## v0.4.0 — 2026-12-21
+
+Multiple saved worlds with a World Manager, screenshots, and a live 3D preview.
+
+### Summary
+v0.4.0 stores each world independently, migrates the existing island into Starter Island, and adds presets for Archipelago, Alpine Valley, and Calm Ocean.
+
+### Features
+- Create, open, close, rename, duplicate, and delete named worlds
+- World Manager cards with screenshot thumbnails and a rotatable mini 3D preview
+- MCP tools: `list_worlds`, `create_world`, `open_world`, `close_world`, `delete_world`
+- Existing world tools accept an optional `worldId`
+
+### MCP tools
+Previous tools plus `list_worlds`, `create_world`, `open_world`, `close_world`, and `delete_world`.
+
 ## v0.3.0 — 2026-12-21
 
 Native Quest 3 VR and mixed-reality building with controllers and hand tracking.

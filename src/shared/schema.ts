@@ -64,12 +64,15 @@ export interface EnvironmentState {
   skyPreset: string;
 }
 
+export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean";
+
 export interface BiomeRules {
   seed: number;
   treeLine: number;
   snowLine: number;
   amplitude: number;
   waterLevel: number;
+  preset?: WorldPresetId;
 }
 
 export interface Landmark {
@@ -118,6 +121,11 @@ export interface CameraRig {
 export interface WorldState {
   schemaVersion: typeof SCHEMA_VERSION;
   worldPreset?: string;
+  worldId?: string;
+  worldName?: string;
+  startPreset?: WorldPresetId;
+  thumbnail?: string;
+  updatedAt?: string;
   revision: number;
   environment: EnvironmentState;
   biomeRules: BiomeRules;
@@ -163,6 +171,7 @@ export function defaultBiomeRules(): BiomeRules {
     snowLine: 38,
     amplitude: 62,
     waterLevel: 1.15,
+    preset: "starter-island",
   };
 }
 
