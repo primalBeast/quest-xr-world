@@ -165,9 +165,10 @@ function setStatus(text: string) {
   $("status-sync").textContent = text;
 }
 
-async function api(path: string, body?: unknown) {
+async function api(path: string, body?: unknown, method?: string) {
+  const verb = method ?? (body ? "POST" : "GET");
   const res = await fetch(path, {
-    method: body ? "POST" : "GET",
+    method: verb,
     credentials: "include",
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -664,6 +665,45 @@ function captureThumb(): string {
   return canvas.toDataURL("image/jpeg", 0.55);
 }
 
+async function renderGrants() {
+  const list = $("grant-list");
+  list.hidden = false;
+  list.replaceChildren();
+  const title = document.createElement("p");
+  title.textContent = "Co-builders";
+  list.append(title);
+  try {
+    const data = await api("/api/grants");
+    const grants = (data.grants as Array<{ sub: string; role: string }>).filter((item) => item.role === "cobuilder");
+    if (!grants.length) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = "No co-builders yet.";
+      list.append(empty);
+      return;
+    }
+    for (const grant of grants) {
+      const row = document.createElement("p");
+      const label = document.createElement("span");
+      label.textContent = grant.sub;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.onclick = async () => {
+        await api("/api/grants", { sub: grant.sub }, "DELETE");
+        await renderGrants();
+      };
+      row.append(label, remove);
+      list.append(row);
+    }
+  } catch {
+    const failed = document.createElement("p");
+    failed.className = "hint";
+    failed.textContent = "Could not load co-builders.";
+    list.append(failed);
+  }
+}
+
 async function enterActiveWorld() {
   const world = await api("/api/world");
   applyState(world, world.waterPaths);
@@ -816,6 +856,7 @@ async function boot() {
       $("mcp-copy-status").textContent = "Could not load MCP token";
     }
   }
+  if (session.owner) await renderGrants();
   copy.onclick = async () => {
     const value = tokenField.value;
     if (!value) {

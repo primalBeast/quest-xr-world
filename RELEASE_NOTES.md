@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.5 — 2026-12-21
+
+Published API startup, health diagnostics, and tighter world access.
+
+### Summary
+v0.5.5 reconnects the published host to Postgres, adds a safe `/api/health` check, caches world loads, and limits saved-world details to signed-in visitors.
+
 ## v0.5.4 — 2026-12-21
 
 Serverless startup no longer loads local-only database and dev-server modules.

@@ -756,6 +756,17 @@ export class WorldEngine {
     return [...this.invites.entries()].map(([token, record]) => ({ token, ...record }));
   }
 
+  listGrants(): Array<{ sub: string; role: "builder" | "visitor" | "cobuilder" }> {
+    return [...this.roleGrants.entries()].map(([sub, role]) => ({ sub, role }));
+  }
+
+  revokeGrant(sub: string): boolean {
+    if (!sub || sub === this.ownerSub) return false;
+    const existed = this.roleGrants.delete(sub);
+    if (existed) this.saveAccess();
+    return existed;
+  }
+
   revokeInvite(token: string): boolean {
     this.loadInvites();
     const existed = this.invites.delete(token);

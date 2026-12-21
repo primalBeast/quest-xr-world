@@ -7,7 +7,7 @@ import { WorldLibrary } from "./library.ts";
 import { createMemoryStore, type WorldStore } from "./store.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
 import { randomBytes } from "node:crypto";
-import { sql, usingPostgres } from "./pg.ts";
+import { databaseUrl, sql, usingPostgres } from "./pg.ts";
 import { sampleHeight } from "../shared/terrain.ts";
 import { dragonRecipe, validateCompositeParts } from "../shared/composite.ts";
 import { getIdentity } from "../../cursor/identity.ts";
@@ -62,11 +62,21 @@ type StoredPose = {
 
 let storedPose: StoredPose | null = null;
 
+function parseJson<T>(raw: string | undefined): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
 async function loadStoredPose(): Promise<void> {
   if (!usingPostgres()) return;
   await sql(`create table if not exists player_pose (world_id text primary key, payload text not null, updated_at timestamptz not null default now())`);
   const rows = await sql<{ payload: string }>("select payload from player_pose where world_id = $1", [library.activeId || "active"]);
-  if (rows[0]?.payload) storedPose = JSON.parse(rows[0].payload) as StoredPose;
+  const parsed = parseJson<StoredPose>(rows[0]?.payload);
+  if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) storedPose = parsed;
 }
 
 async function saveStoredPose(pose: StoredPose): Promise<void> {
@@ -135,29 +145,49 @@ function ensureStore(): Promise<void> {
   return storeReady;
 }
 
+const HYDRATE_TTL_MS = 2000;
+let lastHydrateAt = 0;
+let lastBlobStamp = "";
+let cookieReady = false;
+let runtimePhase: "store" | "cookie" | "hydrate" | "pose" = "store";
+
+async function blobStamp(): Promise<string> {
+  const rows = await sql<{ updated_at: string | Date }>("select updated_at from world_blob where id = $1", ["main"]);
+  const stamp = rows[0]?.updated_at;
+  return stamp ? String(stamp) : "";
+}
+
 async function hydrateFromPostgres(): Promise<void> {
   if (!usingPostgres()) return;
   await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
   const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["main"]);
-  if (rows[0]?.payload) {
-    world.restoreFromState(JSON.parse(rows[0].payload));
-  }
+  const main = parseJson<Parameters<WorldEngine["restoreFromState"]>[0]>(rows[0]?.payload);
+  if (main) world.restoreFromState(main);
   const access = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["access"]);
-  if (access[0]?.payload) {
-    const parsed = JSON.parse(access[0].payload) as { ownerSub?: string; roleGrants?: Array<[string, "builder" | "visitor" | "cobuilder"]> };
+  const parsed = parseJson<{ ownerSub?: string; roleGrants?: Array<[string, "builder" | "visitor" | "cobuilder"]> }>(access[0]?.payload);
+  if (parsed) {
     world.ownerSub = parsed.ownerSub ?? world.ownerSub;
+    world.roleGrants.clear();
     for (const [sub, role] of parsed.roleGrants ?? []) world.roleGrants.set(sub, role);
   }
   const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
-  if (catalog[0]?.payload) library.importCatalog(JSON.parse(catalog[0].payload));
-  else {
+  const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
+  try {
+    if (imported?.worlds?.length) library.importCatalog(imported);
+    else {
+      library.migrate();
+      library.saveActive();
+    }
+  } catch {
     library.migrate();
     library.saveActive();
   }
   world.ensureIslandPreset();
   world.repairStarterIsland();
   library.saveActive();
-  if (!rows[0]?.payload) await persistPostgres();
+  if (!main) await persistPostgres();
+  lastBlobStamp = await blobStamp();
+  lastHydrateAt = Date.now();
 }
 
 async function persistPostgres(): Promise<void> {
@@ -176,6 +206,8 @@ async function persistPostgres(): Promise<void> {
     "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
     ["catalog", JSON.stringify(library.exportCatalog())],
   );
+  lastBlobStamp = await blobStamp();
+  lastHydrateAt = Date.now();
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -394,6 +426,18 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
   }
 }
 
+async function requireSignedIn(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  const identity = await getIdentity(req);
+  if (!identity.verified) {
+    json(res, 401, { error: "sign in required" });
+    return false;
+  }
+  return true;
+}
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname === "/api/version" && req.method === "GET") {
     json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
@@ -404,6 +448,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
+    if (!(await requireSignedIn(req, res))) return true;
     json(res, 200, { activeId: library.activeId, worlds: library.list() });
     return true;
   }
@@ -462,7 +507,25 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/worlds/preview" && req.method === "GET") {
+    if (!(await requireSignedIn(req, res))) return true;
     json(res, 200, library.preview(url.searchParams.get("id") ?? library.activeId));
+    return true;
+  }
+  if (url.pathname === "/api/grants" && (req.method === "GET" || req.method === "DELETE")) {
+    const identity = await getIdentity(req);
+    const session = readSession(req);
+    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
+      json(res, 403, { error: "owner only" });
+      return true;
+    }
+    if (req.method === "GET") {
+      json(res, 200, { grants: world.listGrants() });
+      return true;
+    }
+    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    const revoked = world.revokeGrant(String(body.sub ?? url.searchParams.get("sub") ?? ""));
+    await persistOrThrow();
+    json(res, 200, { revoked });
     return true;
   }
   if (url.pathname === "/api/mcp-token" && req.method === "GET") {
@@ -657,7 +720,10 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
 }
 
 async function ensureCookieSecret(): Promise<void> {
-  if (mcpToken() || !publishedApp()) return;
+  if (cookieReady || mcpToken() || !publishedApp()) {
+    cookieReady = true;
+    return;
+  }
   await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
   const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
   if (rows[0]?.payload) {
@@ -671,20 +737,65 @@ async function ensureCookieSecret(): Promise<void> {
   );
   const saved = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
   setCookieSecret(saved[0]?.payload ?? secret);
+  cookieReady = true;
 }
 
 export async function ensureRuntime(): Promise<void> {
+  runtimePhase = "store";
   await ensureStore();
   if (!usingPostgres()) return;
+  runtimePhase = "cookie";
   await ensureCookieSecret();
-  await hydrateFromPostgres();
+  runtimePhase = "hydrate";
+  const fresh = lastHydrateAt > 0 && Date.now() - lastHydrateAt < HYDRATE_TTL_MS;
+  if (!fresh) {
+    if (lastBlobStamp) {
+      await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+      const stamp = await blobStamp();
+      if (stamp && stamp === lastBlobStamp) lastHydrateAt = Date.now();
+      else await hydrateFromPostgres();
+    } else {
+      await hydrateFromPostgres();
+    }
+  }
+  runtimePhase = "pose";
   await loadStoredPose();
 }
 
+export async function handleHealth(res: ServerResponse): Promise<void> {
+  const flags = {
+    hasDatabaseUrl: Boolean(process.env.DATABASE_URL?.trim()),
+    hasPostgresUrl: Boolean(
+      process.env.POSTGRES_URL?.trim() ||
+      process.env.POSTGRES_PRISMA_URL?.trim() ||
+      process.env.POSTGRES_URL_NON_POOLING?.trim(),
+    ),
+    hasMcpToken: Boolean(mcpToken()),
+  };
+  try {
+    await ensureRuntime();
+    json(res, 200, { ok: true, version: APP_VERSION, ...flags });
+  } catch (error) {
+    const err = error as { code?: unknown; name?: unknown };
+    json(res, 503, {
+      ok: false,
+      version: APP_VERSION,
+      phase: runtimePhase,
+      code: typeof err.code === "string" || typeof err.code === "number" ? String(err.code) : undefined,
+      name: typeof err.name === "string" ? err.name : "Error",
+      ...flags,
+    });
+  }
+}
+
 export async function handleAppRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  await ensureRuntime();
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (!url.pathname.startsWith("/api") && url.pathname !== "/mcp") url.pathname = `/api${url.pathname.startsWith("/") ? "" : "/"}${url.pathname}`;
+  if (url.pathname === "/api/health" && req.method === "GET") {
+    await handleHealth(res);
+    return;
+  }
+  await ensureRuntime();
   if (url.pathname === "/mcp" || url.pathname === "/api/mcp") {
     await handleMcp(req, res);
     return;

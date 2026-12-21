@@ -31,6 +31,7 @@ describe("owner and mcp locks", () => {
     expect(world.resolveRole("visitor-9", null, true, false)).toBe("visitor");
     expect(world.ownerSub).toBe("");
     expect(isConfiguredOwner({ verified: true, sub: "user:other", email: "other@example.com" })).toBe(false);
+    expect(isConfiguredOwner({ verified: true, sub: "user:other", email: "owner@example.com" })).toBe(false);
   });
 
   it("treats unset NODE_ENV as production mode", () => {
