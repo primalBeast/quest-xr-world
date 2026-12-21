@@ -47,6 +47,7 @@ async function hydrateFromPostgres(): Promise<void> {
     world.restoreFromState(JSON.parse(rows[0].payload));
   }
   world.ensureIslandPreset();
+  await persistPostgres();
 }
 
 async function persistPostgres(): Promise<void> {
@@ -111,7 +112,7 @@ async function persistOrThrow(): Promise<void> {
 }
 
 async function requestClientCapture(camera: unknown): Promise<string | undefined> {
-  const client = [...clients.values()][0];
+  const client = [...clients.values()].find((item) => item.role !== "visitor");
   if (!client) return undefined;
   const requestId = `cap_${Date.now()}`;
   return await new Promise((resolve) => {
@@ -225,7 +226,12 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const identity = await getIdentity(req);
     const invite = url.searchParams.get("invite") ?? "";
     const invited = invite ? world.consumeInvite(invite) : null;
-    const role: SessionRole = invited ?? (identity.verified ? "builder" : "visitor");
+    const existing = readSession(req);
+    let role: SessionRole = "visitor";
+    if (invited === "visitor") role = "visitor";
+    else if (invited === "cobuilder" && identity.verified) role = "cobuilder";
+    else if (existing?.role === "visitor") role = "visitor";
+    else if (identity.verified) role = "builder";
     const session = createSession(res, role, identity.verified ? identity.sub : "local");
     json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && identity.verified });
     return true;
@@ -365,7 +371,7 @@ async function main(): Promise<void> {
           info.position = message.position as Vec3;
           broadcast({ type: "presence", presence: presence() }, socket);
         }
-        if (message.type === "capture-result" && typeof message.requestId === "string") {
+        if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {
           world.pendingCaptures.get(message.requestId)?.({
             requestId: message.requestId,
             imageDataUrl: typeof message.imageDataUrl === "string" ? message.imageDataUrl : undefined,

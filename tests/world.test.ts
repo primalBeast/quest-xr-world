@@ -121,9 +121,23 @@ describe("starter island", () => {
     const rules = defaultBiomeRules();
     const deltas = new Map();
     const center = sampleHeight(0, 0, rules, deltas);
-    const shore = sampleHeight(0, 120, rules, deltas);
+    const shore = sampleHeight(0, 150, rules, deltas);
+    const east = sampleHeight(150, 0, rules, deltas);
     expect(center).toBeGreaterThan(rules.waterLevel + 2);
     expect(shore).toBeLessThan(rules.waterLevel);
+    expect(east).toBeLessThan(rules.waterLevel);
+  });
+});
+
+describe("island migration", () => {
+  it("upgrades an older saved world and keeps custom objects", () => {
+    const { path, db, world } = tempWorld();
+    world.addObject({ templateId: "lantern", name: "Bradley Lantern", position: { x: 3, y: 4, z: 5 } });
+    db.prepare("delete from world_meta where key = ?").run("worldPreset");
+    db.close();
+    const migrated = openWorld(openSqlite(path));
+    expect([...migrated.objects.values()].some((object) => object.name === "Bradley Lantern")).toBe(true);
+    expect(migrated.landmarks.get("spawn")?.name).toBe("Island Overlook");
   });
 });
 

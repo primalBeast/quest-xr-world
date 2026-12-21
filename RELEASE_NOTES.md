@@ -1,5 +1,23 @@
 # Release Notes
 
+## v0.2.0 — 2026-12-21
+
+A visible starter island, a full visual overhaul, and a migration that upgrades saved worlds without dropping custom objects.
+
+### Summary
+v0.2.0 makes the starter island unmistakable in the 3D view and on the jump map, migrates older saved worlds to the island preset, and redesigns the world and interface.
+
+### Features
+- Island of about 110 m radius with sandy beaches, meadows, groves, an alpine peak, stream, dock, and surrounding ocean
+- Saved worlds from earlier versions migrate to the island preset and keep user-placed objects
+- Jump map opens fitted to the whole island and ocean, with a directional player marker
+- Animated reflective water, golden-hour lighting, richer terrain blending, and a better third-person character
+- Frosted glass HUD with collapsible map and tool panels
+- Invite tokens use cryptographic randomness; visitor sessions stay visitors; capture replies are limited to builder sessions; landmarks, water, templates, and build requests are capped
+
+### MCP tools
+Same tool list as v0.1.0.
+
 ## v0.1.2 — 2026-12-21
 
 Starter island, iPhone Safari framing, and the remaining world-safety fixes.

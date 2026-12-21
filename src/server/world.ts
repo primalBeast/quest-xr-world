@@ -39,7 +39,24 @@ const MAX_OBJECTS = 4000;
 const MAX_UNDO = 40;
 const MAX_SNAPSHOTS = 30;
 const MAX_TERRAIN_CHUNKS = 256;
-const WORLD_PRESET = "island-v2";
+const WORLD_PRESET = "island-v4";
+const MAX_LANDMARKS = 200;
+const MAX_WATER = 64;
+const MAX_TEMPLATES = 128;
+const MAX_BUILD_REQUESTS = 200;
+const STARTER_NAMES = new Set([
+  "Trail Cabin",
+  "Shore Cabin",
+  "Cabin Door",
+  "Porch Lantern",
+  "Porch Switch",
+  "Supply Crate",
+  "Camp Rock",
+  "Shore Rock",
+  "Shore Dock",
+  "Pine",
+  "Oak",
+]);
 const COORD_LIMIT = 100_000;
 
 export interface ViewpointCapture {
@@ -118,7 +135,8 @@ export class WorldEngine {
     }
 
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
-    if (this.templates.size === 0 || preset !== WORLD_PRESET) this.seed();
+    if (this.templates.size === 0) this.seed();
+    else if (preset !== WORLD_PRESET) this.migrateToIsland();
   }
 
   private seed(): void {
@@ -132,22 +150,23 @@ export class WorldEngine {
     this.environment = defaultEnvironment();
     for (const template of DEFAULT_TEMPLATES) this.templates.set(template.id, structuredClone(template));
     const spawn = this.findSpawn();
-    const cabinY = sampleHeight(8, 10, this.biomeRules, this.terrain);
-    const dockY = Math.max(sampleHeight(4, 62, this.biomeRules, this.terrain), this.biomeRules.waterLevel + 0.15);
-    this.putObject(this.makeObject("cabin", "Shore Cabin", { x: 8, y: cabinY, z: 10 }));
-    this.putObject(this.makeObject("door", "Cabin Door", { x: 8, y: cabinY + 1.1, z: 12.4 }));
-    this.putObject(this.makeObject("lantern", "Porch Lantern", { x: 6.2, y: cabinY + 1.6, z: 12.5 }));
-    this.putObject(this.makeObject("switch", "Porch Switch", { x: 9.6, y: cabinY + 1.2, z: 12.5 }));
-    this.putObject(this.makeObject("crate", "Supply Crate", { x: 4.2, y: spawn.y + 0.4, z: 16 }));
-    this.putObject(this.makeObject("granite-rock", "Shore Rock", { x: -2.5, y: sampleHeight(-2.5, 54, this.biomeRules, this.terrain), z: 54 }));
-    this.putObject(this.makeObject("dock", "Shore Dock", { x: 4, y: dockY, z: 62 }));
+    const cabinY = sampleHeight(-2, 46, this.biomeRules, this.terrain);
+    const dockY = Math.max(sampleHeight(0, 84, this.biomeRules, this.terrain), this.biomeRules.waterLevel + 0.2);
+    this.putObject(this.makeObject("cabin", "Shore Cabin", { x: -2, y: cabinY, z: 46 }));
+    this.putObject(this.makeObject("door", "Cabin Door", { x: -2, y: cabinY + 1.1, z: 48.4 }));
+    this.putObject(this.makeObject("lantern", "Porch Lantern", { x: -3.8, y: cabinY + 1.6, z: 48.5 }));
+    this.putObject(this.makeObject("switch", "Porch Switch", { x: -0.4, y: cabinY + 1.2, z: 48.5 }));
+    this.putObject(this.makeObject("crate", "Supply Crate", { x: 2.2, y: spawn.y + 0.4, z: 54 }));
+    this.putObject(this.makeObject("granite-rock", "Shore Rock", { x: 8, y: sampleHeight(8, 74, this.biomeRules, this.terrain), z: 74 }));
+    this.putObject(this.makeObject("dock", "Shore Dock", { x: 0, y: dockY, z: 84 }));
+    this.putObject(this.makeObject("crate", "Cove Rowboat", { x: 4, y: this.biomeRules.waterLevel + 0.15, z: 92 }));
     this.scatterStarterTrees();
     this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: spawn });
-    this.landmarks.set("cabin", { id: "cabin", name: "Shore Cabin", position: { x: 8, y: cabinY, z: 10 } });
-    this.landmarks.set("dock", { id: "dock", name: "Shore Dock", position: { x: 4, y: dockY, z: 62 } });
+    this.landmarks.set("cabin", { id: "cabin", name: "Shore Cabin", position: { x: -2, y: cabinY, z: 46 } });
+    this.landmarks.set("dock", { id: "dock", name: "Shore Dock", position: { x: 0, y: dockY, z: 84 } });
     const overlook = this.findElevation(this.biomeRules.treeLine + 6);
     this.landmarks.set("overlook", { id: "overlook", name: "Alpine Peak", position: overlook });
-    const spring = { id: "spring-1", x: 10, z: -18, flow: 1 };
+    const spring = { id: "spring-1", x: 18, z: -6, flow: 1.2 };
     this.waterSources.set(spring.id, spring);
     this.persistAll();
     this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
@@ -157,11 +176,11 @@ export class WorldEngine {
   }
 
   private findSpawn(): Vec3 {
-    let best = { x: 0, y: sampleHeight(0, 28, this.biomeRules, this.terrain), z: 28 };
-    for (let z = 16; z <= 34; z += 2) {
-      for (let x = -8; x <= 16; x += 2) {
+    let best = { x: -10, y: sampleHeight(-10, 58, this.biomeRules, this.terrain), z: 58 };
+    for (let z = 52; z <= 68; z += 2) {
+      for (let x = -20; x <= 6; x += 2) {
         const y = sampleHeight(x, z, this.biomeRules, this.terrain);
-        if (y > this.biomeRules.waterLevel + 3 && y < this.biomeRules.treeLine && y > best.y) {
+        if (y > this.biomeRules.waterLevel + 2.2 && y < this.biomeRules.waterLevel + 7) {
           best = { x, y, z };
         }
       }
@@ -173,8 +192,8 @@ export class WorldEngine {
     let planted = 0;
     for (let z = -48; z <= 48 && planted < 46; z += 7) {
       for (let x = -48; x <= 48 && planted < 46; x += 7) {
-        if (Math.hypot(x - 8, z - 10) < 10) continue;
-        if (Math.hypot(x - 12, z - 18) < 8) continue;
+        if (Math.hypot(x + 2, z - 46) < 10) continue;
+        if (Math.hypot(x + 10, z - 58) < 8) continue;
         if (Math.hypot(x, z) > 70) continue;
         const height = sampleHeight(x, z, this.biomeRules, this.terrain);
         if (!canGrowTrees(height, this.biomeRules)) continue;
@@ -216,7 +235,7 @@ export class WorldEngine {
       position,
       rotation: identityQuat(),
       scale: defaultScale(),
-      props: {},
+      props: { starter: true },
       createdAt: stamp,
       updatedAt: stamp,
     };
@@ -229,6 +248,7 @@ export class WorldEngine {
   getState(): WorldState {
     return {
       schemaVersion: SCHEMA_VERSION,
+      worldPreset: WORLD_PRESET,
       revision: this.revision,
       environment: this.environment,
       biomeRules: this.biomeRules,
@@ -248,11 +268,28 @@ export class WorldEngine {
   restoreFromState(state: WorldState): void {
     this.restorePayload(JSON.stringify(state));
     this.revision = state.revision || this.revision;
+    if (state.worldPreset) {
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "worldPreset",
+        state.worldPreset,
+      );
+    } else {
+      this.db.prepare("delete from world_meta where key = ?").run("worldPreset");
+    }
   }
 
   ensureIslandPreset(): void {
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
-    if (preset !== WORLD_PRESET) this.seed();
+    if (preset !== WORLD_PRESET) this.migrateToIsland();
+  }
+
+  private migrateToIsland(): void {
+    const custom = [...this.objects.values()].filter((object) => object.props?.starter !== true && !STARTER_NAMES.has(object.name));
+    this.seed();
+    for (const object of custom) {
+      this.objects.set(object.id, object);
+    }
+    this.persistAll();
   }
 
   private restorePayload(payload: string): void {
@@ -345,7 +382,7 @@ export class WorldEngine {
       const object = this.makeObject(input.templateId, input.name ?? this.templates.get(input.templateId)!.name, position);
       if (rotation) object.rotation = rotation;
       if (scale) object.scale = scale;
-      if (input.props) object.props = input.props;
+      object.props = input.props ?? {};
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
       this.objects.set(object.id, object);
@@ -385,6 +422,9 @@ export class WorldEngine {
   }
 
   registerOrUpgradeTemplate(template: AssetTemplate): AssetTemplate {
+    if (!this.templates.has(String(template.id ?? "")) && this.templates.size >= MAX_TEMPLATES) {
+      throw new Error("Template limit reached");
+    }
     const id = String(template.id ?? "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
     const name = String(template.name ?? "Template").replace(/[<>]/g, "").slice(0, 80);
     if (!id) throw new Error("Template id required");
@@ -462,6 +502,7 @@ export class WorldEngine {
   }
 
   addWaterSource(x: number, z: number, flow = 1): { source: WaterSource; path: ReturnType<typeof downhillFlow> } {
+    if (this.waterSources.size >= MAX_WATER) throw new Error("Water source limit reached");
     return this.mutate(() => {
       const source = { id: createId("water"), x, z, flow };
       this.waterSources.set(source.id, source);
@@ -470,6 +511,7 @@ export class WorldEngine {
   }
 
   addLandmark(name: string, position: Vec3): Landmark {
+    if (this.landmarks.size >= MAX_LANDMARKS) throw new Error("Landmark limit reached");
     const clean = String(name ?? "Landmark").replace(/[<>]/g, "").trim().slice(0, 80) || "Landmark";
     return this.mutate(() => {
       const landmark = { id: createId("mark"), name: clean, position };
@@ -479,6 +521,7 @@ export class WorldEngine {
   }
 
   addBuildRequest(text: string, position: Vec3): BuildRequest {
+    if (this.buildRequests.size >= MAX_BUILD_REQUESTS) throw new Error("Build request limit reached");
     const clean = String(text ?? "").replace(/[<>]/g, "").trim().slice(0, 500);
     if (!clean) throw new Error("Build request text required");
     if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {

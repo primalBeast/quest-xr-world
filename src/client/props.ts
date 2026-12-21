@@ -163,6 +163,14 @@ export function createProp(
     group.add(plate, toggle);
   } else if (template.id === "dock") {
     const plankMat = new THREE.MeshStandardMaterial({ map: maps.wood, color: "#8a6238", roughness: 0.84, metalness: 0.03 });
+    const boat = new THREE.Mesh(
+      new THREE.SphereGeometry(0.7, 12, 8),
+      new THREE.MeshStandardMaterial({ map: maps.wood, color: "#6d4a2c", roughness: 0.7, metalness: 0.04 }),
+    );
+    boat.scale.set(1.6, 0.35, 0.7);
+    boat.position.set(2.2, 0.15, 0.4);
+    boat.name = "rowboat";
+    group.add(boat);
     for (let i = 0; i < 7; i++) {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.42), plankMat);
       plank.position.set(0, 0.55, i * 0.48 - 1.4);
@@ -215,19 +223,31 @@ export function createProp(
 
 export function createCharacter(): THREE.Group {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.28, 0.9, 6, 12),
-    new THREE.MeshStandardMaterial({ color: "#3d5c4a", roughness: 0.7, metalness: 0.05 }),
-  );
-  body.position.y = 0.95;
-  body.castShadow = true;
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.2, 16, 12),
-    new THREE.MeshStandardMaterial({ color: "#d2b39a", roughness: 0.65, metalness: 0.02 }),
-  );
-  head.position.y = 1.7;
-  head.castShadow = true;
-  group.add(body, head);
+  const cloth = new THREE.MeshStandardMaterial({ color: "#2f4f46", roughness: 0.62, metalness: 0.04 });
+  const skin = new THREE.MeshStandardMaterial({ color: "#d7b49a", roughness: 0.58, metalness: 0.02 });
+  const pants = new THREE.MeshStandardMaterial({ color: "#24343c", roughness: 0.7, metalness: 0.03 });
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.52, 6, 12), cloth);
+  torso.position.y = 1.18;
+  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), pants);
+  hips.position.y = 0.86;
+  hips.scale.set(1.05, 0.7, 0.8);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), skin);
+  head.position.y = 1.68;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 10), new THREE.MeshStandardMaterial({ color: "#2a211c", roughness: 0.8 }));
+  hair.position.y = 1.74;
+  hair.scale.set(1, 0.7, 1);
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.52, 4, 8), pants);
+    leg.position.set(side * 0.1, 0.42, 0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 8), cloth);
+    arm.position.set(side * 0.3, 1.16, 0);
+    arm.rotation.z = side * 0.18;
+    group.add(leg, arm);
+  }
+  group.add(torso, hips, head, hair);
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh) child.castShadow = true;
+  });
   group.name = "player-avatar";
   return group;
 }

@@ -39,10 +39,17 @@ export function fbm(x: number, z: number, seed: number, octaves = 5): number {
 }
 
 export function islandMask(x: number, z: number): number {
-  const dist = Math.hypot(x * 0.92, z * 1.05);
-  const wobble = (fbm(x / 70, z / 70, 41, 3) - 0.5) * 16;
-  const edge = 1 - smoothstep(58 + wobble, 96 + wobble, dist);
+  const dist = Math.hypot(x * 0.96, z * 1.02);
+  const wobble = (fbm(x / 64, z / 64, 41, 4) - 0.5) * 18;
+  const edge = 1 - smoothstep(78 + wobble, 118 + wobble, dist);
   return edge * edge * (3 - 2 * edge);
+}
+
+function islet(x: number, z: number, cx: number, cz: number, radius: number, height: number): number {
+  const d = Math.hypot(x - cx, z - cz);
+  if (d > radius) return 0;
+  const t = 1 - d / radius;
+  return height * t * t;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -56,13 +63,17 @@ export function baseHeight(x: number, z: number, rules: BiomeRules): number {
   const rolling = fbm(nx, nz, rules.seed, 5);
   const detail = fbm(x / 18, z / 18, rules.seed + 3, 3);
   const mask = islandMask(x, z);
-  const peak = Math.exp(-(((x - 28) ** 2 + (z - 6) ** 2) / 620));
-  const meadow = 5.2 + rolling * 7.5 + detail * 1.6;
-  const alpine = peak * 36;
-  const land = meadow + alpine;
-  const oceanFloor = rules.waterLevel - 5.5 - fbm(x / 40, z / 40, rules.seed + 17, 3) * 2.2;
-  const shoreBlend = mask;
-  return oceanFloor * (1 - shoreBlend) + land * shoreBlend;
+  const peak = Math.exp(-(((x - 18) ** 2 + (z + 8) ** 2) / 540));
+  const meadow = 4.4 + rolling * 6.2 + detail * 1.4;
+  const alpine = peak * 38;
+  const beach = smoothstep(0.08, 0.42, mask) * (1 - smoothstep(0.42, 0.72, mask));
+  const land = meadow + alpine - beach * 2.6;
+  const oceanFloor = rules.waterLevel - 6.2 - fbm(x / 40, z / 40, rules.seed + 17, 3) * 2.4;
+  const islets =
+    islet(x, z, 210, -160, 28, 7) +
+    islet(x, z, -240, 190, 22, 5.5) +
+    islet(x, z, 180, 230, 18, 4.8);
+  return oceanFloor * (1 - mask) + land * mask + islets;
 }
 
 export function chunkKey(chunkX: number, chunkZ: number): string {
@@ -196,7 +207,7 @@ export function biomeAt(
   if (paint === 4) return { height, biome: "sand", paint };
   if (paint === 5) return { height, biome: "asphalt", paint };
   if (height < rules.waterLevel) return { height, biome: "water", paint };
-  if (height < rules.waterLevel + 1.2) return { height, biome: "sand", paint };
+  if (height < rules.waterLevel + 2.1) return { height, biome: "sand", paint };
   if (height >= rules.snowLine) return { height, biome: "snow", paint };
   if (height >= rules.treeLine) return { height, biome: "alpine", paint };
   const forestNoise = fbm(x / 40, z / 40, rules.seed + 200, 3);

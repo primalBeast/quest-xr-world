@@ -117,6 +117,7 @@ export interface CameraRig {
 
 export interface WorldState {
   schemaVersion: typeof SCHEMA_VERSION;
+  worldPreset?: string;
   revision: number;
   environment: EnvironmentState;
   biomeRules: BiomeRules;
@@ -161,7 +162,7 @@ export function defaultBiomeRules(): BiomeRules {
     treeLine: 26,
     snowLine: 38,
     amplitude: 62,
-    waterLevel: 1.6,
+    waterLevel: 1.15,
   };
 }
 

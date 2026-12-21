@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.1.2")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.2.0")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -50,6 +50,10 @@ async function runViewport(browser, name, viewport) {
   await page.screenshot({ path: `/opt/cursor/artifacts/${name}_island_load.png` });
 
   if (name === "desktop") {
+    const mapOpen = await page.evaluate(() => document.body.classList.contains("map-open"));
+    if (!mapOpen) await page.click("#btn-map");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: "/opt/cursor/artifacts/desktop_jump_map.png" });
     await page.click('button[data-map="terrain"]');
     await page.click("#mode-toggle");
     await page.click("#mode-toggle");

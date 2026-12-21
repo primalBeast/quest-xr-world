@@ -15,6 +15,7 @@ import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
 import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
+import { makeOceanMaterial } from "./waterMaterial.ts";
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
@@ -43,13 +44,13 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xc5d7e6, 0.0038);
+scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
 const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, viewportHeight()), 0.12, 1200);
 camera.position.set(0, 12, 28);
 
-const hemi = new THREE.HemisphereLight(0xd7ebff, 0x5a6844, 1.05);
+const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff1d6, 2.15);
+const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
 sun.castShadow = true;
 sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
 sun.shadow.camera.near = 1;
@@ -67,8 +68,8 @@ const sky = new THREE.Mesh(
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
     uniforms: {
-      top: { value: new THREE.Color("#6ea8d8") },
-      bottom: { value: new THREE.Color("#d7e6f2") },
+      top: { value: new THREE.Color("#6f9ec8") },
+      bottom: { value: new THREE.Color("#f0c89a") },
     },
     vertexShader: `precision highp float; varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `precision highp float; varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
@@ -78,27 +79,14 @@ scene.add(sky);
 
 const maps = makeSurfaceMaps();
 const terrainMaterial = makeTerrainMaterial(maps);
-const waterMaterial = mobile
-  ? new THREE.MeshStandardMaterial({
-      color: "#2a6f96",
-      map: maps.water,
-      roughness: 0.12,
-      metalness: 0.18,
-      transparent: true,
-      opacity: 0.88,
-    })
-  : new THREE.MeshPhysicalMaterial({
-      color: "#2a6f96",
-      map: maps.water,
-      roughness: 0.08,
-      metalness: 0.12,
-      transmission: 0.35,
-      transparent: true,
-      opacity: 0.86,
-      clearcoat: 0.8,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 1.1,
-    });
+const waterMaterial = makeOceanMaterial();
+const streamMaterial = new THREE.MeshStandardMaterial({
+  color: "#3aa7b8",
+  roughness: 0.12,
+  metalness: 0.16,
+  transparent: true,
+  opacity: 0.86,
+});
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envRT = pmrem.fromScene(scene, 0.04);
@@ -107,7 +95,7 @@ scene.environment = envRT.texture;
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
-const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 1, 1), waterMaterial);
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 80, 80), waterMaterial);
 ocean.rotation.x = -Math.PI / 2;
 ocean.receiveShadow = true;
 const vegGroup = new THREE.Group();
@@ -136,7 +124,7 @@ let chunks = new Map<string, THREE.Mesh>();
 let dragging = false;
 let lastPointer = { x: 0, y: 0 };
 let mapPan = { x: 0, z: 0 };
-let mapScale = 1.4;
+let mapScale = 0.58;
 let socket: WebSocket | null = null;
 let loco: "smooth" | "teleport" | "fly" = "smooth";
 let turnMode: "smooth" | "snap" = "smooth";
@@ -250,12 +238,12 @@ function rebuildWater() {
   waterGroup.clear();
   const allPoints: Vec3[] = [];
   for (const path of waterPaths) {
-    const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), waterMaterial);
+    const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), streamMaterial);
     ribbon.receiveShadow = true;
     waterGroup.add(ribbon);
     allPoints.push(...path.points);
     if (path.basin) {
-      const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4 + path.points.length * 0.02, 28), waterMaterial);
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4 + path.points.length * 0.02, 28), streamMaterial);
       pond.rotation.x = -Math.PI / 2;
       pond.position.set(path.basin.x - origin.x, path.basin.y + 0.05, path.basin.z - origin.z);
       waterGroup.add(pond);
@@ -380,7 +368,7 @@ function drawMap() {
   const h = map.height;
   ctx.fillStyle = "#102018";
   ctx.fillRect(0, 0, w, h);
-  const span = 180 / mapScale;
+  const span = 280 / mapScale;
   for (let py = 0; py < h; py += 3) {
     for (let px = 0; px < w; px += 3) {
       const wx = mapPan.x + ((px / w) - 0.5) * span;
@@ -388,7 +376,8 @@ function drawMap() {
       const info = biomeAt(wx, wz, state.biomeRules, deltas);
       if (mapView === "satellite") {
         const colors: Record<string, string> = {
-          water: "#2d6f96", sand: "#c2b27a", grass: "#5d8d45", forest: "#2f5d32", alpine: "#7a756c", snow: "#e7eef4", rock: "#6d6862", asphalt: "#3a3a3c",
+          water: info.height < (state.biomeRules.waterLevel - 2.2) ? "#0d3d6e" : "#1f8f9a",
+          sand: "#e2c98a", grass: "#6f9a4a", forest: "#2c5a34", alpine: "#7d756c", snow: "#eef3f7", rock: "#6a645c", asphalt: "#3a3a3c",
         };
         ctx.fillStyle = colors[info.biome] ?? "#456";
       } else if (mapView === "terrain") {
@@ -440,10 +429,18 @@ function drawMap() {
   }
   const px = ((player.x - mapPan.x) / span + 0.5) * w;
   const py = ((player.z - mapPan.z) / span + 0.5) * h;
-  ctx.fillStyle = "#f2d36b";
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(-player.yaw);
+  ctx.fillStyle = "#f4d27a";
   ctx.beginPath();
-  ctx.arc(px, py, 5, 0, Math.PI * 2);
+  ctx.moveTo(0, -8);
+  ctx.lineTo(5, 6);
+  ctx.lineTo(0, 3);
+  ctx.lineTo(-5, 6);
+  ctx.closePath();
   ctx.fill();
+  ctx.restore();
 }
 
 function teleportTo(x: number, z: number) {
@@ -582,11 +579,12 @@ async function boot() {
     player.z = spawn.position.z;
   }
   player.y = Math.max(groundY(player.x, player.z), (world.biomeRules?.waterLevel ?? 1.6) + 2.2);
-  player.yaw = Math.atan2(-(4 - player.x), -(62 - player.z));
-  player.pitch = -0.18;
-  rig.azimuth = 0.12;
-  rig.distance = mobile ? 5.4 : 4.2;
-  mapPan = { x: player.x, z: player.z };
+  player.yaw = Math.PI;
+  player.pitch = -0.12;
+  rig.azimuth = 0.18;
+  rig.distance = mobile ? 5.6 : 4.6;
+  mapPan = { x: 0, z: 0 };
+  mapScale = 0.58;
   drawMap();
   const prefs = await api("/api/prefs");
   rig = { ...defaultCameraRig(), ...prefs };
@@ -633,7 +631,7 @@ function bindUi() {
   $("mode-toggle").onclick = () => {
     mode = mode === "building" ? "playing" : "building";
     document.body.classList.toggle("playing", mode === "playing");
-    $("mode-toggle").textContent = mode === "building" ? "Building Mode" : "Playing Mode";
+    $("mode-toggle").textContent = mode === "building" ? "Building" : "Playing";
     $("status-mode").textContent = mode === "building" ? "Building" : "Playing";
   };
   $("camera-toggle").onclick = async () => {
@@ -651,7 +649,9 @@ function bindUi() {
       setPanelCollapsed(id, !panel.classList.contains("collapsed"));
     };
   });
+  document.body.classList.add("map-open");
   if (mobile) {
+    setPanelCollapsed("map-card", true);
     setPanelCollapsed("build-panel", true);
     setPanelCollapsed("comfort-panel", true);
     setPanelCollapsed("camera-panel", true);
@@ -678,6 +678,11 @@ function bindUi() {
     audio.setMuted(!audio.muted);
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
   };
+  $("btn-map").onclick = () => {
+    document.body.classList.toggle("map-open");
+    drawMap();
+  };
+  $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
   $("btn-notes").onclick = () => {
     const dialog = $("notes-dialog") as HTMLDialogElement;
     if (!dialog.open) dialog.showModal();
@@ -743,7 +748,7 @@ function bindUi() {
   const map = $("jump-map") as HTMLCanvasElement;
   map.addEventListener("pointerdown", (event) => {
     const rect = map.getBoundingClientRect();
-    const span = 180 / mapScale;
+    const span = 280 / mapScale;
     const x = mapPan.x + ((event.clientX - rect.left) / rect.width - 0.5) * span;
     const z = mapPan.z + ((event.clientY - rect.top) / rect.height - 0.5) * span;
     $("map-coords").textContent = `${x.toFixed(1)}, ${z.toFixed(1)}`;
@@ -833,8 +838,11 @@ renderer.setAnimationLoop((time) => {
   tickMove(dt);
   updateCamera();
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
-  maps.water.offset.x = time * 0.00004;
-  maps.water.offset.y = time * 0.00003;
+  waterMaterial.uniforms.uTime.value = time * 0.001;
+  waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
+  waterMaterial.uniforms.uSunDir.value.copy(sun.position).normalize();
+  const boat = objectGroup.getObjectByName("rowboat");
+  if (boat) boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
   const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   renderer.render(scene, cam);
