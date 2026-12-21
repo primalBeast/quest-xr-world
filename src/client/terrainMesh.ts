@@ -1,0 +1,107 @@
+import * as THREE from "three";
+import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type TerrainChunkDelta } from "../shared/schema.ts";
+import { biomeAt, biomeColor, sampleHeight } from "../shared/terrain.ts";
+
+export function lodResolution(distanceChunks: number): number {
+  if (distanceChunks <= 2) return CHUNK_RES;
+  if (distanceChunks <= 4) return 24;
+  return 12;
+}
+
+export function buildChunkGeometry(
+  chunkX: number,
+  chunkZ: number,
+  rules: BiomeRules,
+  deltas: Map<string, TerrainChunkDelta>,
+  resolution: number,
+  originX: number,
+  originZ: number,
+): THREE.BufferGeometry {
+  const verts = resolution + 1;
+  const positions = new Float32Array(verts * verts * 3);
+  const colors = new Float32Array(verts * verts * 3);
+  const uvs = new Float32Array(verts * verts * 2);
+  const normals = new Float32Array(verts * verts * 3);
+  const eps = CHUNK_SIZE / resolution;
+
+  for (let iz = 0; iz < verts; iz++) {
+    for (let ix = 0; ix < verts; ix++) {
+      const wx = chunkX * CHUNK_SIZE + (ix / resolution) * CHUNK_SIZE;
+      const wz = chunkZ * CHUNK_SIZE + (iz / resolution) * CHUNK_SIZE;
+      const height = sampleHeight(wx, wz, rules, deltas);
+      const i = iz * verts + ix;
+      positions[i * 3] = wx - originX;
+      positions[i * 3 + 1] = height;
+      positions[i * 3 + 2] = wz - originZ;
+      const biome = biomeAt(wx, wz, rules, deltas);
+      const [r, g, b] = biomeColor(biome.biome, height, rules);
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+      uvs[i * 2] = wx / 8;
+      uvs[i * 2 + 1] = wz / 8;
+
+      const hL = sampleHeight(wx - eps, wz, rules, deltas);
+      const hR = sampleHeight(wx + eps, wz, rules, deltas);
+      const hD = sampleHeight(wx, wz - eps, rules, deltas);
+      const hU = sampleHeight(wx, wz + eps, rules, deltas);
+      const nx = hL - hR;
+      const ny = 2 * eps;
+      const nz = hD - hU;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      normals[i * 3] = nx / len;
+      normals[i * 3 + 1] = ny / len;
+      normals[i * 3 + 2] = nz / len;
+    }
+  }
+
+  const indices: number[] = [];
+  for (let iz = 0; iz < resolution; iz++) {
+    for (let ix = 0; ix < resolution; ix++) {
+      const a = iz * verts + ix;
+      const b = a + 1;
+      const c = a + verts;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export function buildWaterRibbon(points: Array<{ x: number; y: number; z: number }>, originX: number, originZ: number): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  if (points.length < 2) return geometry;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(points.length - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = (-dz / len) * 0.7;
+    const pz = (dx / len) * 0.7;
+    const p = points[i];
+    positions.push(p.x - originX + px, p.y + 0.04, p.z - originZ + pz);
+    positions.push(p.x - originX - px, p.y + 0.04, p.z - originZ - pz);
+    uvs.push(0, i * 0.25, 1, i * 0.25);
+    if (i < points.length - 1) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}

@@ -1,0 +1,266 @@
+import { APP_NAME, APP_VERSION } from "../shared/version.ts";
+import type { AssetTemplate, PaintKind, Vec3, WorldObject } from "../shared/schema.ts";
+import type { WorldEngine } from "./world.ts";
+
+export interface McpTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+const vec3 = {
+  type: "object",
+  properties: { x: { type: "number" }, y: { type: "number" }, z: { type: "number" } },
+  required: ["x", "y", "z"],
+};
+
+export const MCP_TOOLS: McpTool[] = [
+  { name: "get_version", description: "Return app version, schema version, and world revision.", inputSchema: { type: "object", properties: {} } },
+  { name: "get_world_state", description: "Return the full versioned world state.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_objects", description: "List placed world objects, optionally filtered by template.", inputSchema: { type: "object", properties: { templateId: { type: "string" } } } },
+  {
+    name: "add_object",
+    description: "Place an object at exact world coordinates. Coordinates persist across restarts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        templateId: { type: "string" },
+        name: { type: "string" },
+        position: vec3,
+        rotation: { type: "object" },
+        scale: vec3,
+        props: { type: "object" },
+        anchor: { type: "object" },
+      },
+      required: ["templateId", "position"],
+    },
+  },
+  {
+    name: "update_object",
+    description: "Update an object's properties without changing its identity.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, patch: { type: "object" } }, required: ["id", "patch"] },
+  },
+  {
+    name: "move_object",
+    description: "Move an object to exact world coordinates.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, position: vec3, rotation: { type: "object" } }, required: ["id", "position"] },
+  },
+  { name: "delete_object", description: "Delete a placed object.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "list_asset_templates", description: "List reusable asset templates and LOD tiers.", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "register_or_upgrade_template",
+    description: "Create or upgrade a reusable asset template. Every instance updates in place and keeps its coordinates.",
+    inputSchema: { type: "object", properties: { template: { type: "object" } }, required: ["template"] },
+  },
+  {
+    name: "set_environment",
+    description: "Set time of day, sun elevation, weather, and sky preset.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeOfDay: { type: "number" },
+        sunElevation: { type: "number" },
+        weather: { type: "string", enum: ["clear", "fog", "rain", "snow"] },
+        skyPreset: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "sculpt_terrain",
+    description: "Raise, lower, or smooth terrain around a world coordinate.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        z: { type: "number" },
+        radius: { type: "number" },
+        amount: { type: "number" },
+        mode: { type: "string", enum: ["raise", "lower", "smooth"] },
+      },
+      required: ["x", "z", "mode"],
+    },
+  },
+  {
+    name: "paint_terrain",
+    description: "Paint grass, rock, snow, sand, or asphalt onto terrain.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        z: { type: "number" },
+        radius: { type: "number" },
+        paint: { type: "string", enum: ["grass", "rock", "snow", "sand", "asphalt"] },
+      },
+      required: ["x", "z", "paint"],
+    },
+  },
+  {
+    name: "set_biome_rules",
+    description: "Set elevation biome rules, including tree line and snow line.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        treeLine: { type: "number" },
+        snowLine: { type: "number" },
+        amplitude: { type: "number" },
+        waterLevel: { type: "number" },
+        seed: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "add_water_source",
+    description: "Place a water source that flows downhill along the steepest terrain descent and pools in basins.",
+    inputSchema: { type: "object", properties: { x: { type: "number" }, z: { type: "number" }, flow: { type: "number" } }, required: ["x", "z"] },
+  },
+  { name: "create_snapshot", description: "Save a named world snapshot.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+  { name: "list_snapshots", description: "List saved world snapshots.", inputSchema: { type: "object", properties: {} } },
+  { name: "restore_snapshot", description: "Restore a named snapshot.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  { name: "undo", description: "Undo the last world mutation.", inputSchema: { type: "object", properties: {} } },
+  { name: "redo", description: "Redo the last undone mutation.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_landmarks", description: "List named landmarks.", inputSchema: { type: "object", properties: {} } },
+  { name: "add_landmark", description: "Add a named landmark at world coordinates.", inputSchema: { type: "object", properties: { name: { type: "string" }, position: vec3 }, required: ["name", "position"] } },
+  {
+    name: "teleport_user",
+    description: "Teleport connected sessions to a world coordinate or landmark.",
+    inputSchema: { type: "object", properties: { position: vec3, landmarkId: { type: "string" } } },
+  },
+  { name: "get_pending_build_requests", description: "List pending in-world point-and-speak build requests.", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "resolve_build_request",
+    description: "Resolve or reject a pending build request.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, resolution: { type: "string" }, status: { type: "string", enum: ["resolved", "rejected"] } },
+      required: ["id", "resolution"],
+    },
+  },
+  {
+    name: "capture_viewpoint",
+    description: "Inspect the scene from a camera pose. Returns structured metadata and, when a client is connected, a rendered viewport snapshot.",
+    inputSchema: {
+      type: "object",
+      properties: { position: vec3, lookAt: vec3, yaw: { type: "number" }, pitch: { type: "number" }, requestRender: { type: "boolean" } },
+      required: ["position"],
+    },
+  },
+];
+
+function textResult(data: unknown) {
+  return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data };
+}
+
+function asVec3(value: unknown, label: string): Vec3 {
+  const v = value as Vec3;
+  if (!v || typeof v.x !== "number" || typeof v.y !== "number" || typeof v.z !== "number") {
+    throw new Error(`${label} must be {x,y,z}`);
+  }
+  return v;
+}
+
+export async function callTool(
+  world: WorldEngine,
+  name: string,
+  args: Record<string, unknown>,
+  hooks?: {
+    teleport?: (position: Vec3) => void;
+    capture?: (payload: unknown) => Promise<string | undefined>;
+  },
+) {
+  switch (name) {
+    case "get_version":
+      return textResult({ name: APP_NAME, version: APP_VERSION, schemaVersion: world.getState().schemaVersion, revision: world.revision });
+    case "get_world_state":
+      return textResult({ ...world.getState(), waterPaths: world.waterPaths() });
+    case "list_objects": {
+      const templateId = typeof args.templateId === "string" ? args.templateId : undefined;
+      const objects = [...world.objects.values()].filter((object) => !templateId || object.templateId === templateId);
+      return textResult({ count: objects.length, objects });
+    }
+    case "add_object":
+      return textResult(world.addObject({
+        templateId: String(args.templateId),
+        name: typeof args.name === "string" ? args.name : undefined,
+        position: asVec3(args.position, "position"),
+        rotation: args.rotation as WorldObject["rotation"] | undefined,
+        scale: args.scale as WorldObject["scale"] | undefined,
+        props: (args.props as Record<string, unknown>) ?? undefined,
+        anchor: args.anchor as WorldObject["anchor"] | undefined,
+      }));
+    case "update_object":
+      return textResult(world.updateObject(String(args.id), (args.patch ?? {}) as Partial<WorldObject>));
+    case "move_object":
+      return textResult(world.moveObject(String(args.id), asVec3(args.position, "position"), args.rotation as WorldObject["rotation"] | undefined));
+    case "delete_object":
+      return textResult(world.deleteObject(String(args.id)));
+    case "list_asset_templates":
+      return textResult({ templates: [...world.templates.values()] });
+    case "register_or_upgrade_template":
+      return textResult(world.registerOrUpgradeTemplate(args.template as AssetTemplate));
+    case "set_environment":
+      return textResult(world.setEnvironment(args));
+    case "sculpt_terrain":
+      return textResult(world.sculptTerrain(Number(args.x), Number(args.z), Number(args.radius ?? 6), Number(args.amount ?? 1.5), (args.mode as "raise" | "lower" | "smooth") ?? "raise"));
+    case "paint_terrain":
+      return textResult(world.paintTerrain(Number(args.x), Number(args.z), Number(args.radius ?? 5), args.paint as PaintKind));
+    case "set_biome_rules":
+      return textResult(world.setBiomeRules(args));
+    case "add_water_source":
+      return textResult(world.addWaterSource(Number(args.x), Number(args.z), Number(args.flow ?? 1)));
+    case "create_snapshot":
+      return textResult(world.createSnapshot(String(args.name ?? "snapshot")));
+    case "list_snapshots":
+      return textResult({ snapshots: world.listSnapshots() });
+    case "restore_snapshot":
+      return textResult(world.restoreSnapshot(String(args.id)));
+    case "undo":
+      return textResult(world.undo());
+    case "redo":
+      return textResult(world.redo());
+    case "list_landmarks":
+      return textResult({ landmarks: [...world.landmarks.values()] });
+    case "add_landmark":
+      return textResult(world.addLandmark(String(args.name), asVec3(args.position, "position")));
+    case "teleport_user": {
+      let position = args.position ? asVec3(args.position, "position") : undefined;
+      if (!position && typeof args.landmarkId === "string") {
+        const landmark = world.landmarks.get(args.landmarkId);
+        if (!landmark) throw new Error("Landmark not found");
+        position = landmark.position;
+      }
+      if (!position) throw new Error("position or landmarkId required");
+      hooks?.teleport?.(position);
+      return textResult({ teleported: true, position });
+    }
+    case "get_pending_build_requests":
+      return textResult({ requests: [...world.buildRequests.values()].filter((item) => item.status === "pending") });
+    case "resolve_build_request":
+      return textResult(world.resolveBuildRequest(String(args.id), String(args.resolution), (args.status as "resolved" | "rejected") ?? "resolved"));
+    case "capture_viewpoint": {
+      const summary = world.captureViewpoint({
+        position: asVec3(args.position, "position"),
+        lookAt: args.lookAt ? asVec3(args.lookAt, "lookAt") : undefined,
+        yaw: typeof args.yaw === "number" ? args.yaw : undefined,
+        pitch: typeof args.pitch === "number" ? args.pitch : undefined,
+      });
+      let imageDataUrl: string | undefined;
+      if (args.requestRender !== false && hooks?.capture) {
+        imageDataUrl = await hooks.capture(summary.camera);
+      }
+      return textResult({ ...summary, imageDataUrl: imageDataUrl ?? null, rendered: Boolean(imageDataUrl) });
+    }
+    default:
+      throw new Error(`Unknown tool ${name}`);
+  }
+}
+
+export function mcpInitialize(protocolVersion?: string) {
+  const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
+  const version = protocolVersion && supported.includes(protocolVersion) ? protocolVersion : "2025-03-26";
+  return {
+    protocolVersion: version,
+    capabilities: { tools: { listChanged: false } },
+    serverInfo: { name: "quest-xr-world", title: APP_NAME, version: APP_VERSION },
+    instructions: "Live-control the Quest 3 XR world. Object coordinates persist in schemaVersion 1 storage.",
+  };
+}

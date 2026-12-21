@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Quest 3 XR World</title>
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/client/styles.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="vignette" hidden></div>
+
+    <header id="topbar">
+      <div class="brand">
+        <strong>Quest 3 XR World</strong>
+        <span id="version-badge" class="badge">v0.1.0</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="mode-toggle">Building Mode</button>
+        <button type="button" id="camera-toggle">1st Person</button>
+        <button type="button" id="btn-vr">Enter VR</button>
+        <button type="button" id="btn-ar">MR Passthrough</button>
+        <button type="button" id="btn-mute">Mute</button>
+        <button type="button" id="btn-mcp" popovertarget="mcp-panel">Connect MCP</button>
+        <button type="button" id="btn-notes" command="show-modal" commandfor="notes-dialog">Release Notes</button>
+      </div>
+    </header>
+
+    <aside id="build-panel">
+      <h2>World Jump Map</h2>
+      <div class="map-views">
+        <button type="button" data-map="satellite" class="active">Satellite</button>
+        <button type="button" data-map="terrain">Terrain</button>
+        <button type="button" data-map="street">Street</button>
+      </div>
+      <canvas id="jump-map" width="640" height="420"></canvas>
+      <div class="map-tools">
+        <button type="button" id="map-zoom-in">+</button>
+        <button type="button" id="map-zoom-out">−</button>
+        <span id="map-coords">0, 0</span>
+      </div>
+      <h2>Build Tools</h2>
+      <div class="tool-grid">
+        <button type="button" data-tool="select" class="active">Select</button>
+        <button type="button" data-tool="place">Place</button>
+        <button type="button" data-tool="raise">Raise</button>
+        <button type="button" data-tool="lower">Lower</button>
+        <button type="button" data-tool="smooth">Smooth</button>
+        <button type="button" data-tool="paint">Paint</button>
+        <button type="button" data-tool="water">Water</button>
+        <button type="button" data-tool="speak">Point & Speak</button>
+      </div>
+      <label>Template
+        <select id="template-select"></select>
+      </label>
+      <label>Paint
+        <select id="paint-select">
+          <option>grass</option>
+          <option>rock</option>
+          <option>snow</option>
+          <option>sand</option>
+          <option>asphalt</option>
+        </select>
+      </label>
+      <div class="tool-grid">
+        <button type="button" id="btn-dup">Duplicate</button>
+        <button type="button" id="btn-del">Delete</button>
+        <button type="button" id="btn-snap">Grid Snap</button>
+        <button type="button" id="btn-ground">Ground</button>
+        <button type="button" id="btn-undo">Undo</button>
+        <button type="button" id="btn-redo">Redo</button>
+        <button type="button" id="btn-snapshot">Snapshot</button>
+      </div>
+      <label>Point-and-speak
+        <textarea id="speak-text" rows="2" placeholder="Describe what to build at the pointed coordinate"></textarea>
+      </label>
+      <button type="button" id="btn-queue-speak">Queue build request</button>
+      <p id="speak-status" class="hint"></p>
+    </aside>
+
+    <aside id="play-hud">
+      <p>Playing Mode — click doors, switches, lanterns, and crates.</p>
+    </aside>
+
+    <section id="camera-panel">
+      <h2>Third-person rig</h2>
+      <label>Azimuth <input id="rig-azimuth" type="range" min="-3.14" max="3.14" step="0.01" /></label>
+      <label>Elevation <input id="rig-elevation" type="range" min="-0.2" max="1.2" step="0.01" /></label>
+      <label>Shoulder <input id="rig-shoulder" type="range" min="-1.5" max="1.5" step="0.01" /></label>
+      <label>Distance <input id="rig-distance" type="range" min="1.5" max="12" step="0.1" /></label>
+    </section>
+
+    <section id="comfort-panel">
+      <label><input id="comfort-vignette" type="checkbox" /> Comfort vignette</label>
+      <label>Turn
+        <select id="turn-mode">
+          <option value="smooth">Smooth</option>
+          <option value="snap">Snap</option>
+        </select>
+      </label>
+      <label>Locomotion
+        <select id="loco-mode">
+          <option value="smooth">Smooth walk</option>
+          <option value="teleport">Teleport arc</option>
+          <option value="fly">Free-fly</option>
+        </select>
+      </label>
+    </section>
+
+    <footer id="status-bar">
+      <span id="status-mode">Building</span>
+      <span id="status-pos">0, 0, 0</span>
+      <span id="status-sync">Connecting…</span>
+      <span id="status-presence">1 here</span>
+      <button type="button" id="btn-share">Share visitor link</button>
+    </footer>
+
+    <dialog id="mcp-panel" popover="manual" aria-labelledby="mcp-title">
+      <h2 id="mcp-title">Connect MCP</h2>
+      <p>Grok can control this live Quest 3 / desktop session through the Streamable HTTP MCP endpoint.</p>
+      <p><strong>Endpoint</strong></p>
+      <code id="mcp-url">/mcp</code>
+      <ol>
+        <li>Add a Streamable HTTP MCP server pointing at the URL above.</li>
+        <li>If a bearer token is configured for this app, send <code>Authorization: Bearer …</code> using the app secret <code>MCP_BEARER_TOKEN</code>.</li>
+        <li>Call <code>tools/list</code>, then tools such as <code>add_object</code> or <code>set_environment</code>.</li>
+        <li>Edits persist in SQLite locally and in the published Postgres store, then broadcast over WebSocket.</li>
+      </ol>
+      <p id="mcp-auth-state" class="hint"></p>
+      <button type="button" popovertarget="mcp-panel" popovertargetaction="hide">Close</button>
+    </dialog>
+
+    <dialog id="notes-dialog" closedby="any" aria-labelledby="notes-title">
+      <h2 id="notes-title">Release Notes</h2>
+      <article id="notes-body"></article>
+      <form method="dialog">
+        <button value="close" autofocus>Close</button>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

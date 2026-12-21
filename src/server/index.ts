@@ -1,0 +1,393 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { extname, join } from "node:path";
+import { WebSocketServer, type WebSocket } from "ws";
+import { createServer as createViteServer } from "vite";
+import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
+import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
+import { openSqlite } from "./sqlite.ts";
+import { openWorld, type WorldEngine } from "./world.ts";
+import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
+import { sql, usingPostgres } from "./pg.ts";
+
+const PORT = Number(process.env.PORT ?? 3000);
+const HOST = process.env.HOST ?? "0.0.0.0";
+const isProd = process.env.NODE_ENV === "production";
+const sqlitePath = process.env.WORLD_SQLITE_PATH ?? (usingPostgres() ? ":memory:" : "data/world.sqlite");
+
+type ClientInfo = {
+  id: string;
+  role: "builder" | "visitor" | "cobuilder";
+  name: string;
+  position: Vec3;
+  socket: WebSocket;
+};
+
+const db = openSqlite(sqlitePath);
+const world = openWorld(db);
+const clients = new Map<WebSocket, ClientInfo>();
+const sessions = new Map<string, { createdAt: number }>();
+
+async function hydrateFromPostgres(): Promise<void> {
+  if (!usingPostgres()) return;
+  await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+  const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["main"]);
+  if (rows[0]?.payload) {
+    world.restoreFromState(JSON.parse(rows[0].payload));
+  }
+}
+
+async function persistPostgres(): Promise<void> {
+  if (!usingPostgres()) return;
+  const payload = JSON.stringify(world.getState());
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
+    ["main", payload],
+  );
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(data);
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 2_000_000) throw new Error("Payload too large");
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function mcpAuthorized(req: IncomingMessage): boolean {
+  const token = process.env.MCP_BEARER_TOKEN?.trim() ?? "";
+  if (!token) return true;
+  const header = req.headers.authorization ?? "";
+  return header === `Bearer ${token}`;
+}
+
+function broadcast(message: unknown, except?: WebSocket): void {
+  const data = JSON.stringify(message);
+  for (const client of clients.values()) {
+    if (client.socket !== except && client.socket.readyState === 1) client.socket.send(data);
+  }
+}
+
+function presence() {
+  return [...clients.values()].map((client) => ({
+    id: client.id,
+    role: client.role,
+    name: client.name,
+    position: client.position,
+  }));
+}
+
+world.onChange((event) => {
+  broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? world.getState() : undefined });
+  void persistPostgres();
+});
+
+async function requestClientCapture(camera: unknown): Promise<string | undefined> {
+  const client = [...clients.values()][0];
+  if (!client) return undefined;
+  const requestId = `cap_${Date.now()}`;
+  return await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      world.pendingCaptures.delete(requestId);
+      resolve(undefined);
+    }, 2500);
+    world.pendingCaptures.set(requestId, (value) => {
+      clearTimeout(timer);
+      resolve(value.imageDataUrl);
+    });
+    client.socket.send(JSON.stringify({ type: "capture", requestId, camera }));
+  });
+}
+
+async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!mcpAuthorized(req)) {
+    json(res, 401, { error: "unauthorized" });
+    return;
+  }
+  if (req.method === "GET") {
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+    });
+    res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/ready" })}\n\n`);
+    return;
+  }
+  if (req.method === "DELETE") {
+    const session = req.headers["mcp-session-id"];
+    if (typeof session === "string") sessions.delete(session);
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (req.method !== "POST") {
+    json(res, 405, { error: "method not allowed" });
+    return;
+  }
+  const raw = await readBody(req);
+  const message = JSON.parse(raw || "{}") as { jsonrpc?: string; id?: string | number; method?: string; params?: Record<string, unknown> };
+  if (!message.method) {
+    res.writeHead(202);
+    res.end();
+    return;
+  }
+  if (message.method === "notifications/initialized" || message.method?.startsWith("notifications/")) {
+    res.writeHead(202);
+    res.end();
+    return;
+  }
+  const id = message.id ?? null;
+  try {
+    let result: unknown;
+    if (message.method === "initialize") {
+      const sessionId = `sess_${Math.random().toString(36).slice(2)}`;
+      sessions.set(sessionId, { createdAt: Date.now() });
+      res.setHeader("mcp-session-id", sessionId);
+      result = mcpInitialize(typeof message.params?.protocolVersion === "string" ? message.params.protocolVersion : undefined);
+    } else if (message.method === "tools/list") {
+      result = { tools: MCP_TOOLS };
+    } else if (message.method === "tools/call") {
+      const name = String(message.params?.name ?? "");
+      const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
+      result = await callTool(world, name, args, {
+        teleport: (position) => broadcast({ type: "teleport", position }),
+        capture: requestClientCapture,
+      });
+    } else if (message.method === "ping") {
+      result = {};
+    } else {
+      json(res, 200, { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${message.method}` } });
+      return;
+    }
+    json(res, 200, { jsonrpc: "2.0", id, result });
+  } catch (error) {
+    json(res, 200, {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32000, message: error instanceof Error ? error.message : "tool error" },
+    });
+  }
+}
+
+async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  if (url.pathname === "/api/version" && req.method === "GET") {
+    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision });
+    return true;
+  }
+  if (url.pathname === "/api/world" && req.method === "GET") {
+    json(res, 200, { ...world.getState(), waterPaths: world.waterPaths(), prefsHint: true });
+    return true;
+  }
+  if (url.pathname === "/api/mcp-info" && req.method === "GET") {
+    json(res, 200, {
+      endpoint: "/mcp",
+      transport: "streamable-http",
+      auth: process.env.MCP_BEARER_TOKEN ? "bearer" : "open-local",
+      tools: MCP_TOOLS.map((tool) => tool.name),
+    });
+    return true;
+  }
+  if (url.pathname === "/api/release-notes" && req.method === "GET") {
+    const notes = await readFile("RELEASE_NOTES.md", "utf8").catch(() => "# Release Notes\n");
+    json(res, 200, { markdown: notes });
+    return true;
+  }
+  if (url.pathname === "/api/prefs" && req.method === "GET") {
+    const key = url.searchParams.get("user") ?? "local";
+    json(res, 200, world.prefs.get(key) ?? defaultCameraRig());
+    return true;
+  }
+  if (req.method === "POST" && url.pathname.startsWith("/api/")) {
+    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    try {
+      if (url.pathname === "/api/objects") {
+        json(res, 200, world.addObject(body as never));
+        return true;
+      }
+      if (url.pathname === "/api/objects/update") {
+        json(res, 200, world.updateObject(String(body.id), (body.patch ?? {}) as never));
+        return true;
+      }
+      if (url.pathname === "/api/objects/move") {
+        json(res, 200, world.moveObject(String(body.id), body.position as Vec3, body.rotation as never));
+        return true;
+      }
+      if (url.pathname === "/api/objects/delete") {
+        json(res, 200, world.deleteObject(String(body.id)));
+        return true;
+      }
+      if (url.pathname === "/api/environment") {
+        json(res, 200, world.setEnvironment(body));
+        return true;
+      }
+      if (url.pathname === "/api/terrain/sculpt") {
+        json(res, 200, world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise"));
+        return true;
+      }
+      if (url.pathname === "/api/terrain/paint") {
+        json(res, 200, world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never));
+        return true;
+      }
+      if (url.pathname === "/api/water") {
+        json(res, 200, world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1)));
+        return true;
+      }
+      if (url.pathname === "/api/build-requests") {
+        json(res, 200, world.addBuildRequest(String(body.text ?? ""), body.position as Vec3));
+        return true;
+      }
+      if (url.pathname === "/api/snapshots") {
+        json(res, 200, world.createSnapshot(String(body.name ?? "snapshot")));
+        return true;
+      }
+      if (url.pathname === "/api/snapshots/restore") {
+        json(res, 200, world.restoreSnapshot(String(body.id)));
+        return true;
+      }
+      if (url.pathname === "/api/undo") {
+        json(res, 200, world.undo());
+        return true;
+      }
+      if (url.pathname === "/api/redo") {
+        json(res, 200, world.redo());
+        return true;
+      }
+      if (url.pathname === "/api/prefs") {
+        json(res, 200, world.savePrefs(String(body.user ?? "local"), body.rig as CameraRig));
+        return true;
+      }
+      if (url.pathname === "/api/landmarks") {
+        json(res, 200, world.addLandmark(String(body.name ?? "Landmark"), body.position as Vec3));
+        return true;
+      }
+    } catch (error) {
+      json(res, 400, { error: error instanceof Error ? error.message : "bad request" });
+      return true;
+    }
+  }
+  if (url.pathname === "/api/snapshots" && req.method === "GET") {
+    json(res, 200, { snapshots: world.listSnapshots() });
+    return true;
+  }
+  return false;
+}
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+};
+
+async function serveStatic(url: URL, res: ServerResponse): Promise<void> {
+  const file = url.pathname === "/" ? "/index.html" : url.pathname;
+  const path = join("dist", file);
+  if (!existsSync(path)) {
+    const fallback = join("dist", "index.html");
+    const html = await readFile(fallback);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(html);
+    return;
+  }
+  const data = await readFile(path);
+  res.writeHead(200, { "content-type": MIME[extname(path)] ?? "application/octet-stream" });
+  res.end(data);
+}
+
+async function main(): Promise<void> {
+  await hydrateFromPostgres().catch((error) => {
+    console.error("postgres hydrate skipped", error instanceof Error ? error.message : error);
+  });
+
+  const vite = isProd
+    ? null
+    : await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+      if (url.pathname === "/mcp") {
+        await handleMcp(req, res);
+        return;
+      }
+      if (await handleApi(req, res, url)) return;
+      if (vite) {
+        vite.middlewares(req, res, () => {
+          res.writeHead(404);
+          res.end("not found");
+        });
+        return;
+      }
+      await serveStatic(url, res);
+    } catch (error) {
+      json(res, 500, { error: error instanceof Error ? error.message : "server error" });
+    }
+  });
+
+  const wss = new WebSocketServer({ server, path: "/ws" });
+  wss.on("connection", (socket, req) => {
+    const url = new URL(req.url ?? "/ws", "http://localhost");
+    const roleParam = url.searchParams.get("role");
+    const role = roleParam === "visitor" || roleParam === "cobuilder" ? roleParam : "builder";
+    const info: ClientInfo = {
+      id: `user_${Math.random().toString(36).slice(2, 8)}`,
+      role,
+      name: url.searchParams.get("name") ?? (role === "visitor" ? "Visitor" : "Builder"),
+      position: { x: 0, y: 0, z: 8 },
+      socket,
+    };
+    clients.set(socket, info);
+    socket.send(JSON.stringify({ type: "hello", id: info.id, role, state: world.getState(), waterPaths: world.waterPaths(), presence: presence() }));
+    broadcast({ type: "presence", presence: presence() }, socket);
+    socket.on("message", (raw) => {
+      try {
+        const message = JSON.parse(String(raw)) as Record<string, unknown>;
+        if (message.type === "pose" && message.position) {
+          info.position = message.position as Vec3;
+          broadcast({ type: "presence", presence: presence() }, socket);
+        }
+        if (message.type === "capture-result" && typeof message.requestId === "string") {
+          world.pendingCaptures.get(message.requestId)?.({
+            requestId: message.requestId,
+            imageDataUrl: typeof message.imageDataUrl === "string" ? message.imageDataUrl : undefined,
+          });
+          world.pendingCaptures.delete(message.requestId);
+        }
+        if (role !== "visitor" && message.type === "mutate") {
+          // Client mutations go through REST; pose/presence stay on the socket.
+        }
+      } catch {
+        // ignore malformed presence packets
+      }
+    });
+    socket.on("close", () => {
+      clients.delete(socket);
+      broadcast({ type: "presence", presence: presence() });
+    });
+  });
+
+  server.listen(PORT, HOST, () => {
+    console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${PORT}`);
+  });
+}
+
+void main();

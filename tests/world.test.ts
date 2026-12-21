@@ -1,0 +1,121 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { openSqlite } from "../src/server/sqlite.ts";
+import { openWorld } from "../src/server/world.ts";
+import { callTool, MCP_TOOLS } from "../src/server/mcp.ts";
+import { defaultBiomeRules } from "../src/shared/schema.ts";
+import { biomeAt, canGrowTrees, sampleHeight } from "../src/shared/terrain.ts";
+import { downhillFlow, isDownhill } from "../src/shared/water.ts";
+
+function tempWorld() {
+  const dir = mkdtempSync(join(tmpdir(), "qxr-"));
+  const path = join(dir, "world.sqlite");
+  const db = openSqlite(path);
+  const world = openWorld(db);
+  return { dir, path, db, world };
+}
+
+describe("MCP tools", () => {
+  it("lists the required v0.1.0 tools", () => {
+    const names = MCP_TOOLS.map((tool) => tool.name);
+    for (const name of [
+      "get_version",
+      "get_world_state",
+      "list_objects",
+      "add_object",
+      "update_object",
+      "move_object",
+      "delete_object",
+      "list_asset_templates",
+      "register_or_upgrade_template",
+      "set_environment",
+      "sculpt_terrain",
+      "paint_terrain",
+      "set_biome_rules",
+      "add_water_source",
+      "create_snapshot",
+      "list_snapshots",
+      "restore_snapshot",
+      "undo",
+      "redo",
+      "list_landmarks",
+      "add_landmark",
+      "teleport_user",
+      "get_pending_build_requests",
+      "resolve_build_request",
+      "capture_viewpoint",
+    ]) {
+      expect(names).toContain(name);
+    }
+  });
+
+  it("adds an object through MCP and keeps coordinates", async () => {
+    const { world } = tempWorld();
+    const result = await callTool(world, "add_object", {
+      templateId: "lantern",
+      name: "MCP Lantern",
+      position: { x: 12.5, y: 4, z: -3.25 },
+    });
+    const object = result.structuredContent as { id: string; position: { x: number; z: number } };
+    expect(object.position.x).toBe(12.5);
+    expect(object.position.z).toBe(-3.25);
+    const listed = await callTool(world, "list_objects", {});
+    expect((listed.structuredContent as { count: number }).count).toBeGreaterThan(1);
+  });
+});
+
+describe("SQLite persistence", () => {
+  it("keeps objects in the same place after restart", () => {
+    const { path, db, world } = tempWorld();
+    const placed = world.addObject({
+      templateId: "crate",
+      name: "Persistent Crate",
+      position: { x: 21, y: 3.5, z: 9 },
+    });
+    db.close();
+    const reopened = openWorld(openSqlite(path));
+    const found = reopened.objects.get(placed.id);
+    expect(found).toBeTruthy();
+    expect(found?.position).toEqual({ x: 21, y: 3.5, z: 9 });
+    expect(found?.name).toBe("Persistent Crate");
+  });
+});
+
+describe("biome rules", () => {
+  it("grows trees below the tree line and stops above it", () => {
+    const rules = defaultBiomeRules();
+    expect(canGrowTrees(rules.treeLine - 1, rules)).toBe(true);
+    expect(canGrowTrees(rules.treeLine + 0.2, rules)).toBe(false);
+    const deltas = new Map();
+    let foundAlpine = false;
+    let foundForestBand = false;
+    for (let x = -160; x <= 160; x += 8) {
+      for (let z = -160; z <= 160; z += 8) {
+        const height = sampleHeight(x, z, rules, deltas);
+        const biome = biomeAt(x, z, rules, deltas);
+        if (height >= rules.treeLine && height < rules.snowLine) {
+          expect(["alpine", "rock", "snow", "asphalt", "grass"]).toContain(biome.biome);
+          if (biome.biome === "alpine") foundAlpine = true;
+        }
+        if (height < rules.treeLine && height > rules.waterLevel + 2) foundForestBand = true;
+      }
+    }
+    expect(foundAlpine).toBe(true);
+    expect(foundForestBand).toBe(true);
+  });
+});
+
+describe("downhill water", () => {
+  it("flows downhill and never climbs the heightfield", () => {
+    const rules = defaultBiomeRules();
+    const deltas = new Map();
+    const path = downhillFlow({ id: "spring", x: -10, z: -12, flow: 1 }, rules, deltas);
+    expect(path.points.length).toBeGreaterThan(1);
+    expect(isDownhill(path)).toBe(true);
+    for (let i = 1; i < path.points.length; i++) {
+      expect(path.points[i].y).toBeLessThanOrEqual(path.points[i - 1].y + 0.05);
+    }
+  });
+});

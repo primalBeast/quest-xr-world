@@ -1,0 +1,13 @@
+node_modules/
+dist/
+data/*.sqlite
+data/*.sqlite-*
+.pglite/
+.env
+.env.*
+*.log
+.DS_Store
+coverage/
+playwright-report/
+test-results/
+public/__cursor/assets/

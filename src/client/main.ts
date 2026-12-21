@@ -1,0 +1,786 @@
+import * as THREE from "three";
+import { APP_VERSION } from "../shared/version.ts";
+import {
+  CHUNK_SIZE,
+  defaultCameraRig,
+  type CameraRig,
+  type TerrainChunkDelta,
+  type Vec3,
+  type WorldObject,
+  type WorldState,
+} from "../shared/schema.ts";
+import { biomeAt, canGrowTrees, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { computeAllFlows, type WaterPath } from "../shared/water.ts";
+import { SpatialAudio } from "./audio.ts";
+import { createCharacter, createProp } from "./props.ts";
+import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
+import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
+
+type Mode = "building" | "playing";
+type MapView = "satellite" | "terrain" | "street";
+type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
+const params = new URLSearchParams(location.search);
+const role = params.get("role") === "visitor" || params.get("role") === "cobuilder" ? params.get("role")! : "builder";
+if (role === "visitor") document.body.classList.add("visitor");
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xc5d7e6, 0.0065);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.08, 900);
+camera.position.set(0, 8, 14);
+
+const hemi = new THREE.HemisphereLight(0xd7ebff, 0x5a6844, 1.05);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 180;
+sun.shadow.camera.left = -50;
+sun.shadow.camera.right = 50;
+sun.shadow.camera.top = 50;
+sun.shadow.camera.bottom = -50;
+sun.shadow.bias = -0.00025;
+scene.add(sun);
+scene.add(sun.target);
+
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(700, 24, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {
+      top: { value: new THREE.Color("#6ea8d8") },
+      bottom: { value: new THREE.Color("#d7e6f2") },
+    },
+    vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
+  }),
+);
+scene.add(sky);
+
+const maps = makeSurfaceMaps();
+const terrainMaterial = makeTerrainMaterial(maps);
+const waterMaterial = new THREE.MeshPhysicalMaterial({
+  color: "#2a6f96",
+  map: maps.water,
+  roughness: 0.08,
+  metalness: 0.12,
+  transmission: 0.35,
+  transparent: true,
+  opacity: 0.86,
+  clearcoat: 0.8,
+  clearcoatRoughness: 0.12,
+  envMapIntensity: 1.1,
+});
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envRT = pmrem.fromScene(scene, 0.04);
+scene.environment = envRT.texture;
+
+const terrainGroup = new THREE.Group();
+const objectGroup = new THREE.Group();
+const waterGroup = new THREE.Group();
+const vegGroup = new THREE.Group();
+scene.add(terrainGroup, objectGroup, waterGroup, vegGroup);
+const avatar = createCharacter();
+scene.add(avatar);
+
+const audio = new SpatialAudio();
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const keys = new Set<string>();
+
+let state: WorldState | null = null;
+let waterPaths: WaterPath[] = [];
+let deltas = new Map<string, TerrainChunkDelta>();
+let mode: Mode = "building";
+let tool: Tool = "select";
+let mapView: MapView = "satellite";
+let selectedId: string | null = null;
+let speakPoint: Vec3 | null = null;
+let snapGrid = true;
+let origin = { x: 0, z: 0 };
+let player = { x: 0, y: 8, z: 10, yaw: 0, pitch: -0.12 };
+let rig: CameraRig = defaultCameraRig();
+let chunks = new Map<string, THREE.Mesh>();
+let dragging = false;
+let lastPointer = { x: 0, y: 0 };
+let mapPan = { x: 0, z: 0 };
+let mapScale = 1.4;
+let socket: WebSocket | null = null;
+let loco: "smooth" | "teleport" | "fly" = "smooth";
+let turnMode: "smooth" | "snap" = "smooth";
+const userKey = localStorage.getItem("qxr-user") ?? `user_${Math.random().toString(36).slice(2, 8)}`;
+localStorage.setItem("qxr-user", userKey);
+
+function $(id: string) {
+  return document.getElementById(id)!;
+}
+
+function setStatus(text: string) {
+  $("status-sync").textContent = text;
+}
+
+async function api(path: string, body?: unknown) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function applyState(next: WorldState, paths?: WaterPath[]) {
+  state = next;
+  deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
+  waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
+  rebuildObjects();
+  rebuildWater();
+  refreshChunks(true);
+  applyEnvironment();
+  fillTemplates();
+  drawMap();
+}
+
+function applyEnvironment() {
+  if (!state) return;
+  const t = state.environment.timeOfDay / 24;
+  const elev = THREE.MathUtils.degToRad(state.environment.sunElevation);
+  const azim = t * Math.PI * 2;
+  sun.position.set(Math.cos(azim) * 60, Math.sin(elev) * 70 + 8, Math.sin(azim) * 60);
+  sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
+  const weather = state.environment.weather;
+  const fogDensity = weather === "fog" ? 0.028 : weather === "rain" ? 0.014 : weather === "snow" ? 0.012 : 0.0065;
+  (scene.fog as THREE.FogExp2).density = fogDensity;
+  const night = state.environment.timeOfDay < 6 || state.environment.timeOfDay > 19;
+  renderer.toneMappingExposure = night ? 0.62 : 1.05;
+  hemi.intensity = night ? 0.38 : 1.05;
+  sun.intensity = night ? 0.4 : 2.35;
+  const top = sky.material as THREE.ShaderMaterial;
+  top.uniforms.top.value.set(night ? "#0b1730" : weather === "fog" ? "#9aafc0" : "#6ea8d8");
+  top.uniforms.bottom.value.set(night ? "#1a2438" : "#d7e6f2");
+}
+
+function fillTemplates() {
+  if (!state) return;
+  const select = $("template-select") as HTMLSelectElement;
+  const current = select.value;
+  select.innerHTML = state.templates.map((item) => `<option value="${item.id}">${item.name}</option>`).join("");
+  if (current) select.value = current;
+}
+
+function rebuildObjects() {
+  if (!state) return;
+  objectGroup.clear();
+  for (const object of state.objects) {
+    const template = state.templates.find((item) => item.id === object.templateId);
+    if (!template) continue;
+    const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
+    const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
+    const mesh = createProp(object, template, maps, lod);
+    mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
+    mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
+    mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
+    if (object.props.open) {
+      const leaf = mesh.getObjectByName("door-leaf");
+      if (leaf) leaf.rotation.y = -1.2;
+    }
+    objectGroup.add(mesh);
+  }
+}
+
+function rebuildWater() {
+  waterGroup.clear();
+  const allPoints: Vec3[] = [];
+  for (const path of waterPaths) {
+    const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), waterMaterial);
+    ribbon.receiveShadow = true;
+    waterGroup.add(ribbon);
+    allPoints.push(...path.points);
+    if (path.basin) {
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4 + path.points.length * 0.02, 28), waterMaterial);
+      pond.rotation.x = -Math.PI / 2;
+      pond.position.set(path.basin.x - origin.x, path.basin.y + 0.05, path.basin.z - origin.z);
+      waterGroup.add(pond);
+    }
+  }
+  audio.setWater(allPoints);
+}
+
+function refreshChunks(force = false) {
+  if (!state) return;
+  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const needed = new Set<string>();
+  for (let z = chunkZ - 4; z <= chunkZ + 4; z++) {
+    for (let x = chunkX - 4; x <= chunkX + 4; x++) {
+      const key = `${x},${z}`;
+      needed.add(key);
+      const dist = Math.max(Math.abs(x - chunkX), Math.abs(z - chunkZ));
+      const res = lodResolution(dist);
+      const existing = chunks.get(key);
+      if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x) continue;
+      if (existing) {
+        terrainGroup.remove(existing);
+        existing.geometry.dispose();
+      }
+      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z);
+      const mesh = new THREE.Mesh(geometry, terrainMaterial);
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
+      terrainGroup.add(mesh);
+      chunks.set(key, mesh);
+    }
+  }
+  for (const [key, mesh] of chunks) {
+    if (!needed.has(key)) {
+      terrainGroup.remove(mesh);
+      mesh.geometry.dispose();
+      chunks.delete(key);
+    }
+  }
+  rebuildVegetation();
+}
+
+function rebuildVegetation() {
+  if (!state) return;
+  vegGroup.clear();
+  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.22, 2.1, 8);
+  const crownGeo = new THREE.ConeGeometry(1.05, 2.4, 8);
+  const trunkMat = new THREE.MeshStandardMaterial({ map: maps.bark, color: "#5c3d28", roughness: 0.94, metalness: 0.02 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: "#2c6230", roughness: 0.9, metalness: 0 });
+  const placements: Array<{ x: number; y: number; z: number; s: number }> = [];
+  for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
+    for (let x = chunkX - 3; x <= chunkX + 3; x++) {
+      for (let i = 0; i < 10; i++) {
+        const wx = x * CHUNK_SIZE + hash2(x * 17 + i, z * 9, state.biomeRules.seed) * CHUNK_SIZE;
+        const wz = z * CHUNK_SIZE + hash2(x * 5, z * 13 + i, state.biomeRules.seed + 4) * CHUNK_SIZE;
+        const height = sampleHeight(wx, wz, state.biomeRules, deltas);
+        if (!canGrowTrees(height, state.biomeRules)) continue;
+        const biome = biomeAt(wx, wz, state.biomeRules, deltas);
+        if (biome.biome !== "forest" && biome.biome !== "grass") continue;
+        placements.push({ x: wx, y: height, z: wz, s: 0.8 + hash2(i, x + z, 3) * 0.6 });
+      }
+    }
+  }
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, placements.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, placements.length);
+  const dummy = new THREE.Object3D();
+  placements.forEach((item, i) => {
+    dummy.position.set(item.x - origin.x, item.y + 0.9 * item.s, item.z - origin.z);
+    dummy.scale.setScalar(item.s);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    dummy.position.y = item.y + 2.15 * item.s;
+    dummy.updateMatrix();
+    crowns.setMatrixAt(i, dummy.matrix);
+  });
+  trunks.castShadow = true;
+  crowns.castShadow = true;
+  vegGroup.add(trunks, crowns);
+}
+
+function maybeShiftOrigin() {
+  if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
+  origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
+  refreshChunks(true);
+  rebuildObjects();
+  rebuildWater();
+}
+
+function groundY(x: number, z: number) {
+  if (!state) return 0;
+  return sampleHeight(x, z, state.biomeRules, deltas);
+}
+
+function updateCamera() {
+  const eye = 1.62;
+  avatar.visible = rig.mode === "third" && !renderer.xr.isPresenting;
+  avatar.position.set(player.x - origin.x, player.y, player.z - origin.z);
+  avatar.rotation.y = player.yaw;
+  if (renderer.xr.isPresenting) return;
+  if (rig.mode === "first") {
+    camera.position.set(player.x - origin.x, player.y + eye, player.z - origin.z);
+    camera.rotation.set(player.pitch, player.yaw, 0, "YXZ");
+  } else {
+    const dist = rig.distance;
+    const yaw = player.yaw + rig.azimuth;
+    const cx = player.x - origin.x + Math.sin(yaw) * dist + Math.cos(player.yaw) * rig.shoulder;
+    const cz = player.z - origin.z + Math.cos(yaw) * dist - Math.sin(player.yaw) * rig.shoulder;
+    const cy = player.y + eye + rig.elevation * 2.4;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(player.x - origin.x, player.y + 1.35, player.z - origin.z);
+  }
+}
+
+function drawMap() {
+  if (!state) return;
+  const map = $("jump-map") as HTMLCanvasElement;
+  const ctx = map.getContext("2d")!;
+  const w = map.width;
+  const h = map.height;
+  ctx.fillStyle = "#102018";
+  ctx.fillRect(0, 0, w, h);
+  const span = 180 / mapScale;
+  for (let py = 0; py < h; py += 3) {
+    for (let px = 0; px < w; px += 3) {
+      const wx = mapPan.x + ((px / w) - 0.5) * span;
+      const wz = mapPan.z + ((py / h) - 0.5) * span;
+      const info = biomeAt(wx, wz, state.biomeRules, deltas);
+      if (mapView === "satellite") {
+        const colors: Record<string, string> = {
+          water: "#2d6f96", sand: "#c2b27a", grass: "#5d8d45", forest: "#2f5d32", alpine: "#7a756c", snow: "#e7eef4", rock: "#6d6862", asphalt: "#3a3a3c",
+        };
+        ctx.fillStyle = colors[info.biome] ?? "#456";
+      } else if (mapView === "terrain") {
+        const t = THREE.MathUtils.clamp((info.height + 4) / 60, 0, 1);
+        ctx.fillStyle = `rgb(${40 + t * 180},${70 + t * 80},${50 + (1 - t) * 40})`;
+        if (Math.abs(info.height - state.biomeRules.treeLine) < 0.7) ctx.fillStyle = "#d7c36a";
+      } else {
+        ctx.fillStyle = info.biome === "forest" ? "#cfc6b0" : "#e4dcc8";
+        if (Math.abs(((wx % 16) + 16) % 16) < 0.8 || Math.abs(((wz % 16) + 16) % 16) < 0.8) ctx.fillStyle = "#8d8678";
+        if (info.biome === "water") ctx.fillStyle = "#6ea0be";
+        if (info.height >= state.biomeRules.treeLine) ctx.fillStyle = "#d5d0c6";
+      }
+      ctx.fillRect(px, py, 3, 3);
+    }
+  }
+  if (mapView === "terrain") {
+    ctx.strokeStyle = "rgba(255,255,255,0.25)";
+    ctx.beginPath();
+    for (let py = 0; py < h; py += 8) {
+      for (let px = 0; px < w; px += 8) {
+        const wx = mapPan.x + ((px / w) - 0.5) * span;
+        const wz = mapPan.z + ((py / h) - 0.5) * span;
+        const h0 = sampleHeight(wx, wz, state.biomeRules, deltas);
+        if (Math.abs(h0 % 4) < 0.35) ctx.rect(px, py, 1.5, 1.5);
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#4aa3d8";
+    for (const path of waterPaths) {
+      for (const p of path.points) {
+        const px = ((p.x - mapPan.x) / span + 0.5) * w;
+        const py = ((p.z - mapPan.z) / span + 0.5) * h;
+        ctx.fillRect(px, py, 2, 2);
+      }
+    }
+  }
+  if (mapView === "street") {
+    ctx.fillStyle = "#8a3b2a";
+    for (const mark of state.landmarks) {
+      const px = ((mark.position.x - mapPan.x) / span + 0.5) * w;
+      const py = ((mark.position.z - mapPan.z) / span + 0.5) * h;
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#222";
+      ctx.fillText(mark.name, px + 6, py - 4);
+      ctx.fillStyle = "#8a3b2a";
+    }
+  }
+  const px = ((player.x - mapPan.x) / span + 0.5) * w;
+  const py = ((player.z - mapPan.z) / span + 0.5) * h;
+  ctx.fillStyle = "#f2d36b";
+  ctx.beginPath();
+  ctx.arc(px, py, 5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function teleportTo(x: number, z: number) {
+  player.x = x;
+  player.z = z;
+  player.y = groundY(x, z);
+  mapPan = { x, z };
+  maybeShiftOrigin();
+  refreshChunks();
+}
+
+function pick(event: PointerEvent) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...terrainGroup.children], true);
+  return hits[0] ?? null;
+}
+
+function worldFromHit(hit: THREE.Intersection): Vec3 {
+  return { x: hit.point.x + origin.x, y: hit.point.y, z: hit.point.z + origin.z };
+}
+
+async function handleBuildClick(event: PointerEvent) {
+  if (!state || role === "visitor" || mode !== "building") return;
+  const hit = pick(event);
+  if (!hit) return;
+  const point = worldFromHit(hit);
+  if (tool === "select") {
+    let obj: THREE.Object3D | null = hit.object;
+    while (obj && !obj.userData.objectId) obj = obj.parent;
+    selectedId = obj?.userData.objectId ?? null;
+    return;
+  }
+  if (tool === "place") {
+    const templateId = ($("template-select") as HTMLSelectElement).value;
+    const y = groundY(point.x, point.z);
+    const x = snapGrid ? Math.round(point.x) : point.x;
+    const z = snapGrid ? Math.round(point.z) : point.z;
+    await api("/api/objects", { templateId, position: { x, y, z } });
+    return;
+  }
+  if (tool === "raise" || tool === "lower" || tool === "smooth") {
+    await api("/api/terrain/sculpt", { x: point.x, z: point.z, radius: 6, amount: 1.3, mode: tool });
+    return;
+  }
+  if (tool === "paint") {
+    await api("/api/terrain/paint", { x: point.x, z: point.z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+    return;
+  }
+  if (tool === "water") {
+    await api("/api/water", { x: point.x, z: point.z, flow: 1 });
+    return;
+  }
+  if (tool === "speak") {
+    speakPoint = { x: point.x, y: groundY(point.x, point.z), z: point.z };
+    $("speak-status").textContent = `Target ${speakPoint.x.toFixed(1)}, ${speakPoint.y.toFixed(1)}, ${speakPoint.z.toFixed(1)}`;
+    startSpeech();
+  }
+}
+
+function startSpeech() {
+  const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void }; SpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).SpeechRecognition
+    ?? (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).webkitSpeechRecognition;
+  if (!Speech) return;
+  const rec = new Speech();
+  rec.lang = "en-US";
+  rec.onresult = (event) => {
+    ($("speak-text") as HTMLTextAreaElement).value = event.results[0][0].transcript;
+  };
+  rec.start();
+}
+
+async function interactPlay(event: PointerEvent) {
+  if (mode !== "playing" || !state) return;
+  const hit = pick(event);
+  if (!hit) return;
+  let obj: THREE.Object3D | null = hit.object;
+  while (obj && !obj.userData.objectId) obj = obj.parent;
+  const id = obj?.userData.objectId as string | undefined;
+  if (!id) return;
+  const object = state.objects.find((item) => item.id === id);
+  if (!object) return;
+  await audio.unlock();
+  if (object.templateId === "door") {
+    await api("/api/objects/update", { id, patch: { props: { ...object.props, open: !object.props.open } } });
+    audio.ping(object.position.x, object.position.y, object.position.z, 220);
+  } else if (object.templateId === "switch" || object.templateId === "lantern") {
+    const lantern = state.objects.find((item) => item.templateId === "lantern");
+    if (lantern) {
+      await api("/api/objects/update", { id: lantern.id, patch: { props: { ...lantern.props, on: lantern.props.on === false } } });
+    }
+    audio.ping(object.position.x, object.position.y, object.position.z, 520);
+  } else if (object.templateId === "crate") {
+    await api("/api/objects/move", { id, position: { ...object.position, x: object.position.x + 0.4 } });
+  }
+}
+
+function connectSocket() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
+  socket.onopen = () => setStatus("Live sync");
+  socket.onclose = () => {
+    setStatus("Reconnecting…");
+    setTimeout(connectSocket, 1200);
+  };
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.type === "hello" || message.state) {
+      applyState(message.state, message.waterPaths);
+    }
+    if (message.type === "world" && message.state) applyState(message.state);
+    if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
+    if (message.type === "presence") $("status-presence").textContent = `${message.presence.length} here`;
+    if (message.type === "capture") {
+      renderer.render(scene, camera);
+      socket?.send(JSON.stringify({ type: "capture-result", requestId: message.requestId, imageDataUrl: canvas.toDataURL("image/jpeg", 0.7) }));
+    }
+  };
+}
+
+async function boot() {
+  $("version-badge").textContent = `v${APP_VERSION}`;
+  $("mcp-url").textContent = `${location.origin}/mcp`;
+  const version = await api("/api/version");
+  $("version-badge").textContent = `v${version.version}`;
+  const world = await api("/api/world");
+  applyState(world, world.waterPaths);
+  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
+  if (spawn) {
+    player.x = spawn.position.x;
+    player.z = spawn.position.z + 6;
+  }
+  player.y = groundY(player.x, player.z);
+  player.yaw = Math.atan2(-(6 - player.x), -(-4 - player.z));
+  player.pitch = -0.06;
+  rig.azimuth = 0.18;
+  mapPan = { x: player.x, z: player.z };
+  drawMap();
+  const prefs = await api(`/api/prefs?user=${userKey}`);
+  rig = { ...defaultCameraRig(), ...prefs };
+  syncRigInputs();
+  const notes = await api("/api/release-notes");
+  $("notes-body").textContent = notes.markdown;
+  const mcp = await api("/api/mcp-info");
+  $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
+  connectSocket();
+  setInterval(async () => {
+    try {
+      const latest = await api("/api/version");
+      if (state && latest.revision !== state.revision) {
+        const worldState = await api("/api/world");
+        applyState(worldState, worldState.waterPaths);
+      }
+    } catch {
+      // polling is a fallback when the socket drops
+    }
+  }, 1500);
+}
+
+function syncRigInputs() {
+  ($("rig-azimuth") as HTMLInputElement).value = String(rig.azimuth);
+  ($("rig-elevation") as HTMLInputElement).value = String(rig.elevation);
+  ($("rig-shoulder") as HTMLInputElement).value = String(rig.shoulder);
+  ($("rig-distance") as HTMLInputElement).value = String(rig.distance);
+}
+
+function bindUi() {
+  $("mode-toggle").onclick = () => {
+    mode = mode === "building" ? "playing" : "building";
+    document.body.classList.toggle("playing", mode === "playing");
+    $("mode-toggle").textContent = mode === "building" ? "Building Mode" : "Playing Mode";
+    $("status-mode").textContent = mode === "building" ? "Building" : "Playing";
+  };
+  $("camera-toggle").onclick = async () => {
+    rig.mode = rig.mode === "first" ? "third" : "first";
+    document.body.classList.toggle("third", rig.mode === "third");
+    $("camera-toggle").textContent = rig.mode === "first" ? "1st Person" : "3rd Person";
+    await api("/api/prefs", { user: userKey, rig });
+  };
+  $("btn-vr").onclick = async () => {
+    if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
+    await renderer.xr.setSession(session);
+  };
+  $("btn-ar").onclick = async () => {
+    if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    const session = await navigator.xr.requestSession("immersive-ar", { optionalFeatures: ["local-floor", "anchors"] });
+    scene.background = null;
+    renderer.setClearColor(0x000000, 0);
+    sky.visible = false;
+    await renderer.xr.setSession(session);
+    session.addEventListener("end", () => {
+      sky.visible = true;
+      renderer.setClearColor(0x000000, 1);
+    });
+  };
+  $("btn-mute").onclick = async () => {
+    await audio.unlock();
+    audio.setMuted(!audio.muted);
+    $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
+  };
+  $("btn-notes").onclick = () => {
+    const dialog = $("notes-dialog") as HTMLDialogElement;
+    if (!dialog.open) dialog.showModal();
+  };
+  $("btn-share").onclick = async () => {
+    const url = `${location.origin}${location.pathname}?role=visitor`;
+    await navigator.clipboard.writeText(url).catch(() => undefined);
+    $("btn-share").textContent = "Visitor link copied";
+  };
+  document.querySelectorAll("[data-map]").forEach((button) => {
+    button.addEventListener("click", () => {
+      mapView = (button as HTMLElement).dataset.map as MapView;
+      document.querySelectorAll("[data-map]").forEach((item) => item.classList.toggle("active", item === button));
+      drawMap();
+    });
+  });
+  document.querySelectorAll("[data-tool]").forEach((button) => {
+    button.addEventListener("click", () => {
+      tool = (button as HTMLElement).dataset.tool as Tool;
+      document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", item === button));
+    });
+  });
+  $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
+  $("map-zoom-out").onclick = () => { mapScale = Math.max(0.25, mapScale / 1.25); drawMap(); };
+  $("btn-undo").onclick = () => api("/api/undo");
+  $("btn-redo").onclick = () => api("/api/redo");
+  $("btn-snapshot").onclick = () => api("/api/snapshots", { name: `Snapshot ${new Date().toLocaleTimeString()}` });
+  $("btn-dup").onclick = async () => {
+    const object = state?.objects.find((item) => item.id === selectedId);
+    if (!object) return;
+    await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
+  };
+  $("btn-del").onclick = async () => { if (selectedId) await api("/api/objects/delete", { id: selectedId }); };
+  $("btn-snap").onclick = () => { snapGrid = !snapGrid; $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move"; };
+  $("btn-ground").onclick = async () => {
+    const object = state?.objects.find((item) => item.id === selectedId);
+    if (!object) return;
+    await api("/api/objects/move", { id: object.id, position: { ...object.position, y: groundY(object.position.x, object.position.z) } });
+  };
+  $("btn-queue-speak").onclick = async () => {
+    const text = ($("speak-text") as HTMLTextAreaElement).value.trim();
+    const position = speakPoint ?? { x: player.x, y: player.y, z: player.z };
+    if (!text) return;
+    await api("/api/build-requests", { text, position });
+    $("speak-status").textContent = "Build request queued for Grok.";
+  };
+  for (const id of ["rig-azimuth", "rig-elevation", "rig-shoulder", "rig-distance"]) {
+    $(id).addEventListener("input", async () => {
+      rig.azimuth = Number(($("rig-azimuth") as HTMLInputElement).value);
+      rig.elevation = Number(($("rig-elevation") as HTMLInputElement).value);
+      rig.shoulder = Number(($("rig-shoulder") as HTMLInputElement).value);
+      rig.distance = Number(($("rig-distance") as HTMLInputElement).value);
+      await api("/api/prefs", { user: userKey, rig });
+    });
+  }
+  $("comfort-vignette").addEventListener("change", () => {
+    $("vignette").hidden = !($("comfort-vignette") as HTMLInputElement).checked;
+  });
+  $("turn-mode").addEventListener("change", () => { turnMode = ($("turn-mode") as HTMLSelectElement).value as "smooth" | "snap"; });
+  $("loco-mode").addEventListener("change", () => { loco = ($("loco-mode") as HTMLSelectElement).value as typeof loco; });
+
+  const map = $("jump-map") as HTMLCanvasElement;
+  map.addEventListener("pointerdown", (event) => {
+    const rect = map.getBoundingClientRect();
+    const span = 180 / mapScale;
+    const x = mapPan.x + ((event.clientX - rect.left) / rect.width - 0.5) * span;
+    const z = mapPan.z + ((event.clientY - rect.top) / rect.height - 0.5) * span;
+    $("map-coords").textContent = `${x.toFixed(1)}, ${z.toFixed(1)}`;
+    teleportTo(x, z);
+  });
+
+  canvas.addEventListener("pointerdown", async (event) => {
+    await audio.unlock();
+    dragging = true;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    if (mode === "playing") await interactPlay(event);
+    else if (tool !== "select" || event.shiftKey) await handleBuildClick(event);
+    else await handleBuildClick(event);
+  });
+  canvas.addEventListener("pointermove", async (event) => {
+    if (!dragging) return;
+    const dx = event.clientX - lastPointer.x;
+    const dy = event.clientY - lastPointer.y;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    if (mode === "building" && selectedId && tool === "select" && event.buttons === 1 && !event.altKey) {
+      const object = state?.objects.find((item) => item.id === selectedId);
+      if (object) {
+        const next = {
+          x: object.position.x + dx * 0.03,
+          y: object.position.y,
+          z: object.position.z + dy * 0.03,
+        };
+        if (snapGrid) {
+          next.x = Math.round(next.x);
+          next.z = Math.round(next.z);
+        }
+        next.y = groundY(next.x, next.z);
+        await api("/api/objects/move", { id: object.id, position: next });
+      }
+      return;
+    }
+    player.yaw -= dx * 0.005;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.005, -1.2, 1.2);
+  });
+  canvas.addEventListener("pointerup", () => { dragging = false; });
+  canvas.addEventListener("wheel", (event) => {
+    if (rig.mode === "third") {
+      rig.distance = THREE.MathUtils.clamp(rig.distance + event.deltaY * 0.01, 1.5, 12);
+    }
+  }, { passive: true });
+}
+
+function tickMove(dt: number) {
+  const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt;
+  let forward = 0;
+  let strafe = 0;
+  if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
+  if (keys.has("KeyS") || keys.has("ArrowDown")) forward -= 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
+  if (keys.has("KeyQ")) player.yaw += (turnMode === "snap" ? 0 : 1.6) * dt;
+  if (keys.has("KeyE")) player.yaw -= (turnMode === "snap" ? 0 : 1.6) * dt;
+  if (forward || strafe) {
+    player.x += (-Math.sin(player.yaw) * forward + Math.cos(player.yaw) * strafe) * speed;
+    player.z += (-Math.cos(player.yaw) * forward - Math.sin(player.yaw) * strafe) * speed;
+  }
+  if (loco !== "fly" || mode === "playing") player.y = groundY(player.x, player.z);
+  else if (keys.has("Space")) player.y += speed;
+  else if (keys.has("ShiftLeft")) player.y -= speed;
+  maybeShiftOrigin();
+  $("status-pos").textContent = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+}
+
+addEventListener("keydown", (event) => {
+  keys.add(event.code);
+  if (event.code === "KeyQ" && turnMode === "snap") player.yaw += Math.PI / 6;
+  if (event.code === "KeyE" && turnMode === "snap") player.yaw -= Math.PI / 6;
+});
+addEventListener("keyup", (event) => keys.delete(event.code));
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+let last = performance.now();
+let mapTimer = 0;
+let lastChunk = "";
+let poseTimer = 0;
+renderer.setAnimationLoop((time) => {
+  const dt = Math.min(0.05, (time - last) / 1000);
+  last = time;
+  tickMove(dt);
+  updateCamera();
+  sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
+  maps.water.offset.x = time * 0.00004;
+  maps.water.offset.y = time * 0.00003;
+  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  renderer.render(scene, cam);
+  mapTimer += dt;
+  poseTimer += dt;
+  if (mapTimer > 0.35 && mode === "building") {
+    drawMap();
+    mapTimer = 0;
+  }
+  const chunk = worldToChunk(player.x, player.z);
+  const chunkId = `${chunk.chunkX},${chunk.chunkZ},${origin.x},${origin.z}`;
+  if (chunkId !== lastChunk) {
+    refreshChunks();
+    lastChunk = chunkId;
+  }
+  if (poseTimer > 0.25 && socket?.readyState === 1) {
+    socket.send(JSON.stringify({ type: "pose", position: { x: player.x, y: player.y, z: player.z } }));
+    poseTimer = 0;
+  }
+});
+
+bindUi();
+boot().catch((error) => {
+  console.error(error);
+  setStatus("Failed to load world");
+});
