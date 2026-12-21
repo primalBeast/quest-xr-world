@@ -11,13 +11,20 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
+    <div id="move-ring" aria-label="Move">
+      <span class="chev n">▲</span>
+      <span class="chev s">▼</span>
+      <span class="chev w">◀</span>
+      <span class="chev e">▶</span>
+      <div id="move-knob"></div>
+    </div>
     <div id="vignette" hidden></div>
 
     <header id="topbar">
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.5</span>
+        <span id="version-badge" class="badge">v0.5.6</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>

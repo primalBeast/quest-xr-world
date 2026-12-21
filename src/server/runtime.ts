@@ -71,20 +71,34 @@ function parseJson<T>(raw: string | undefined): T | null {
   }
 }
 
+const POSE_KEY = "active";
+const POSE_LIVE_MS = 30_000;
+
 async function loadStoredPose(): Promise<void> {
-  if (!usingPostgres()) return;
+  if (!usingPostgres()) {
+    const row = worldDb?.prepare("select value from world_meta where key = ?").get("playerPose") as { value?: string } | undefined;
+    const parsed = parseJson<StoredPose>(row?.value);
+    if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) storedPose = parsed;
+    return;
+  }
   await sql(`create table if not exists player_pose (world_id text primary key, payload text not null, updated_at timestamptz not null default now())`);
-  const rows = await sql<{ payload: string }>("select payload from player_pose where world_id = $1", [library.activeId || "active"]);
+  const rows = await sql<{ payload: string; updated_at: string | Date }>("select payload, updated_at from player_pose where world_id = $1", [POSE_KEY]);
   const parsed = parseJson<StoredPose>(rows[0]?.payload);
-  if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) storedPose = parsed;
+  if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) {
+    const stamped = rows[0]?.updated_at ? Date.parse(String(rows[0].updated_at)) : parsed.updatedAt;
+    storedPose = { ...parsed, worldId: POSE_KEY, updatedAt: Number.isFinite(stamped) ? stamped : parsed.updatedAt };
+  }
 }
 
 async function saveStoredPose(pose: StoredPose): Promise<void> {
-  storedPose = pose;
-  if (!usingPostgres()) return;
+  storedPose = { ...pose, worldId: POSE_KEY };
+  if (!usingPostgres()) {
+    worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("playerPose", JSON.stringify(storedPose));
+    return;
+  }
   await sql(
     "insert into player_pose(world_id, payload, updated_at) values ($1, $2, now()) on conflict (world_id) do update set payload = excluded.payload, updated_at = now()",
-    [library.activeId || "active", JSON.stringify({ ...pose, worldId: library.activeId || "active" })],
+    [POSE_KEY, JSON.stringify({ ...pose, worldId: POSE_KEY })],
   );
 }
 
@@ -129,6 +143,7 @@ async function openStore(): Promise<WorldStore> {
 async function bootStore(): Promise<void> {
   if (world && library) return;
   const db = await openStore();
+  worldDb = db;
   world = openWorld(db);
   library = new WorldLibrary(db, world);
   if (!usingPostgres()) library.migrate();
@@ -145,9 +160,9 @@ function ensureStore(): Promise<void> {
   return storeReady;
 }
 
-const HYDRATE_TTL_MS = 2000;
 let lastHydrateAt = 0;
 let lastBlobStamp = "";
+let worldDb: WorldStore | null = null;
 let cookieReady = false;
 let runtimePhase: "store" | "cookie" | "hydrate" | "pose" = "store";
 
@@ -155,6 +170,21 @@ async function blobStamp(): Promise<string> {
   const rows = await sql<{ updated_at: string | Date }>("select updated_at from world_blob where id = $1", ["main"]);
   const stamp = rows[0]?.updated_at;
   return stamp ? String(stamp) : "";
+}
+
+async function refreshWorldIfStale(): Promise<void> {
+  await ensureStore();
+  if (usingPostgres()) {
+    await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    const stamp = await blobStamp();
+    if (!lastBlobStamp || !stamp || stamp !== lastBlobStamp) await hydrateFromPostgres();
+    return;
+  }
+  const stored = Number((worldDb?.prepare("select value from world_meta where key = ?").get("revision") as { value?: string } | undefined)?.value ?? world.revision);
+  if (stored !== world.revision) {
+    world.load();
+    library.migrate();
+  }
 }
 
 async function hydrateFromPostgres(): Promise<void> {
@@ -214,7 +244,7 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
+    "cache-control": "no-store, no-cache, must-revalidate",
   });
   res.end(data);
 }
@@ -251,7 +281,7 @@ function spawnComposite(args: Record<string, unknown>) {
 function spawnInFront(args: Record<string, unknown>) {
   const pose = latestPose();
   const spawn = world.landmarks.get("spawn");
-  const fallback = !pose || Date.now() - pose.updatedAt > 20_000;
+  const fallback = !pose || Date.now() - pose.updatedAt > POSE_LIVE_MS;
   const originX = pose?.position.x ?? spawn?.position.x ?? 0;
   const originZ = pose?.position.z ?? spawn?.position.z ?? 0;
   const yaw = pose?.yaw ?? Math.PI;
@@ -388,6 +418,8 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
     } else if (message.method === "tools/call") {
       const name = String(message.params?.name ?? "");
       const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
+      await refreshWorldIfStale();
+      await loadStoredPose();
       result = await callTool(world, name, args, {
         teleport: (position) => broadcast({ type: "teleport", position }),
         capture: requestClientCapture,
@@ -403,7 +435,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
             yaw: pose.yaw,
             fx: pose.forward.x,
             fz: pose.forward.z,
-            connected: Date.now() - pose.updatedAt < 20_000,
+            connected: Date.now() - pose.updatedAt < POSE_LIVE_MS,
           };
         },
         spawnInFront: (args) => spawnInFront(args),
@@ -444,7 +476,17 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
+    await refreshWorldIfStale();
     json(res, 200, { ...world.getState(), waterPaths: world.waterPaths(), prefsHint: true, activeWorldId: library.activeId });
+    return true;
+  }
+  if ((url.pathname === "/api/world/revision" || url.pathname === "/api/world/sync") && req.method === "GET") {
+    await refreshWorldIfStale();
+    json(res, 200, {
+      revision: world.revision,
+      updatedAt: lastBlobStamp || world.getState().updatedAt,
+      objectCount: world.objects.size,
+    });
     return true;
   }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
@@ -453,37 +495,38 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/pose" && req.method === "POST") {
-    const identity = await getIdentity(req);
     const session = readSession(req);
-    if (!session || session.role === "visitor" || (publishedApp() && !identity.verified) || (identity.verified && session.sub !== identity.sub)) {
-      json(res, 401, { error: "unauthorized" });
-      return true;
-    }
+    const rateKey = session?.id || String(req.socket.remoteAddress ?? "anon");
     const now = Date.now();
-    const last = poseWrites.get(session.id) ?? 0;
-    if (now - last < 400) {
+    const last = poseWrites.get(rateKey) ?? 0;
+    if (now - last < 200) {
       json(res, 429, { error: "slow down" });
       return true;
     }
-    poseWrites.set(session.id, now);
+    poseWrites.set(rateKey, now);
     const raw = await readBody(req);
     if (raw.length > 2048) {
       json(res, 413, { error: "pose too large" });
       return true;
     }
     const body = JSON.parse(raw || "{}") as Record<string, unknown>;
-    const position = body.position as Vec3 | undefined;
-    if (!position || ![position.x, position.y, position.z].every((value) => Number.isFinite(value) && Math.abs(value) < 100000)) {
+    const nested = body.position as Vec3 | undefined;
+    const position = nested ?? {
+      x: Number(body.x),
+      y: Number(body.y),
+      z: Number(body.z),
+    };
+    if (![position.x, position.y, position.z].every((value) => Number.isFinite(value) && Math.abs(value) < 100000)) {
       json(res, 400, { error: "pose required" });
       return true;
     }
     const yaw = typeof body.yaw === "number" && Number.isFinite(body.yaw) ? body.yaw : Math.PI;
     const forward = body.forward as { x?: number; z?: number } | undefined;
-    const fx = Number.isFinite(forward?.x) ? Number(forward?.x) : -Math.sin(yaw);
-    const fz = Number.isFinite(forward?.z) ? Number(forward?.z) : -Math.cos(yaw);
+    const fx = Number.isFinite(Number(body.fx)) ? Number(body.fx) : Number.isFinite(forward?.x) ? Number(forward?.x) : -Math.sin(yaw);
+    const fz = Number.isFinite(Number(body.fz)) ? Number(body.fz) : Number.isFinite(forward?.z) ? Number(forward?.z) : -Math.cos(yaw);
     const length = Math.hypot(fx, fz) || 1;
     await saveStoredPose({
-      worldId: library.activeId || "active",
+      worldId: POSE_KEY,
       x: position.x,
       y: position.y,
       z: position.z,
@@ -497,6 +540,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates") && req.method === "GET") {
+    await refreshWorldIfStale();
     const since = Number(url.searchParams.get("since") ?? "0");
     json(res, 200, {
       revision: world.revision,
@@ -594,6 +638,12 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   if (req.method === "POST" && url.pathname.startsWith("/api/")) {
     const writer = await requireWriter(req, res, json);
     if (!writer) return true;
+    await refreshWorldIfStale();
+    const session = readSession(req);
+    if (writer.sub !== "mcp" && session?.role === "cobuilder" && world.roleGrants.get(writer.sub) !== "cobuilder") {
+      json(res, 403, { error: "co-builder access removed" });
+      return true;
+    }
     const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
     try {
       let result: unknown;
@@ -743,38 +793,23 @@ async function ensureCookieSecret(): Promise<void> {
 export async function ensureRuntime(): Promise<void> {
   runtimePhase = "store";
   await ensureStore();
-  if (!usingPostgres()) return;
+  if (!usingPostgres()) {
+    await refreshWorldIfStale();
+    await loadStoredPose();
+    return;
+  }
   runtimePhase = "cookie";
   await ensureCookieSecret();
   runtimePhase = "hydrate";
-  const fresh = lastHydrateAt > 0 && Date.now() - lastHydrateAt < HYDRATE_TTL_MS;
-  if (!fresh) {
-    if (lastBlobStamp) {
-      await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
-      const stamp = await blobStamp();
-      if (stamp && stamp === lastBlobStamp) lastHydrateAt = Date.now();
-      else await hydrateFromPostgres();
-    } else {
-      await hydrateFromPostgres();
-    }
-  }
+  await refreshWorldIfStale();
   runtimePhase = "pose";
   await loadStoredPose();
 }
 
 export async function handleHealth(res: ServerResponse): Promise<void> {
-  const flags = {
-    hasDatabaseUrl: Boolean(process.env.DATABASE_URL?.trim()),
-    hasPostgresUrl: Boolean(
-      process.env.POSTGRES_URL?.trim() ||
-      process.env.POSTGRES_PRISMA_URL?.trim() ||
-      process.env.POSTGRES_URL_NON_POOLING?.trim(),
-    ),
-    hasMcpToken: Boolean(mcpToken()),
-  };
   try {
     await ensureRuntime();
-    json(res, 200, { ok: true, version: APP_VERSION, ...flags });
+    json(res, 200, { ok: true, version: APP_VERSION });
   } catch (error) {
     const err = error as { code?: unknown; name?: unknown };
     json(res, 503, {
@@ -783,7 +818,6 @@ export async function handleHealth(res: ServerResponse): Promise<void> {
       phase: runtimePhase,
       code: typeof err.code === "string" || typeof err.code === "number" ? String(err.code) : undefined,
       name: typeof err.name === "string" ? err.name : "Error",
-      ...flags,
     });
   }
 }

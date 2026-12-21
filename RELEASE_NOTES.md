@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.6 — 2026-12-21
+
+Live scene sync, player pose, double-tap move, and a movement ring.
+
+### Summary
+v0.5.6 keeps an open world in sync without a refresh, places MCP spawns in front of the live player, and adds double-tap movement plus a thumbstick.
+
 ## v0.5.5 — 2026-12-21
 
 Published API startup, health diagnostics, and tighter world access.

@@ -19,6 +19,7 @@ import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
+import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import type { CompositePart } from "../shared/composite.ts";
 
 type Mode = "building" | "playing";
@@ -177,14 +178,77 @@ async function api(path: string, body?: unknown, method?: string) {
   return res.json();
 }
 
-function applyState(next: WorldState, paths?: WaterPath[]) {
+function sceneViews(): SceneObjectView[] {
+  return objectGroup.children.map((child) => ({
+    id: String(child.userData.objectId ?? ""),
+    x: child.position.x + origin.x,
+    y: child.position.y,
+    z: child.position.z + origin.z,
+  })).filter((item) => item.id);
+}
+
+function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
+  mesh.userData.objectId = object.id;
+  mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
+  mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
+  mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
+  if (object.props.open) {
+    const leaf = mesh.getObjectByName("door-leaf");
+    if (leaf) leaf.rotation.y = -1.2;
+  }
+}
+
+function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
+  if (!state) return null;
+  const template = state.templates.find((item) => item.id === object.templateId);
+  if (!template && object.templateId !== "custom_composite") return null;
+  const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
+  const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
+  const mesh = object.templateId === "custom_composite"
+    ? createComposite((object.props.parts as CompositePart[]) ?? [])
+    : createProp(object, template!, maps, lod);
+  if (object.templateId === "custom_composite" && !knownObjects.has(object.id)) {
+    mesh.userData.popUntil = performance.now() + 300;
+    mesh.userData.baseScale = object.scale.x;
+  }
+  knownObjects.add(object.id);
+  placeMesh(object, mesh);
+  return mesh;
+}
+
+function hotSyncObjects(next: WorldState) {
+  const diff = diffWorldObjects(sceneViews(), next.objects);
+  for (const id of diff.removed) {
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
+    if (mesh) objectGroup.remove(mesh);
+    knownObjects.delete(id);
+  }
+  for (const object of [...diff.added, ...diff.updated]) {
+    const existing = objectGroup.children.find((child) => child.userData.objectId === object.id);
+    if (existing && diff.updated.includes(object)) {
+      placeMesh(object, existing);
+      continue;
+    }
+    const mesh = makeObjectMesh(object);
+    if (mesh) objectGroup.add(mesh);
+  }
+}
+
+function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
+  const previous = state;
   state = next;
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
-  rebuildObjects();
-  rebuildWater();
-  refreshChunks(true);
+  const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
+  if (hot && !terrainChanged) hotSyncObjects(next);
+  else rebuildObjects();
+  if (!hot || terrainChanged) {
+    rebuildWater();
+    refreshChunks(true);
+  } else if (previous && previous.waterSources.length !== next.waterSources.length) {
+    rebuildWater();
+  }
   applyEnvironment();
   fillTemplates();
   drawMap();
@@ -227,27 +291,8 @@ function rebuildObjects() {
   if (!state) return;
   objectGroup.clear();
   for (const object of state.objects) {
-    const template = state.templates.find((item) => item.id === object.templateId);
-    if (!template && object.templateId !== "custom_composite") continue;
-    const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
-    const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
-    const mesh = object.templateId === "custom_composite"
-      ? createComposite((object.props.parts as CompositePart[]) ?? [])
-      : createProp(object, template!, maps, lod);
-    mesh.userData.objectId = object.id;
-    if (object.templateId === "custom_composite" && !knownObjects.has(object.id)) {
-      mesh.userData.popUntil = performance.now() + 300;
-      mesh.userData.baseScale = object.scale.x;
-    }
-    knownObjects.add(object.id);
-    mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
-    mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
-    mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
-    if (object.props.open) {
-      const leaf = mesh.getObjectByName("door-leaf");
-      if (leaf) leaf.rotation.y = -1.2;
-    }
-    objectGroup.add(mesh);
+    const mesh = makeObjectMesh(object);
+    if (mesh) objectGroup.add(mesh);
   }
 }
 
@@ -875,16 +920,21 @@ async function boot() {
     copy.textContent = "Copied!";
   };
   connectSocket();
+  bindMoveRing();
   setInterval(async () => {
     try {
-      const worldId = state?.worldId || "";
-      const updates = await api(`/api/worlds/${encodeURIComponent(worldId || "active")}/updates?since=${state?.revision ?? 0}`);
-      if (updates.changed && updates.state) applyState(updates.state, updates.waterPaths);
-      if (!socket || socket.readyState !== 1) sendPose(true);
+      const revision = await api("/api/world/revision");
+      const changed = !state || revision.revision !== state.revision || revision.updatedAt !== lastWorldStamp;
+      lastWorldStamp = revision.updatedAt;
+      if (changed) {
+        const world = await api("/api/world");
+        applyState(world, world.waterPaths, true);
+      }
+      sendPose(true);
     } catch {
-      // polling is a fallback when the socket drops
+      // polling keeps the open scene current when sockets are unavailable
     }
-  }, 1500);
+  }, 1200);
 }
 
 function setPanelCollapsed(id: string, collapsed: boolean) {
@@ -1054,11 +1104,19 @@ function bindUi() {
 
   canvas.addEventListener("pointerdown", async (event) => {
     await audio.unlock();
+    if (consumeDoubleTap(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
     dragging = true;
     lastPointer = { x: event.clientX, y: event.clientY };
     if (mode === "playing") await interactPlay(event);
     else if (tool !== "select" || event.shiftKey) await handleBuildClick(event);
     else await handleBuildClick(event);
+  });
+  canvas.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    moveToScreen(event.clientX, event.clientY);
   });
   canvas.addEventListener("pointermove", async (event) => {
     if (!dragging) return;
@@ -1094,6 +1152,15 @@ function bindUi() {
 }
 
 function tickMove(dt: number) {
+  if (glide) {
+    const t = Math.min(1, (performance.now() - glide.start) / 300);
+    player.x = glide.fromX + (glide.toX - glide.fromX) * t;
+    player.z = glide.fromZ + (glide.toZ - glide.fromZ) * t;
+    if (t >= 1) {
+      glide = null;
+      sendPose(true);
+    }
+  }
   const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt;
   let forward = 0;
   let strafe = 0;
@@ -1101,6 +1168,8 @@ function tickMove(dt: number) {
   if (keys.has("KeyS") || keys.has("ArrowDown")) forward -= 1;
   if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
   if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
+  forward += -stick.y;
+  strafe += stick.x;
   if (keys.has("KeyQ")) player.yaw += (turnMode === "snap" ? 0 : 1.6) * dt;
   if (keys.has("KeyE")) player.yaw -= (turnMode === "snap" ? 0 : 1.6) * dt;
   if (forward || strafe) {
@@ -1245,21 +1314,34 @@ let lastChunk = "";
 let poseTimer = 0;
 const knownObjects = new Set<string>();
 
+let lastPosePost = 0;
+let lastWorldStamp = "";
+let lastTap = { t: 0, x: 0, y: 0 };
+let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: number } | null = null;
+const stick = { x: 0, y: 0 };
+
 function sendPose(force = false) {
-  if (!force && poseTimer < 0.22) return;
+  if (!force && poseTimer < 0.5) return;
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   const length = Math.hypot(fx, fz) || 1;
   const payload = {
     type: "pose",
+    x: player.x,
+    y: player.y,
+    z: player.z,
     position: { x: player.x, y: player.y, z: player.z },
     yaw: player.yaw,
+    fx: fx / length,
+    fz: fz / length,
     forward: { x: fx / length, z: fz / length },
     worldId: state?.worldId ?? "",
     mode: renderer.xr.isPresenting ? "vr" : mode,
   };
   if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
-  if (!socket || socket.readyState !== 1 || poseTimer > 1.4) {
+  const now = performance.now();
+  if (force || now - lastPosePost > 500) {
+    lastPosePost = now;
     void fetch("/api/pose", {
       method: "POST",
       credentials: "include",
@@ -1268,6 +1350,93 @@ function sendPose(force = false) {
     }).catch(() => undefined);
   }
   poseTimer = 0;
+}
+
+function hitGround(clientX: number, clientY: number): { x: number; z: number } | null {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(terrainGroup.children, true);
+  if (hits[0]) return { x: hits[0].point.x + origin.x, z: hits[0].point.z + origin.z };
+  const originRay = raycaster.ray.origin;
+  const dir = raycaster.ray.direction;
+  for (let step = 1; step <= 80; step += 1) {
+    const dist = step * 2;
+    const x = originRay.x + dir.x * dist + origin.x;
+    const z = originRay.z + dir.z * dist + origin.z;
+    const y = originRay.y + dir.y * dist;
+    if (y <= groundY(x, z) + 0.4) return { x, z };
+  }
+  return null;
+}
+
+function showRipple(clientX: number, clientY: number) {
+  const ripple = document.createElement("div");
+  ripple.id = "move-ripple";
+  ripple.style.left = `${clientX}px`;
+  ripple.style.top = `${clientY}px`;
+  document.body.append(ripple);
+  setTimeout(() => ripple.remove(), 480);
+}
+
+function moveToScreen(clientX: number, clientY: number) {
+  const hit = hitGround(clientX, clientY);
+  if (!hit) return;
+  glide = { fromX: player.x, fromZ: player.z, toX: hit.x, toZ: hit.z, start: performance.now() };
+  showRipple(clientX, clientY);
+  sendPose(true);
+}
+
+function consumeDoubleTap(clientX: number, clientY: number): boolean {
+  const now = performance.now();
+  const doubled = now - lastTap.t < 320 && Math.hypot(clientX - lastTap.x, clientY - lastTap.y) < 28;
+  lastTap = { t: doubled ? 0 : now, x: clientX, y: clientY };
+  if (!doubled) return false;
+  moveToScreen(clientX, clientY);
+  return true;
+}
+
+function bindMoveRing() {
+  const ring = document.querySelector<HTMLElement>("#move-ring");
+  const knob = document.querySelector<HTMLElement>("#move-knob");
+  if (!ring || !knob) return;
+  const update = (event: PointerEvent) => {
+    const rect = ring.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const radius = rect.width / 2;
+    let dx = (event.clientX - cx) / radius;
+    let dy = (event.clientY - cy) / radius;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) {
+      dx /= mag;
+      dy /= mag;
+    }
+    stick.x = dx;
+    stick.y = dy;
+    knob.style.transform = `translate(${dx * radius * 0.42}px, ${dy * radius * 0.42}px)`;
+  };
+  const stop = (event: PointerEvent) => {
+    stick.x = 0;
+    stick.y = 0;
+    knob.style.transform = "";
+    if (ring.hasPointerCapture(event.pointerId)) ring.releasePointerCapture(event.pointerId);
+  };
+  ring.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    ring.setPointerCapture(event.pointerId);
+    update(event);
+  });
+  ring.addEventListener("pointermove", (event) => {
+    if (!ring.hasPointerCapture(event.pointerId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    update(event);
+  });
+  ring.addEventListener("pointerup", stop);
+  ring.addEventListener("pointercancel", stop);
 }
 renderer.setAnimationLoop((time) => {
   const dt = Math.min(0.05, (time - last) / 1000);
@@ -1290,6 +1459,7 @@ renderer.setAnimationLoop((time) => {
   renderer.render(scene, cam);
   mapTimer += dt;
   poseTimer += dt;
+  if (stick.x || stick.y) sendPose();
   if (mapTimer > 0.35 && mode === "building") {
     drawMap();
     mapTimer = 0;

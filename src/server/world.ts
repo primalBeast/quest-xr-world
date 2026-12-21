@@ -299,7 +299,7 @@ export class WorldEngine {
   restoreFromState(state: WorldState): void {
     this.restorePayload(JSON.stringify(state));
     this.ensureCompositeTemplate();
-    this.revision = state.revision || this.revision;
+    this.revision = Number.isFinite(state.revision) ? state.revision : this.revision;
     this.worldId = state.worldId ?? this.worldId;
     this.worldName = state.worldName ?? this.worldName;
     this.thumbnail = state.thumbnail ?? this.thumbnail;

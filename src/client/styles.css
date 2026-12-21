@@ -12,7 +12,31 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; height: 100dvh; overflow: hidden; background: #6f9ec8; color: var(--text); }
-#scene { position: fixed; inset: 0; width: 100%; height: 100dvh; display: block; touch-action: none; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100dvh; display: block; touch-action: manipulation; }
+#move-ring {
+  position: fixed; left: max(14px, env(safe-area-inset-left, 0px)); bottom: max(58px, calc(env(safe-area-inset-bottom, 0px) + 52px));
+  z-index: 7; width: 116px; height: 116px; border-radius: 50%; touch-action: none; user-select: none;
+  background: rgba(12, 16, 22, 0.42); border: 1px solid rgba(255,255,255,0.22);
+  box-shadow: 0 12px 30px rgba(0,0,0,0.28); backdrop-filter: blur(16px) saturate(150%);
+}
+#move-knob {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%;
+  background: rgba(143, 224, 194, 0.55); border: 1px solid rgba(255,255,255,0.45); pointer-events: none;
+}
+#move-ring .chev { position: absolute; color: rgba(244,247,251,0.72); font-size: 11px; pointer-events: none; }
+#move-ring .n { top: 7px; left: 50%; transform: translateX(-50%); }
+#move-ring .s { bottom: 7px; left: 50%; transform: translateX(-50%); }
+#move-ring .w { left: 8px; top: 50%; transform: translateY(-50%); }
+#move-ring .e { right: 8px; top: 50%; transform: translateY(-50%); }
+#move-ripple {
+  position: fixed; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none; z-index: 4;
+  border: 2px solid rgba(143, 224, 194, 0.9); animation: ripple 0.45s ease-out forwards;
+}
+@keyframes ripple { to { transform: scale(4.2); opacity: 0; } }
+@media (max-width: 800px) {
+  #move-ring { width: 96px; height: 96px; bottom: max(72px, calc(env(safe-area-inset-bottom, 0px) + 64px)); }
+  #move-knob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+}
 
 .glass, #topbar, #status-bar, #build-panel, #play-hud, #camera-panel, #comfort-panel, dialog, #map-card {
   background: var(--glass);
@@ -123,7 +147,7 @@ body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
   #world-manager { width: calc(100vw - 16px); }
   #topbar { top: 10px; border-radius: 22px; flex-wrap: wrap; justify-content: center; }
   #map-card, #build-panel { top: 214px; width: min(320px, calc(100vw - 24px)); max-height: min(52dvh, 420px); }
-  #camera-panel, #comfort-panel { left: 12px; right: 12px; width: auto; }
+  #camera-panel, #comfort-panel { left: 116px; right: 12px; width: auto; }
   #camera-panel { top: auto; bottom: 118px; }
   #comfort-panel { bottom: 58px; }
   #status-bar { width: calc(100vw - 20px); justify-content: center; flex-wrap: wrap; }

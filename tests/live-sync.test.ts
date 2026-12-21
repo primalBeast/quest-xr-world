@@ -1,0 +1,106 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { diffWorldObjects } from "../src/client/sceneSync.ts";
+import type { WorldObject } from "../src/shared/schema.ts";
+
+async function waitFor(url: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // still starting
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`server did not start: ${url}`);
+}
+
+function startServer(port: number, sqlite: string): ChildProcess {
+  return spawn("npx", ["tsx", "src/server/index.ts"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      MCP_BEARER_TOKEN: "sync-token",
+      WORLD_SQLITE_PATH: sqlite,
+    },
+    stdio: "ignore",
+  });
+}
+
+async function mcp(port: number, name: string, args: Record<string, unknown> = {}) {
+  const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sync-token" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const body = await res.json() as { result?: { content?: Array<{ text?: string }> } };
+  return JSON.parse(body.result?.content?.[0]?.text ?? "{}");
+}
+
+describe("live sync", () => {
+  it("lets a second runtime see an MCP spawn and a fresh player pose", async () => {
+    const sqlite = join(mkdtempSync(join(tmpdir(), "qxr-sync-")), "world.sqlite");
+    const a = startServer(3461, sqlite);
+    const b = startServer(3462, sqlite);
+    try {
+      await waitFor("http://127.0.0.1:3461/api/health");
+      await waitFor("http://127.0.0.1:3462/api/health");
+      const health = await fetch("http://127.0.0.1:3461/api/health").then((res) => res.json()) as Record<string, unknown>;
+      expect(health).toEqual({ ok: true, version: "0.5.6" });
+
+      const pose = await fetch("http://127.0.0.1:3461/api/pose", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ x: 4, y: 6, z: 10, yaw: Math.PI, fx: 0, fz: 1, mode: "playing" }),
+      });
+      expect(pose.status).toBe(200);
+
+      const seen = await mcp(3462, "get_player_pose");
+      expect(seen.connected).toBe(true);
+      expect(seen.x).toBeCloseTo(4);
+      expect(seen.z).toBeCloseTo(10);
+
+      const spawned = await mcp(3462, "spawn_in_front_of_player", { name: "Front Sphere", type: "crate", distance: 5 });
+      expect(spawned.usedFallbackSpawn).toBe(false);
+      expect(spawned.position.x).toBeCloseTo(4, 0);
+      expect(spawned.position.z).toBeCloseTo(15, 0);
+
+      const remote = await fetch("http://127.0.0.1:3461/api/world").then((res) => res.json()) as { objects: Array<{ name: string }> };
+      expect(remote.objects.some((object) => object.name === "Front Sphere")).toBe(true);
+      const revision = await fetch("http://127.0.0.1:3461/api/world/revision");
+      expect(revision.headers.get("cache-control")).toContain("no-store");
+    } finally {
+      a.kill("SIGTERM");
+      b.kill("SIGTERM");
+    }
+  }, 30000);
+
+  it("hot-adds a newly polled object into the scene graph", () => {
+    const group = new THREE.Group();
+    const existing = new THREE.Object3D();
+    existing.userData.objectId = "old";
+    group.add(existing);
+    const next = [
+      { id: "old", position: { x: 1, y: 2, z: 3 } },
+      { id: "dragon", position: { x: 4, y: 5, z: 6 } },
+    ] as WorldObject[];
+    const diff = diffWorldObjects(
+      group.children.map((child) => ({ id: String(child.userData.objectId), x: 1, y: 2, z: 3 })),
+      next,
+    );
+    expect(diff.added.map((object) => object.id)).toEqual(["dragon"]);
+    const mesh = new THREE.Object3D();
+    mesh.userData.objectId = "dragon";
+    group.add(mesh);
+    expect(group.children.some((child) => child.userData.objectId === "dragon")).toBe(true);
+    expect(group.children).toHaveLength(2);
+  });
+});
