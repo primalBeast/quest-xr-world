@@ -1,6 +1,6 @@
 import { createId, nowIso } from "../shared/ids.ts";
 import type { WorldPresetId, WorldState } from "../shared/schema.ts";
-import type { SqliteDb } from "./sqlite.ts";
+import type { WorldStore } from "./store.ts";
 import type { WorldEngine } from "./world.ts";
 
 export interface WorldCard {
@@ -18,7 +18,7 @@ const MAX_WORLDS = 24;
 export class WorldLibrary {
   activeId = "";
 
-  constructor(private db: SqliteDb, private world: WorldEngine) {}
+  constructor(private db: WorldStore, private world: WorldEngine) {}
 
   migrate(): void {
     const count = (this.db.prepare("select count(*) as n from saved_worlds").get() as { n: number }).n;

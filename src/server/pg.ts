@@ -1,10 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
-import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
-const cache = globalThis as unknown as { dbPool?: pg.Pool; dbLocal?: Promise<PGlite> };
+const cache = globalThis as unknown as {
+  dbPool?: pg.Pool;
+  dbLocal?: Promise<{ query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }> }>;
+};
 
 export function usingPostgres(): boolean {
   return databaseUrl !== "" || published;
@@ -30,7 +32,8 @@ export async function sql<T = Record<string, unknown>>(
   return (await (await cache.dbLocal).query<T>(text, params)).rows;
 }
 
-async function startLocal(): Promise<PGlite> {
+async function startLocal(): Promise<{ query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }> }> {
+  const { PGlite } = await import("@electric-sql/pglite");
   const db = new PGlite(process.env.NODE_ENV === "production" ? undefined : ".pglite");
   try {
     await db.exec("create table if not exists schema_migrations (name text primary key)");

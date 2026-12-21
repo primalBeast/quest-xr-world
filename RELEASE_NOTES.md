@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.4 — 2026-12-21
+
+Serverless startup no longer loads local-only database and dev-server modules.
+
+### Summary
+v0.5.4 lets the published API and MCP routes start on the Vercel host without Vite, SQLite, or the local WebSocket server.
+
 ## v0.5.3 — 2026-12-21
 
 Tighter pose writes, read-only world loads, and a private session secret.

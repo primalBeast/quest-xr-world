@@ -1,15 +1,12 @@
 import { createServer } from "node:http";
-import { createServer as createViteServer } from "vite";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
-import { WebSocketServer } from "ws";
 import { APP_VERSION } from "../shared/version.ts";
 import { ensureRuntime, handleAppRequest, attachSockets } from "./runtime.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
-const isProd = process.env.NODE_ENV !== "development";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -37,7 +34,9 @@ async function serveStatic(url: URL, res: import("node:http").ServerResponse): P
 
 async function main(): Promise<void> {
   await ensureRuntime();
-  const vite = isProd ? null : await createViteServer({ server: { middlewareMode: true }, appType: "spa" });
+  const vite = process.env.NODE_ENV === "development"
+    ? await (await import("vite")).createServer({ server: { middlewareMode: true }, appType: "spa" })
+    : null;
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -53,16 +52,16 @@ async function main(): Promise<void> {
         return;
       }
       await serveStatic(url, res);
-    } catch (error) {
+    } catch {
       res.writeHead(500, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: error instanceof Error ? error.message : "server error" }));
+      res.end(JSON.stringify({ error: "server error" }));
     }
   });
-  attachSockets(server);
+  const { WebSocketServer } = await import("ws");
+  attachSockets(server, WebSocketServer);
   server.listen(PORT, HOST, () => {
     console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${PORT}`);
   });
 }
 
 void main();
-void WebSocketServer;

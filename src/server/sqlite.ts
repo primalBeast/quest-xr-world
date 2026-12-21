@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { WorldStore } from "./store.ts";
 
 export type SqliteDb = Database.Database;
 
@@ -67,7 +68,7 @@ create table if not exists saved_worlds (
 );
 `;
 
-export function openSqlite(path: string): SqliteDb {
+export function openSqlite(path: string): WorldStore {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new Database(path);
   db.pragma("journal_mode = WAL");

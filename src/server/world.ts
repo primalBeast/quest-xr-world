@@ -36,7 +36,7 @@ import {
 import { computeAllFlows, downhillFlow } from "../shared/water.ts";
 import { validateQuat, validateScale, validateVec3 } from "../shared/validate.ts";
 import { validateCompositeParts } from "../shared/composite.ts";
-import type { SqliteDb } from "./sqlite.ts";
+import type { WorldStore } from "./store.ts";
 
 const MAX_OBJECTS = 4000;
 const MAX_UNDO = 40;
@@ -89,7 +89,7 @@ export class WorldEngine {
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
-  constructor(private db: SqliteDb) {}
+  constructor(private db: WorldStore) {}
 
   onChange(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -860,7 +860,7 @@ export class WorldEngine {
   }
 }
 
-export function openWorld(db: SqliteDb): WorldEngine {
+export function openWorld(db: WorldStore): WorldEngine {
   const world = new WorldEngine(db);
   world.load();
   return world;

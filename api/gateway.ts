@@ -6,9 +6,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   try {
     await ensureRuntime();
     await handleAppRequest(req, res);
-  } catch (error) {
+  } catch {
     res.statusCode = 500;
     res.setHeader("content-type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: error instanceof Error ? error.message : "server error" }));
+    res.end(JSON.stringify({ error: "server error" }));
   }
 }

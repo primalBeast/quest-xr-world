@@ -1,14 +1,10 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { extname, join } from "node:path";
-import { WebSocketServer, type WebSocket } from "ws";
-import { createServer as createViteServer } from "vite";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
-import { openSqlite } from "./sqlite.ts";
 import { openWorld, type WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
+import { createMemoryStore, type WorldStore } from "./store.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
 import { randomBytes } from "node:crypto";
 import { sql, usingPostgres } from "./pg.ts";
@@ -28,10 +24,16 @@ import {
   type SessionRole,
 } from "./auth.ts";
 
-const PORT = Number(process.env.PORT ?? 3000);
-const HOST = process.env.HOST ?? "0.0.0.0";
-const isProd = process.env.NODE_ENV !== "development";
-const sqlitePath = process.env.WORLD_SQLITE_PATH ?? (usingPostgres() ? ":memory:" : "data/world.sqlite");
+type LiveSocket = {
+  readyState: number;
+  send(data: string): void;
+  on(event: "message", listener: (raw: unknown) => void): void;
+  on(event: "close", listener: () => void): void;
+};
+
+type SocketServer = {
+  on(event: "connection", listener: (socket: LiveSocket, req: IncomingMessage) => void): void;
+};
 
 type ClientInfo = {
   id: string;
@@ -43,7 +45,7 @@ type ClientInfo = {
   worldId: string;
   mode: string;
   updatedAt: number;
-  socket: WebSocket;
+  socket: LiveSocket;
 };
 
 type StoredPose = {
@@ -101,13 +103,37 @@ function yawQuat(yaw: number) {
   return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
 }
 
-const db = openSqlite(sqlitePath);
-const world = openWorld(db);
-const library = new WorldLibrary(db, world);
-if (!usingPostgres()) library.migrate();
-const clients = new Map<WebSocket, ClientInfo>();
+let world!: WorldEngine;
+let library!: WorldLibrary;
+const clients = new Map<LiveSocket, ClientInfo>();
 const sessions = new Map<string, { createdAt: number }>();
 const poseWrites = new Map<string, number>();
+let storeReady: Promise<void> | null = null;
+
+async function openStore(): Promise<WorldStore> {
+  if (usingPostgres()) return createMemoryStore();
+  const { openSqlite } = await import("./sqlite.ts");
+  return openSqlite(process.env.WORLD_SQLITE_PATH ?? "data/world.sqlite");
+}
+
+async function bootStore(): Promise<void> {
+  if (world && library) return;
+  const db = await openStore();
+  world = openWorld(db);
+  library = new WorldLibrary(db, world);
+  if (!usingPostgres()) library.migrate();
+  world.onChange((event) => {
+    broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? world.getState() : undefined });
+  });
+}
+
+function ensureStore(): Promise<void> {
+  storeReady ??= bootStore().catch((error: unknown) => {
+    storeReady = null;
+    throw error;
+  });
+  return storeReady;
+}
 
 async function hydrateFromPostgres(): Promise<void> {
   if (!usingPostgres()) return;
@@ -230,7 +256,7 @@ function spawnInFront(args: Record<string, unknown>) {
   };
 }
 
-function broadcast(message: unknown, except?: WebSocket): void {
+function broadcast(message: unknown, except?: LiveSocket): void {
   const data = JSON.stringify(message);
   for (const client of clients.values()) {
     if (client.socket !== except && client.socket.readyState === 1) client.socket.send(data);
@@ -248,10 +274,6 @@ function presence() {
 
 let lastPersistError: string | null = null;
 
-world.onChange((event) => {
-  broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? world.getState() : undefined });
-});
-
 async function persistOrThrow(): Promise<void> {
   try {
     library.saveActive();
@@ -259,7 +281,7 @@ async function persistOrThrow(): Promise<void> {
     lastPersistError = null;
   } catch (error) {
     lastPersistError = error instanceof Error ? error.message : "database write failed";
-    throw new Error(`World save failed: ${lastPersistError}`);
+    throw new Error("World save failed");
   }
 }
 
@@ -374,7 +396,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname === "/api/version" && req.method === "GET") {
-    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError });
+    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
     return true;
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
@@ -540,7 +562,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "bad request";
-      json(res, message.startsWith("World save failed") ? 500 : 400, { error: message });
+      const failed = message.startsWith("World save failed");
+      json(res, failed ? 500 : 400, { error: failed ? "server error" : message });
       return true;
     }
   }
@@ -551,71 +574,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   return false;
 }
 
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-};
-
-async function serveStatic(url: URL, res: ServerResponse): Promise<void> {
-  const file = url.pathname === "/" ? "/index.html" : url.pathname;
-  const path = join("dist", file);
-  if (!existsSync(path)) {
-    const fallback = join("dist", "index.html");
-    const html = await readFile(fallback);
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(html);
-    return;
-  }
-  const data = await readFile(path);
-  res.writeHead(200, { "content-type": MIME[extname(path)] ?? "application/octet-stream" });
-  res.end(data);
-}
-
-async function main(): Promise<void> {
-  try {
-    await hydrateFromPostgres();
-  } catch (error) {
-    if (publishedApp()) throw error;
-    console.error("postgres hydrate skipped", error instanceof Error ? error.message : error);
-  }
-
-  const vite = isProd
-    ? null
-    : await createViteServer({
-        server: { middlewareMode: true },
-        appType: "spa",
-      });
-
-  const server = createServer(async (req, res) => {
-    try {
-      const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-      if (url.pathname === "/mcp") {
-        await handleMcp(req, res);
-        return;
-      }
-      if (await handleApi(req, res, url)) return;
-      if (vite) {
-        vite.middlewares(req, res, () => {
-          res.writeHead(404);
-          res.end("not found");
-        });
-        return;
-      }
-      await serveStatic(url, res);
-    } catch (error) {
-      json(res, 500, { error: error instanceof Error ? error.message : "server error" });
-    }
-  });
-
-  attachSockets(server);
-}
-
-export function attachSockets(server: import("node:http").Server): void {
+export function attachSockets(server: import("node:http").Server, WebSocketServer: new (options: { server: import("node:http").Server; path: string; maxPayload: number }) => SocketServer): void {
   const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 8_192 });
   wss.on("connection", (socket, req) => {
     const url = new URL(req.url ?? "/ws", "http://localhost");
@@ -715,6 +674,7 @@ async function ensureCookieSecret(): Promise<void> {
 }
 
 export async function ensureRuntime(): Promise<void> {
+  await ensureStore();
   if (!usingPostgres()) return;
   await ensureCookieSecret();
   await hydrateFromPostgres();
@@ -722,6 +682,7 @@ export async function ensureRuntime(): Promise<void> {
 }
 
 export async function handleAppRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  await ensureRuntime();
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (!url.pathname.startsWith("/api") && url.pathname !== "/mcp") url.pathname = `/api${url.pathname.startsWith("/") ? "" : "/"}${url.pathname}`;
   if (url.pathname === "/mcp" || url.pathname === "/api/mcp") {
@@ -730,8 +691,4 @@ export async function handleAppRequest(req: IncomingMessage, res: ServerResponse
   }
   if (await handleApi(req, res, url)) return;
   json(res, 404, { error: "not found" });
-}
-
-if (process.env.QXR_SERVERLESS !== "1" && process.argv[1]?.includes("runtime")) {
-  void main();
 }
