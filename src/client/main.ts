@@ -131,7 +131,8 @@ let chunks = new Map<string, THREE.Mesh>();
 let dragging = false;
 let lastPointer = { x: 0, y: 0 };
 let mapPan = { x: 0, z: 0 };
-let mapScale = 0.58;
+let mapScale = 0.65;
+let mapDrawTries = 0;
 let socket: WebSocket | null = null;
 let loco: "smooth" | "teleport" | "fly" = "smooth";
 let turnMode: "smooth" | "snap" = "smooth";
@@ -416,21 +417,28 @@ function updateCamera() {
 }
 
 function sizeMapCanvas(map: HTMLCanvasElement) {
-  const cssWidth = Math.max(map.clientWidth || 0, map.parentElement?.clientWidth || 0, 280);
-  const cssHeight = Math.round(cssWidth * 420 / 640);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const width = Math.max(2, Math.round(cssWidth * dpr));
-  const height = Math.max(2, Math.round(cssHeight * dpr));
-  if (map.width !== width || map.height !== height) {
-    map.width = width;
-    map.height = height;
+  const cssWidth = Math.round(map.getBoundingClientRect().width || map.clientWidth || 0);
+  if (cssWidth < 8) return false;
+  const cssHeight = Math.max(8, Math.round(cssWidth * 420 / 640));
+  if (map.width !== cssWidth || map.height !== cssHeight) {
+    map.width = cssWidth;
+    map.height = cssHeight;
   }
+  map.style.height = `${cssHeight}px`;
+  return true;
 }
 
 function drawMap() {
   if (!state) return;
   const map = $("jump-map") as HTMLCanvasElement;
-  sizeMapCanvas(map);
+  if (!sizeMapCanvas(map)) {
+    if (mapDrawTries < 40) {
+      mapDrawTries += 1;
+      requestAnimationFrame(() => drawMap());
+    }
+    return;
+  }
+  mapDrawTries = 0;
   const ctx = map.getContext("2d");
   if (!ctx) return;
   const w = map.width;
@@ -783,17 +791,17 @@ async function boot() {
   rig.distance = mobile ? 5.6 : 4.6;
   resetMapView();
   const prefs = await api("/api/prefs");
-  rig = { ...defaultCameraRig(), ...prefs };
-  document.body.classList.toggle("third", rig.mode === "third");
-  $("camera-toggle").textContent = rig.mode === "first" ? "1st Person" : "3rd Person";
-  avatar.visible = rig.mode === "third";
+  rig = { ...defaultCameraRig(), ...prefs, mode: "third" };
+  document.body.classList.toggle("third", true);
+  $("camera-toggle").textContent = "3rd Person";
+  avatar.visible = true;
   syncRigInputs();
   const notes = await api("/api/release-notes");
   $("notes-body").textContent = notes.markdown;
   const mcp = await api("/api/mcp-info");
   $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
   const copy = $("btn-copy-mcp") as HTMLButtonElement;
-  copy.hidden = !(session.owner || session.role === "builder");
+  copy.hidden = session.owner !== true;
   copy.onclick = async () => {
     const payload = await api("/api/mcp-token");
     if (!payload.token) {
@@ -859,8 +867,9 @@ function bindUi() {
     };
   });
   document.body.classList.add("map-open");
+  setPanelCollapsed("map-card", false);
+  requestAnimationFrame(() => resetMapView());
   if (mobile) {
-    setPanelCollapsed("map-card", true);
     setPanelCollapsed("build-panel", true);
     setPanelCollapsed("comfort-panel", true);
     setPanelCollapsed("camera-panel", true);

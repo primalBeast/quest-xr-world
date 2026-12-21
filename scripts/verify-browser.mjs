@@ -5,7 +5,7 @@ mkdirSync("/opt/cursor/artifacts", { recursive: true });
 
 async function runViewport(browser, name, viewport) {
   const errors = [];
-  const page = await browser.newPage({ viewport });
+  const page = await browser.newPage({ viewport, deviceScaleFactor: name === "mobile" ? 3 : 1 });
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   page.on("console", (msg) => {
     if (msg.type() === "error") errors.push(`console: ${msg.text()}`);
@@ -17,13 +17,13 @@ async function runViewport(browser, name, viewport) {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ rig: { mode: "first", azimuth: 0.12, elevation: 0.28, shoulder: 0.55, distance: 4.2 } }),
+      body: JSON.stringify({ rig: { mode: "third", azimuth: 0.12, elevation: 0.28, shoulder: 0.55, distance: 4.2 } }),
     });
   });
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.5.0")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.5.1")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -56,7 +56,11 @@ async function runViewport(browser, name, viewport) {
     const [px, , pz] = String(poseText).split(",").map(Number);
     const spawned = await fetch("http://127.0.0.1:3000/mcp", {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...(process.env.MCP_BEARER_TOKEN ? { authorization: `Bearer ${process.env.MCP_BEARER_TOKEN}` } : {}),
+      },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
@@ -129,17 +133,35 @@ async function runViewport(browser, name, viewport) {
     const data = ctx.getImageData(0, 0, width, height).data;
     let land = 0;
     let water = 0;
-    for (let i = 0; i < data.length; i += 16) {
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      const blue = b > r + 20 && b > g && b > 80;
-      if (blue) water += 1;
-      else land += 1;
+    let centerLand = 0;
+    let centerTotal = 0;
+    for (let y = 0; y < height; y += 2) {
+      for (let x = 0; x < width; x += 2) {
+        const i = (y * width + x) * 4;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const blue = b > r + 20 && b > g && b > 80;
+        if (blue) water += 1;
+        else land += 1;
+        if (x > width * 0.35 && x < width * 0.65 && y > height * 0.35 && y < height * 0.65) {
+          centerTotal += 1;
+          if (!blue) centerLand += 1;
+        }
+      }
     }
-    return { width, height, land, water };
+    const total = land + water;
+    return { width, height, land, water, landRatio: land / total, centerLandRatio: centerLand / centerTotal };
   });
   if (mapPixels.width < 2 || mapPixels.height < 2) errors.push(`${name} jump map canvas is empty`);
-  if (mapPixels.land < 80) errors.push(`${name} jump map is missing island land: ${JSON.stringify(mapPixels)}`);
+  if (mapPixels.landRatio < 0.15) errors.push(`${name} jump map land ratio too low: ${JSON.stringify(mapPixels)}`);
+  if (mapPixels.centerLandRatio < 0.35) errors.push(`${name} island is not centered on the jump map: ${JSON.stringify(mapPixels)}`);
   if (mapPixels.water < 80) errors.push(`${name} jump map is missing ocean: ${JSON.stringify(mapPixels)}`);
+  const startup = await page.evaluate(() => ({
+    third: document.querySelector("#camera-toggle")?.textContent ?? "",
+    mapOpen: document.body.classList.contains("map-open"),
+    collapsed: document.querySelector("#map-card")?.classList.contains("collapsed") ?? true,
+  }));
+  if (!startup.third.includes("3rd")) errors.push(`${name} did not start in third person`);
+  if (!startup.mapOpen || startup.collapsed) errors.push(`${name} jump map was not expanded at startup`);
   const pose = await page.evaluate(async () => {
     const [x, y, z] = document.querySelector("#status-pos").textContent.split(",").map(Number);
     const world = await fetch("/api/world").then((res) => res.json());

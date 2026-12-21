@@ -204,6 +204,9 @@ describe("starter island repair", () => {
     restored.world.ensureIslandPreset();
     expect(restored.world.biomeRules.waterLevel).toBe(1.15);
     expect(sampleHeight(0, 0, restored.world.biomeRules, restored.world.terrain)).toBeGreaterThan(3);
+    restored.world.terrain.set("0,0", { chunkX: 0, chunkZ: 0, heights: new Array(33 * 33).fill(-40), paint: new Array(33 * 33).fill(0) });
+    restored.world.repairStarterIsland();
+    expect(sampleHeight(0, 0, restored.world.biomeRules, restored.world.terrain)).toBeGreaterThan(restored.world.biomeRules.waterLevel + 2);
     const spawn = restored.world.landmarks.get("spawn")!;
     expect(sampleHeight(spawn.position.x, spawn.position.z, restored.world.biomeRules, restored.world.terrain)).toBeGreaterThan(1.15 + 2.5);
     await db.close();
@@ -239,10 +242,12 @@ describe("object validation", () => {
 
   it("keeps a visitor grant after the visitor cookie is gone", () => {
     const { world } = tempWorld();
-    world.resolveRole("owner-1", null, true);
+    expect(world.resolveRole("visitor-1", null, true, false)).toBe("visitor");
+    expect(world.ownerSub).toBe("");
+    world.resolveRole("owner-1", null, true, true);
     expect(world.resolveRole("guest-1", "visitor")).toBe("visitor");
     expect(world.resolveRole("guest-1", null)).toBe("visitor");
-    expect(world.resolveRole("owner-1", null, true)).toBe("builder");
+    expect(world.resolveRole("owner-1", null, true, true)).toBe("builder");
     expect(world.resolveRole("intruder", null, false)).toBe("visitor");
   });
 });

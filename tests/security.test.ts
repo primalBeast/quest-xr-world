@@ -1,0 +1,143 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { developmentMode, isConfiguredOwner, mcpAuthorized } from "../src/server/auth.ts";
+import { openSqlite } from "../src/server/sqlite.ts";
+import { openWorld } from "../src/server/world.ts";
+
+function tempWorld() {
+  const dir = mkdtempSync(join(tmpdir(), "qxr-sec-"));
+  return openWorld(openSqlite(join(dir, "world.sqlite")));
+}
+
+async function waitFor(url: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok || res.status === 401 || res.status === 503) return;
+    } catch {
+      // server still starting
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`server did not start: ${url}`);
+}
+
+describe("owner and mcp locks", () => {
+  it("does not let a random first visitor claim owner", () => {
+    const world = tempWorld();
+    expect(world.resolveRole("visitor-9", null, true, false)).toBe("visitor");
+    expect(world.ownerSub).toBe("");
+    expect(isConfiguredOwner({ verified: true, sub: "user:other", email: "other@example.com" })).toBe(false);
+  });
+
+  it("treats unset NODE_ENV as production mode", () => {
+    const previous = process.env.NODE_ENV;
+    delete process.env.NODE_ENV;
+    expect(developmentMode()).toBe(false);
+    process.env.NODE_ENV = "development";
+    expect(developmentMode()).toBe(true);
+    if (previous == null) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  });
+
+  it("rejects missing or wrong MCP bearer tokens", () => {
+    const previous = process.env.MCP_BEARER_TOKEN;
+    process.env.MCP_BEARER_TOKEN = "correct-token";
+    expect(mcpAuthorized({ headers: {} } as never)).toBe(false);
+    expect(mcpAuthorized({ headers: { authorization: "Bearer wrong-token" } } as never)).toBe(false);
+    expect(mcpAuthorized({ headers: { authorization: "Bearer correct-token" } } as never)).toBe(true);
+    delete process.env.MCP_BEARER_TOKEN;
+    expect(mcpAuthorized({ headers: { authorization: "Bearer correct-token" } } as never)).toBe(false);
+    if (previous == null) delete process.env.MCP_BEARER_TOKEN;
+    else process.env.MCP_BEARER_TOKEN = previous;
+  });
+});
+
+describe("live server locks", () => {
+  let child: ChildProcess | undefined;
+
+  afterAll(() => {
+    child?.kill("SIGTERM");
+  });
+
+  it("rejects cobuilder invite minting and MCP calls without the bearer token", async () => {
+    const port = 3451;
+    child = spawn("npx", ["tsx", "src/server/index.ts"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        PORT: String(port),
+        HOST: "127.0.0.1",
+        MCP_BEARER_TOKEN: "test-mcp-token",
+        OWNER_EMAIL: "dev@example.com",
+        WORLD_SQLITE_PATH: join(mkdtempSync(join(tmpdir(), "qxr-live-")), "world.sqlite"),
+      },
+      stdio: "ignore",
+    });
+    await waitFor(`http://127.0.0.1:${port}/api/version`);
+
+    const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    expect(missing.status).toBe(401);
+
+    const wrong = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer nope" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    expect(wrong.status).toBe(401);
+
+    const ownerSession = await fetch(`http://127.0.0.1:${port}/api/session`);
+    const ownerCookie = (ownerSession.headers.get("set-cookie") ?? "").split(";")[0];
+    const invite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({ role: "cobuilder" }),
+    });
+    expect(invite.status).toBe(200);
+    const inviteBody = await invite.json() as { token: string };
+
+    const cobuilderSession = await fetch(`http://127.0.0.1:${port}/api/session?invite=${encodeURIComponent(inviteBody.token)}`);
+    const cobuilder = await cobuilderSession.json() as { role: string };
+    expect(cobuilder.role).toBe("cobuilder");
+    const cobuilderCookie = (cobuilderSession.headers.get("set-cookie") ?? "").split(";")[0];
+    const denied = await fetch(`http://127.0.0.1:${port}/api/invites`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cobuilderCookie },
+      body: JSON.stringify({ role: "cobuilder" }),
+    });
+    expect(denied.status).toBe(403);
+  }, 20000);
+
+  it("serves production assets when NODE_ENV is unset", async () => {
+    const port = 3452;
+    const prod = spawn("npx", ["tsx", "src/server/index.ts"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_ENV: "",
+        PORT: String(port),
+        HOST: "127.0.0.1",
+        MCP_BEARER_TOKEN: "test-mcp-token",
+        WORLD_SQLITE_PATH: join(mkdtempSync(join(tmpdir(), "qxr-prod-")), "world.sqlite"),
+      },
+      stdio: "ignore",
+    });
+    try {
+      await waitFor(`http://127.0.0.1:${port}/api/version`);
+      const page = await fetch(`http://127.0.0.1:${port}/`);
+      const html = await page.text();
+      expect(html).not.toContain("/@vite/client");
+      expect(html).toContain("/assets/");
+    } finally {
+      prod.kill("SIGTERM");
+    }
+  }, 20000);
+});

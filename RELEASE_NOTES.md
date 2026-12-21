@@ -1,5 +1,20 @@
 # Release Notes
 
+## v0.5.1 — 2026-12-21
+
+Owner, invite, MCP, and production-serving locks.
+
+### Summary
+v0.5.1 pins ownership to the configured owner, limits invite minting to that owner, requires the MCP bearer token, and serves the production build unless development mode is explicit.
+
+### Fixes
+- The first signed-in visitor can no longer claim ownership
+- Only the owner can create, list, or revoke invite links
+- `/mcp` rejects requests when the bearer token is missing or wrong
+- Vite middleware attaches only when `NODE_ENV` is `development`
+- Jump map redraws after layout on high-DPR phones and submerged Starter Island terrain is repaired on load
+- Startup opens in third person with the jump map expanded
+
 ## v0.5.0 — 2026-12-21
 
 Live player pose sync and procedural composite objects that can be spawned in front of the player over MCP.

@@ -46,8 +46,29 @@ export function bearerMatches(req: IncomingMessage): boolean {
 }
 
 export function mcpAuthorized(req: IncomingMessage): boolean {
-  if (mcpToken()) return bearerMatches(req);
-  return !publishedApp();
+  if (!mcpToken()) return false;
+  return bearerMatches(req);
+}
+
+export function configuredOwnerEmail(): string {
+  return (process.env.OWNER_EMAIL?.trim() || "bradleyjarthur@gmail.com").toLowerCase();
+}
+
+export function configuredOwnerSub(): string {
+  return process.env.OWNER_SUB?.trim() ?? "";
+}
+
+export function isConfiguredOwner(identity: { verified: boolean; sub?: string; email?: string; simulated?: boolean }): boolean {
+  if (!identity.verified || !identity.sub) return false;
+  const ownerSub = configuredOwnerSub();
+  if (ownerSub && identity.sub === ownerSub) return true;
+  const email = (identity.email ?? "").trim().toLowerCase();
+  if (email && email === configuredOwnerEmail()) return true;
+  return !publishedApp() && identity.simulated === true && identity.sub === "user:dev";
+}
+
+export function developmentMode(): boolean {
+  return process.env.NODE_ENV === "development";
 }
 
 function sign(value: string): string {

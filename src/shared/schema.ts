@@ -177,7 +177,7 @@ export function defaultBiomeRules(): BiomeRules {
 
 export function defaultCameraRig(): CameraRig {
   return {
-    mode: "first",
+    mode: "third",
     azimuth: 0.35,
     elevation: 0.28,
     shoulder: 0.55,

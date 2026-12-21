@@ -21,6 +21,7 @@ import {
   type WorldState,
 } from "../shared/schema.ts";
 import { SCHEMA_VERSION } from "../shared/version.ts";
+import { randomBytes } from "node:crypto";
 import { createId, nowIso } from "../shared/ids.ts";
 import { DEFAULT_TEMPLATES } from "../shared/templates.ts";
 import {
@@ -332,8 +333,14 @@ export class WorldEngine {
     if (rulesBroken) {
       this.biomeRules = { ...defaultBiomeRules(), seed, preset: "starter-island", waterLevel: 1.15 };
     }
+    const probes: Array<[number, number]> = [[0, 0], [6, 68], [18, 20], [-16, 24], [0, 48], [28, -8]];
+    const dry = probes.filter(([x, z]) => {
+      const height = sampleHeight(x, z, this.biomeRules, this.terrain);
+      return Number.isFinite(height) && height >= this.biomeRules.waterLevel + 1.2;
+    }).length;
     const center = sampleHeight(0, 0, this.biomeRules, this.terrain);
-    if (!Number.isFinite(center) || center < this.biomeRules.waterLevel + 2) {
+    if (dry < 3 || !Number.isFinite(center) || center < this.biomeRules.waterLevel + 2) {
+      this.biomeRules = { ...defaultBiomeRules(), seed: 1337, preset: "starter-island", waterLevel: 1.15 };
       this.terrain.clear();
     }
     const spawn = this.landmarks.get("spawn");
@@ -693,8 +700,8 @@ export class WorldEngine {
     );
   }
 
-  resolveRole(sub: string, invited: "visitor" | "cobuilder" | null, verified = false): "builder" | "visitor" | "cobuilder" {
-    if (!this.ownerSub && verified && sub && sub !== "local") {
+  resolveRole(sub: string, invited: "visitor" | "cobuilder" | null, verified = false, ownerMatch = false): "builder" | "visitor" | "cobuilder" {
+    if (ownerMatch && sub && sub !== "local") {
       this.ownerSub = sub;
       this.saveAccess();
     }
@@ -718,7 +725,7 @@ export class WorldEngine {
   }
 
   createInvite(role: "visitor" | "cobuilder"): { token: string; role: "visitor" | "cobuilder"; expiresAt: number; maxUses: number } {
-    const token = createId("invite");
+    const token = `invite_${randomBytes(16).toString("hex")}`;
     const record = { role, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, uses: 0, maxUses: 25 };
     this.invites.set(token, record);
     this.saveInvites();
@@ -744,17 +751,31 @@ export class WorldEngine {
     );
   }
 
-  consumeInvite(token: string): "visitor" | "cobuilder" | null {
-    if (this.invites.size === 0) {
-      const row = this.db.prepare("select value from world_meta where key = ?").get("invites") as { value: string } | undefined;
-      if (row?.value) {
-        for (const entry of JSON.parse(row.value) as Array<[string, "visitor" | "cobuilder" | { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }]>) {
-          const [key, value] = entry;
-          if (typeof value === "string") this.invites.set(key, { role: value, expiresAt: Date.now() + 60_000, uses: 0, maxUses: 1 });
-          else this.invites.set(key, value);
-        }
-      }
+  listInvites(): Array<{ token: string; role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }> {
+    this.loadInvites();
+    return [...this.invites.entries()].map(([token, record]) => ({ token, ...record }));
+  }
+
+  revokeInvite(token: string): boolean {
+    this.loadInvites();
+    const existed = this.invites.delete(token);
+    if (existed) this.saveInvites();
+    return existed;
+  }
+
+  private loadInvites(): void {
+    if (this.invites.size > 0) return;
+    const row = this.db.prepare("select value from world_meta where key = ?").get("invites") as { value: string } | undefined;
+    if (!row?.value) return;
+    for (const entry of JSON.parse(row.value) as Array<[string, "visitor" | "cobuilder" | { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }]>) {
+      const [key, value] = entry;
+      if (typeof value === "string") this.invites.set(key, { role: value, expiresAt: Date.now() + 60_000, uses: 0, maxUses: 1 });
+      else this.invites.set(key, value);
     }
+  }
+
+  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+    this.loadInvites();
     const record = this.invites.get(token);
     if (!record) return null;
     if (record.expiresAt < Date.now() || record.uses >= record.maxUses) {

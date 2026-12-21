@@ -13,12 +13,13 @@ import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
 import { sql, usingPostgres } from "./pg.ts";
 import { sampleHeight } from "../shared/terrain.ts";
 import { dragonRecipe, validateCompositeParts } from "../shared/composite.ts";
-import { mcpToken } from "./auth.ts";
 import { getIdentity } from "../../cursor/identity.ts";
 import {
   createSession,
   mcpAuthorized,
+  mcpToken,
   publishedApp,
+  isConfiguredOwner,
   readSession,
   requireWriter,
   sanitizeText,
@@ -27,7 +28,7 @@ import {
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
-const isProd = process.env.NODE_ENV === "production";
+const isProd = process.env.NODE_ENV !== "development";
 const sqlitePath = process.env.WORLD_SQLITE_PATH ?? (usingPostgres() ? ":memory:" : "data/world.sqlite");
 
 type ClientInfo = {
@@ -240,6 +241,10 @@ async function requestClientCapture(camera: unknown): Promise<string | undefined
 }
 
 async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!mcpToken()) {
+    json(res, 503, { error: "mcp token unset" });
+    return;
+  }
   if (!mcpAuthorized(req)) {
     json(res, 401, { error: "unauthorized" });
     return;
@@ -347,9 +352,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   if (url.pathname === "/api/mcp-token" && req.method === "GET") {
     const identity = await getIdentity(req);
     const session = readSession(req);
-    const owner = identity.verified && session?.sub === identity.sub && world.ownerSub === identity.sub;
-    const localOwner = !publishedApp() && session?.role === "builder";
-    if (!owner && !localOwner) {
+    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
       json(res, 403, { error: "owner only" });
       return true;
     }
@@ -360,7 +363,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, {
       endpoint: "/mcp",
       transport: "streamable-http",
-      auth: process.env.MCP_BEARER_TOKEN ? "bearer" : "open-local",
+      auth: "bearer",
       tools: MCP_TOOLS.map((tool) => tool.name),
     });
     return true;
@@ -376,16 +379,29 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const invited = invite ? world.consumeInvite(invite) : null;
     const existing = readSession(req);
     const sub = identity.verified ? identity.sub : "local";
-    const localDev = !publishedApp() && !identity.verified;
-    const role: SessionRole = identity.verified || localDev ? world.resolveRole(sub, invited, identity.verified) : "visitor";
-    const session = createSession(res, role, sub);
-    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && (identity.verified || localDev), owner: Boolean(world.ownerSub && world.ownerSub === sub) });
+    const ownerMatch = isConfiguredOwner(identity);
+    const localDev = !publishedApp() && identity.verified && identity.simulated === true;
+    const role: SessionRole = identity.verified || localDev ? world.resolveRole(identity.verified ? identity.sub : "local", invited, identity.verified, ownerMatch) : "visitor";
+    const session = createSession(res, role, identity.verified ? identity.sub : sub);
+    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && (identity.verified || localDev), owner: ownerMatch });
     return true;
   }
-  if (url.pathname === "/api/invites" && req.method === "POST") {
-    const writer = await requireWriter(req, res, json);
-    if (!writer) return true;
+  if (url.pathname === "/api/invites" && (req.method === "POST" || req.method === "GET" || req.method === "DELETE")) {
+    const identity = await getIdentity(req);
+    const session = readSession(req);
+    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
+      json(res, 403, { error: "owner only" });
+      return true;
+    }
+    if (req.method === "GET") {
+      json(res, 200, { invites: world.listInvites() });
+      return true;
+    }
     const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    if (req.method === "DELETE") {
+      json(res, 200, { revoked: world.revokeInvite(String(body.token ?? url.searchParams.get("token") ?? "")) });
+      return true;
+    }
     const role = body.role === "cobuilder" ? "cobuilder" : "visitor";
     json(res, 200, world.createInvite(role));
     return true;
