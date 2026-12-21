@@ -73,7 +73,26 @@ function islandHeight(x: number, z: number, rules: BiomeRules): number {
     islet(x, z, 210, -160, 28, 7) +
     islet(x, z, -240, 190, 22, 5.5) +
     islet(x, z, 180, 230, 18, 4.8);
-  return oceanFloor * (1 - mask) + land * mask + islets;
+  return Math.max(oceanFloor * (1 - mask) + land * mask + islets, christmasHeight(x, z, rules));
+}
+
+export const CHRISTMAS_ISLAND = { x: 6, z: 158, radius: 36 };
+
+export function christmasMask(x: number, z: number): number {
+  const dist = Math.hypot(x - CHRISTMAS_ISLAND.x, z - CHRISTMAS_ISLAND.z);
+  const wobble = (fbm(x / 28, z / 28, 77, 3) - 0.5) * 4;
+  return 1 - smoothstep(CHRISTMAS_ISLAND.radius * 0.58 + wobble, CHRISTMAS_ISLAND.radius + wobble, dist);
+}
+
+function christmasHeight(x: number, z: number, rules: BiomeRules): number {
+  const mask = christmasMask(x, z);
+  if (mask <= 0) return rules.waterLevel - 8;
+  const dist = Math.hypot(x - CHRISTMAS_ISLAND.x, z - CHRISTMAS_ISLAND.z);
+  const drifts = fbm(x / 16, z / 16, rules.seed + 91, 4);
+  const hill = Math.exp(-(dist * dist) / 420) * 4.2;
+  const land = rules.waterLevel + 2.6 + drifts * 1.8 + hill;
+  const ocean = rules.waterLevel - 5.2;
+  return ocean * (1 - mask) + land * mask;
 }
 
 function localIsland(x: number, z: number, cx: number, cz: number, radius: number, peak: number, rules: BiomeRules): number {
@@ -239,6 +258,10 @@ export function biomeAt(
   if (paint === 4) return { height, biome: "sand", paint };
   if (paint === 5) return { height, biome: "asphalt", paint };
   if (height < rules.waterLevel) return { height, biome: "water", paint };
+  if (christmasMask(x, z) > 0.18) {
+    if (height < rules.waterLevel + 1.7) return { height, biome: "sand", paint };
+    return { height, biome: "snow", paint };
+  }
   if (height < rules.waterLevel + 2.1) return { height, biome: "sand", paint };
   if (height >= rules.snowLine) return { height, biome: "snow", paint };
   if (height >= rules.treeLine) return { height, biome: "alpine", paint };

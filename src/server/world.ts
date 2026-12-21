@@ -186,6 +186,7 @@ export class WorldEngine {
     this.landmarks.set("dock", { id: "dock", name: "Shore Dock", position: { x: 0, y: dockY, z: 84 } });
     const overlook = this.findElevation(this.biomeRules.treeLine + 6);
     this.landmarks.set("overlook", { id: "overlook", name: "Alpine Peak", position: overlook });
+    this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y: sampleHeight(6, 158, this.biomeRules, this.terrain), z: 158 } });
     const spring = { id: "spring-1", x: 18, z: -6, flow: 1.2 };
     this.waterSources.set(spring.id, spring);
     this.persistAll();
@@ -350,6 +351,10 @@ export class WorldEngine {
       this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: next });
     } else if (spawn) {
       spawn.position.y = spawnHeight;
+    }
+    if (!this.landmarks.has("christmas")) {
+      const y = sampleHeight(6, 158, this.biomeRules, this.terrain);
+      this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y, z: 158 } });
     }
     this.persistAll();
   }

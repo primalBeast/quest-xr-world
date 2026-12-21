@@ -9,7 +9,8 @@ import {
   type WorldObject,
   type WorldState,
 } from "../shared/schema.ts";
-import { biomeAt, canGrowTrees, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
@@ -109,7 +110,9 @@ const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 80, 80), waterM
 ocean.rotation.x = -Math.PI / 2;
 ocean.receiveShadow = true;
 const vegGroup = new THREE.Group();
-scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, ocean);
+const christmasGroup = new THREE.Group();
+scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+let christmasWorld: ChristmasWorld | null = null;
 const avatar = createCharacter();
 scene.add(avatar);
 const peerGroup = new THREE.Group();
@@ -366,13 +369,15 @@ function rebuildVegetation() {
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         if (!canGrowTrees(height, state.biomeRules)) continue;
         const biome = biomeAt(wx, wz, state.biomeRules, deltas);
-        if (biome.biome !== "forest" && biome.biome !== "grass") continue;
+        const snowy = christmasMask(wx, wz) > 0.25;
+        if (!snowy && biome.biome !== "forest" && biome.biome !== "grass") continue;
+        if (snowy && biome.biome !== "snow") continue;
         placements.push({
           x: wx,
           y: height,
           z: wz,
           s: 0.8 + hash2(i, x + z, 3) * 0.6,
-          oak: hash2(i, x * 3, z) > 0.62,
+          oak: !snowy && hash2(i, x * 3, z) > 0.62,
           seed: wx * 13.1 + wz * 7.7,
         });
       }
@@ -401,6 +406,58 @@ function rebuildVegetation() {
       vegGroup.add(mesh);
     });
   }
+  rebuildGroundDetail();
+  rebuildChristmas();
+}
+
+function rebuildChristmas() {
+  if (!state) return;
+  christmasGroup.clear();
+  if ((state.biomeRules.preset ?? "starter-island") !== "starter-island") {
+    christmasWorld = null;
+    return;
+  }
+  christmasWorld = buildChristmasVillage(state.biomeRules, deltas, origin.x, origin.z);
+  christmasGroup.add(christmasWorld.group);
+}
+
+function rebuildGroundDetail() {
+  if (!state) return;
+  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const tufts: THREE.Matrix4[] = [];
+  const rocks: THREE.Matrix4[] = [];
+  const flowers: THREE.Matrix4[] = [];
+  const dummy = new THREE.Object3D();
+  for (let z = chunkZ - 2; z <= chunkZ + 2; z++) {
+    for (let x = chunkX - 2; x <= chunkX + 2; x++) {
+      for (let i = 0; i < 16; i++) {
+        const wx = x * CHUNK_SIZE + hash2(x * 11 + i, z * 7, state.biomeRules.seed + 5) * CHUNK_SIZE;
+        const wz = z * CHUNK_SIZE + hash2(x * 3, z * 19 + i, state.biomeRules.seed + 8) * CHUNK_SIZE;
+        if (christmasMask(wx, wz) > 0.1) continue;
+        const height = sampleHeight(wx, wz, state.biomeRules, deltas);
+        const biome = biomeAt(wx, wz, state.biomeRules, deltas).biome;
+        if (biome !== "grass" && biome !== "forest") continue;
+        dummy.position.set(wx - origin.x, height, wz - origin.z);
+        dummy.rotation.set(0, hash2(i, x + z, 2) * Math.PI, 0);
+        dummy.scale.setScalar(0.7 + hash2(i, z, 4) * 0.6);
+        dummy.updateMatrix();
+        if (i % 5 === 0) rocks.push(dummy.matrix.clone());
+        else if (i % 4 === 0) flowers.push(dummy.matrix.clone());
+        else tufts.push(dummy.matrix.clone());
+      }
+    }
+  }
+  const addInstances = (matrices: THREE.Matrix4[], geometry: THREE.BufferGeometry, material: THREE.Material) => {
+    if (!matrices.length) return;
+    const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    vegGroup.add(mesh);
+  };
+  addInstances(tufts, new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 }));
+  addInstances(rocks, new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: "#7a756e", roughness: 0.92 }));
+  addInstances(flowers, new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshStandardMaterial({ color: "#e7d36a", roughness: 0.7 }));
 }
 
 function maybeShiftOrigin() {
@@ -1601,6 +1658,7 @@ renderer.setAnimationLoop((time) => {
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
   setTreeWind(clock);
+  if (christmasWorld) updateChristmas(christmasWorld, clock, dt);
   animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
   for (const child of objectGroup.children) {

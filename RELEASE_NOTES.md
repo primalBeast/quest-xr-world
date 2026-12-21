@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.9 — 2026-12-21
+
+Christmas Island across the channel, and richer grass on the original island.
+
+### Summary
+v0.5.9 adds a snowy Christmas village island within teleport range and gives the original island a detailed grass ground.
+
 ## v0.5.8 — 2026-12-21
 
 Live multi-avatar presence across devices.

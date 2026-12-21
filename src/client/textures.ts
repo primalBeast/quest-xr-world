@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void): THREE.CanvasTexture {
+function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void, srgb = true): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -10,7 +10,7 @@ function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 8;
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return texture;
 }
 
@@ -26,19 +26,48 @@ function noise(ctx: CanvasRenderingContext2D, size: number, alpha: number, scale
 }
 
 export function makeSurfaceMaps() {
-  const grass = canvasTexture(256, (ctx, size) => {
-    ctx.fillStyle = "#4d7a38";
+  const grass = canvasTexture(512, (ctx, size) => {
+    ctx.fillStyle = "#3f6d32";
     ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 1800; i++) {
-      ctx.strokeStyle = `rgba(${40 + Math.random() * 40},${90 + Math.random() * 70},${30 + Math.random() * 30},0.35)`;
+    for (let i = 0; i < 5200; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      ctx.strokeStyle = `rgba(${36 + Math.random() * 50},${88 + Math.random() * 80},${28 + Math.random() * 28},${0.28 + Math.random() * 0.4})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + (Math.random() - 0.5) * 4, y - 4, x + (Math.random() - 0.5) * 5, y - 7 - Math.random() * 8);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 180; i++) {
+      ctx.fillStyle = `rgba(${70 + Math.random() * 40},${90 + Math.random() * 30},${40},0.35)`;
+      ctx.beginPath();
+      ctx.ellipse(Math.random() * size, Math.random() * size, 3, 2, Math.random(), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    noise(ctx, size, 0.08);
+  });
+  const grassBump = canvasTexture(256, (ctx, size) => {
+    ctx.fillStyle = "#808080";
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 2400; i++) {
+      ctx.strokeStyle = `rgba(255,255,255,${0.15 + Math.random() * 0.35})`;
       const x = Math.random() * size;
       const y = Math.random() * size;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + (Math.random() - 0.5) * 3, y - 4 - Math.random() * 6);
+      ctx.lineTo(x + (Math.random() - 0.5) * 3, y - 6);
       ctx.stroke();
     }
-    noise(ctx, size, 0.12);
+  }, false);
+  const sand = canvasTexture(256, (ctx, size) => {
+    ctx.fillStyle = "#cbb98a";
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = `rgba(${150 + Math.random() * 60},${130 + Math.random() * 40},${90},0.35)`;
+      ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+    }
+    noise(ctx, size, 0.1);
   });
   const rock = canvasTexture(256, (ctx, size) => {
     ctx.fillStyle = "#6d6862";
@@ -52,10 +81,19 @@ export function makeSurfaceMaps() {
     noise(ctx, size, 0.18);
   });
   const snow = canvasTexture(256, (ctx, size) => {
-    ctx.fillStyle = "#e8eef4";
+    ctx.fillStyle = "#eef3f8";
     ctx.fillRect(0, 0, size, size);
-    noise(ctx, size, 0.08);
+    for (let i = 0; i < 700; i++) {
+      ctx.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.5})`;
+      ctx.fillRect(Math.random() * size, Math.random() * size, 1.5, 1.5);
+    }
+    noise(ctx, size, 0.06);
   });
+  const snowBump = canvasTexture(256, (ctx, size) => {
+    ctx.fillStyle = "#909090";
+    ctx.fillRect(0, 0, size, size);
+    noise(ctx, size, 0.2);
+  }, false);
   const bark = canvasTexture(256, (ctx, size) => {
     ctx.fillStyle = "#5a3b24";
     ctx.fillRect(0, 0, size, size);
@@ -92,33 +130,40 @@ export function makeSurfaceMaps() {
       ctx.stroke();
     }
   });
-  grass.repeat.set(18, 18);
+  grass.repeat.set(28, 28);
+  grassBump.repeat.set(28, 28);
+  sand.repeat.set(16, 16);
   rock.repeat.set(10, 10);
-  snow.repeat.set(12, 12);
+  snow.repeat.set(18, 18);
+  snowBump.repeat.set(18, 18);
   bark.repeat.set(2, 4);
   wood.repeat.set(2, 2);
   roof.repeat.set(3, 3);
   water.repeat.set(6, 6);
-  return { grass, rock, snow, bark, wood, roof, water };
+  return { grass, grassBump, sand, rock, snow, snowBump, bark, wood, roof, water };
 }
 
 export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: maps.grass,
-    roughness: 0.92,
+    bumpMap: maps.grassBump,
+    bumpScale: 0.045,
+    roughness: 0.94,
     metalness: 0.02,
     envMapIntensity: 0.35,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.rockMap = { value: maps.rock };
     shader.uniforms.snowMap = { value: maps.snow };
+    shader.uniforms.sandMap = { value: maps.sand };
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <map_pars_fragment>",
         `#include <map_pars_fragment>
          uniform sampler2D rockMap;
-         uniform sampler2D snowMap;`,
+         uniform sampler2D snowMap;
+         uniform sampler2D sandMap;`,
       )
       .replace(
         "void main() {",
@@ -129,13 +174,16 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
         `#include <map_fragment>
          vec4 rockSample = texture2D(rockMap, vMapUv * 0.7);
          vec4 snowSample = texture2D(snowMap, vMapUv * 0.85);
+         vec4 sandSample = texture2D(sandMap, vMapUv * 1.1);
          float slope = 1.0 - clamp(vNormal.y, 0.0, 1.0);
-         float snowMix = smoothstep(0.72, 0.9, vColor.b) * (1.0 - slope * 0.65);
+         float snowMix = smoothstep(0.72, 0.9, vColor.b) * (1.0 - slope * 0.45);
+         float sandMix = smoothstep(0.62, 0.78, vColor.r) * (1.0 - smoothstep(0.5, 0.7, vColor.b)) * (1.0 - slope);
          float rockMix = smoothstep(0.18, 0.55, slope);
+         diffuseColor.rgb = mix(diffuseColor.rgb, sandSample.rgb, sandMix * 0.9);
          diffuseColor.rgb = mix(diffuseColor.rgb, rockSample.rgb, rockMix * 0.85);
          diffuseColor.rgb = mix(diffuseColor.rgb, snowSample.rgb, snowMix);`,
       );
   };
-  material.customProgramCacheKey = () => "terrain-pbr-v1";
+  material.customProgramCacheKey = () => "terrain-pbr-v2";
   return material;
 }

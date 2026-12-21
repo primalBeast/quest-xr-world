@@ -124,11 +124,15 @@ describe("starter island", () => {
     const rules = defaultBiomeRules();
     const deltas = new Map();
     const center = sampleHeight(0, 0, rules, deltas);
-    const shore = sampleHeight(0, 150, rules, deltas);
+    const shore = sampleHeight(-150, 0, rules, deltas);
     const east = sampleHeight(150, 0, rules, deltas);
+    const christmas = sampleHeight(6, 158, rules, deltas);
+    const channel = sampleHeight(6, 118, rules, deltas);
     expect(center).toBeGreaterThan(rules.waterLevel + 2);
     expect(shore).toBeLessThan(rules.waterLevel);
     expect(east).toBeLessThan(rules.waterLevel);
+    expect(christmas).toBeGreaterThan(rules.waterLevel + 2);
+    expect(channel).toBeLessThan(rules.waterLevel);
   });
 });
 
