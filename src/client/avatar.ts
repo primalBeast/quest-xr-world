@@ -52,15 +52,15 @@ function limb(radiusTop: number, radiusBottom: number, length: number, material:
   return mesh;
 }
 
-export function createCharacter(): THREE.Group {
+export function createCharacter(accent = "#3f6458"): THREE.Group {
   const group = new THREE.Group();
   group.name = "player-avatar";
   const skinMap = skinTexture();
-  const fleece = fabricTexture("#3d5c52", "#2a4038");
+  const fleece = fabricTexture(accent, "#2a4038");
   const denim = fabricTexture("#2a3844", "#1b2630");
   const skin = mat("#d7b49a", 0.62, skinMap);
   const hair = mat("#2c241e", 0.72);
-  const shirt = mat("#3f6458", 0.88, fleece);
+  const shirt = mat(accent, 0.88, fleece);
   const pants = mat("#2c3b48", 0.9, denim);
   const leather = mat("#4a3428", 0.55);
   const sole = mat("#1c1a18", 0.7);

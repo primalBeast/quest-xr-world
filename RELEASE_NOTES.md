@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.8 — 2026-12-21
+
+Live multi-avatar presence across devices.
+
+### Summary
+v0.5.8 shows other players and headsets as moving avatars in the same world, with name pills and smooth motion.
+
 ## v0.5.7 — 2026-12-21
 
 Realistic trees and a fuller third-person explorer avatar.

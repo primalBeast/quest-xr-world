@@ -201,6 +201,6 @@ export function createProp(
   return group;
 }
 
-export function createCharacter(): THREE.Group {
-  return buildCharacter();
+export function createCharacter(accent?: string): THREE.Group {
+  return buildCharacter(accent);
 }

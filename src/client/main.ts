@@ -112,6 +112,8 @@ const vegGroup = new THREE.Group();
 scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, ocean);
 const avatar = createCharacter();
 scene.add(avatar);
+const peerGroup = new THREE.Group();
+scene.add(peerGroup);
 
 const audio = new SpatialAudio();
 const raycaster = new THREE.Raycaster();
@@ -936,18 +938,19 @@ async function boot() {
   bindMoveRing();
   setInterval(async () => {
     try {
-      const revision = await api("/api/world/revision");
+      const revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
       const changed = !state || revision.revision !== state.revision || revision.updatedAt !== lastWorldStamp;
       lastWorldStamp = revision.updatedAt;
       if (changed) {
         const world = await api("/api/world");
         applyState(world, world.waterPaths, true);
       }
+      applyPeers(revision.peers ?? []);
       sendPose(true);
     } catch {
       // polling keeps the open scene current when sockets are unavailable
     }
-  }, 1200);
+  }, 800);
 }
 
 function setPanelCollapsed(id: string, collapsed: boolean) {
@@ -1329,6 +1332,131 @@ let lastChunk = "";
 let poseTimer = 0;
 const knownObjects = new Set<string>();
 
+const presenceId = sessionStorage.getItem("qxr-client") || crypto.randomUUID();
+sessionStorage.setItem("qxr-client", presenceId);
+
+function deviceLabel(): string {
+  const ua = navigator.userAgent;
+  if (/Quest|OculusBrowser/i.test(ua) || navigator.xr) {
+    if (/Quest|OculusBrowser/i.test(ua)) return "Quest 3";
+  }
+  if (/iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/iPhone/i.test(ua)) return "iPhone";
+  return "Desktop";
+}
+
+function accentFor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 33 + id.charCodeAt(i)) >>> 0;
+  const hue = hash % 360;
+  return `hsl(${hue} 42% 42%)`;
+}
+
+function accentHex(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 33 + id.charCodeAt(i)) >>> 0;
+  return `#${(hash & 0xffffff).toString(16).padStart(6, "0")}`;
+}
+
+type PeerPose = {
+  clientId: string;
+  name: string;
+  device: string;
+  accent: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  updatedAt: number;
+};
+
+const peers = new Map<string, {
+  avatar: THREE.Group;
+  label: THREE.Sprite;
+  from: PeerPose;
+  to: PeerPose;
+  receivedAt: number;
+  lastX: number;
+  lastZ: number;
+}>();
+
+function namePill(text: string, accent: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "rgba(12,16,22,0.72)";
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 48, 18);
+  ctx.fill();
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(36, 32, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#f4f7fb";
+  ctx.font = "600 26px sans-serif";
+  ctx.fillText(text.slice(0, 16), 54, 40);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+  sprite.scale.set(1.4, 0.35, 1);
+  sprite.position.y = 2.05;
+  return sprite;
+}
+
+function applyPeers(list: PeerPose[]) {
+  const seen = new Set(list.map((peer) => peer.clientId));
+  for (const [id, peer] of peers) {
+    if (seen.has(id)) continue;
+    peerGroup.remove(peer.avatar);
+    peers.delete(id);
+  }
+  for (const pose of list) {
+    const existing = peers.get(pose.clientId);
+    if (!existing) {
+      const remote = createCharacter(pose.accent || accentHex(pose.clientId));
+      const label = namePill(pose.name || pose.device, pose.accent || accentHex(pose.clientId));
+      remote.add(label);
+      peerGroup.add(remote);
+      peers.set(pose.clientId, { avatar: remote, label, from: pose, to: pose, receivedAt: performance.now(), lastX: pose.x, lastZ: pose.z });
+      continue;
+    }
+    existing.from = {
+      ...existing.to,
+      x: existing.avatar.position.x + origin.x,
+      y: existing.avatar.position.y,
+      z: existing.avatar.position.z + origin.z,
+      yaw: existing.avatar.rotation.y,
+    };
+    existing.to = pose;
+    existing.receivedAt = performance.now();
+  }
+  $("status-presence").textContent = `${peers.size + 1} here`;
+}
+
+function lerpAngle(from: number, to: number, t: number): number {
+  let delta = to - from;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return from + delta * t;
+}
+
+function updatePeers(dt: number, clock: number) {
+  for (const peer of peers.values()) {
+    const t = Math.min(1, (performance.now() - peer.receivedAt) / 800);
+    const x = peer.from.x + (peer.to.x - peer.from.x) * t;
+    const z = peer.from.z + (peer.to.z - peer.from.z) * t;
+    const y = groundY(x, z);
+    peer.avatar.position.set(x - origin.x, y, z - origin.z);
+    peer.avatar.rotation.y = lerpAngle(peer.from.yaw, peer.to.yaw, t);
+    const speed = Math.hypot(x - peer.lastX, z - peer.lastZ) / Math.max(dt, 0.001);
+    peer.lastX = x;
+    peer.lastZ = z;
+    animateCharacter(peer.avatar, clock, speed > 0.15, speed);
+    peer.avatar.visible = true;
+  }
+}
+
 let lastPosePost = 0;
 let lastWorldStamp = "";
 let lastTap = { t: 0, x: 0, y: 0 };
@@ -1336,7 +1464,7 @@ let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: numb
 const stick = { x: 0, y: 0 };
 
 function sendPose(force = false) {
-  if (!force && poseTimer < 0.5) return;
+  if (!force && poseTimer < 0.35) return;
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   const length = Math.hypot(fx, fz) || 1;
@@ -1352,10 +1480,14 @@ function sendPose(force = false) {
     forward: { x: fx / length, z: fz / length },
     worldId: state?.worldId ?? "",
     mode: renderer.xr.isPresenting ? "vr" : mode,
+    clientId: presenceId,
+    name: deviceLabel(),
+    device: deviceLabel(),
+    accent: accentHex(presenceId),
   };
   if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
   const now = performance.now();
-  if (force || now - lastPosePost > 500) {
+  if (force || now - lastPosePost > 350) {
     lastPosePost = now;
     void fetch("/api/pose", {
       method: "POST",
@@ -1470,6 +1602,7 @@ renderer.setAnimationLoop((time) => {
   const clock = time * 0.001;
   setTreeWind(clock);
   animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
+  updatePeers(dt, clock);
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
   }

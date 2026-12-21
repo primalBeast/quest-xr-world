@@ -48,34 +48,36 @@ async function mcp(port: number, name: string, args: Record<string, unknown> = {
 describe("live sync", () => {
   it("lets a second runtime see an MCP spawn and a fresh player pose", async () => {
     const sqlite = join(mkdtempSync(join(tmpdir(), "qxr-sync-")), "world.sqlite");
-    const a = startServer(3461, sqlite);
-    const b = startServer(3462, sqlite);
+    const portA = 3800 + Math.floor(Math.random() * 80);
+    const portB = portA + 1;
+    const a = startServer(portA, sqlite);
+    const b = startServer(portB, sqlite);
     try {
-      await waitFor("http://127.0.0.1:3461/api/health");
-      await waitFor("http://127.0.0.1:3462/api/health");
-      const health = await fetch("http://127.0.0.1:3461/api/health").then((res) => res.json()) as Record<string, unknown>;
-      expect(health).toEqual({ ok: true, version: "0.5.6" });
+      await waitFor(`http://127.0.0.1:${portA}/api/health`);
+      await waitFor(`http://127.0.0.1:${portB}/api/health`);
+      const health = await fetch(`http://127.0.0.1:${portA}/api/health`).then((res) => res.json()) as Record<string, unknown>;
+      expect(health).toEqual({ ok: true, version: "0.5.8" });
 
-      const pose = await fetch("http://127.0.0.1:3461/api/pose", {
+      const pose = await fetch(`http://127.0.0.1:${portA}/api/pose`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ x: 4, y: 6, z: 10, yaw: Math.PI, fx: 0, fz: 1, mode: "playing" }),
       });
       expect(pose.status).toBe(200);
 
-      const seen = await mcp(3462, "get_player_pose");
+      const seen = await mcp(portB, "get_player_pose");
       expect(seen.connected).toBe(true);
       expect(seen.x).toBeCloseTo(4);
       expect(seen.z).toBeCloseTo(10);
 
-      const spawned = await mcp(3462, "spawn_in_front_of_player", { name: "Front Sphere", type: "crate", distance: 5 });
+      const spawned = await mcp(portB, "spawn_in_front_of_player", { name: "Front Sphere", type: "crate", distance: 5 });
       expect(spawned.usedFallbackSpawn).toBe(false);
       expect(spawned.position.x).toBeCloseTo(4, 0);
       expect(spawned.position.z).toBeCloseTo(15, 0);
 
-      const remote = await fetch("http://127.0.0.1:3461/api/world").then((res) => res.json()) as { objects: Array<{ name: string }> };
+      const remote = await fetch(`http://127.0.0.1:${portA}/api/world`).then((res) => res.json()) as { objects: Array<{ name: string }> };
       expect(remote.objects.some((object) => object.name === "Front Sphere")).toBe(true);
-      const revision = await fetch("http://127.0.0.1:3461/api/world/revision");
+      const revision = await fetch(`http://127.0.0.1:${portA}/api/world/revision`);
       expect(revision.headers.get("cache-control")).toContain("no-store");
     } finally {
       a.kill("SIGTERM");
