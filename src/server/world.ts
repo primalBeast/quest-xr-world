@@ -78,6 +78,8 @@ export class WorldEngine {
   buildRequests = new Map<string, BuildRequest>();
   prefs = new Map<string, CameraRig>();
   invites = new Map<string, "visitor" | "cobuilder">();
+  roleGrants = new Map<string, "builder" | "visitor" | "cobuilder">();
+  ownerSub = "";
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
@@ -137,6 +139,7 @@ export class WorldEngine {
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
     if (this.templates.size === 0) this.seed();
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
+    this.loadAccess();
   }
 
   private seed(): void {
@@ -513,8 +516,9 @@ export class WorldEngine {
   addLandmark(name: string, position: Vec3): Landmark {
     if (this.landmarks.size >= MAX_LANDMARKS) throw new Error("Landmark limit reached");
     const clean = String(name ?? "Landmark").replace(/[<>]/g, "").trim().slice(0, 80) || "Landmark";
+    const safePosition = validateVec3(position, "position");
     return this.mutate(() => {
-      const landmark = { id: createId("mark"), name: clean, position };
+      const landmark = { id: createId("mark"), name: clean, position: safePosition };
       this.landmarks.set(landmark.id, landmark);
       return landmark;
     });
@@ -598,6 +602,48 @@ export class WorldEngine {
     this.restorePayload(row.payload);
     this.bump();
     return this.getState();
+  }
+
+  loadAccess(): void {
+    const owner = this.db.prepare("select value from world_meta where key = ?").get("ownerSub") as { value: string } | undefined;
+    this.ownerSub = owner?.value ?? "";
+    const grants = this.db.prepare("select value from world_meta where key = ?").get("roleGrants") as { value: string } | undefined;
+    if (grants?.value) {
+      for (const [sub, role] of JSON.parse(grants.value) as Array<[string, "builder" | "visitor" | "cobuilder"]>) {
+        this.roleGrants.set(sub, role);
+      }
+    }
+  }
+
+  saveAccess(): void {
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("ownerSub", this.ownerSub);
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "roleGrants",
+      JSON.stringify([...this.roleGrants.entries()]),
+    );
+  }
+
+  resolveRole(sub: string, invited: "visitor" | "cobuilder" | null): "builder" | "visitor" | "cobuilder" {
+    if (!this.ownerSub && sub && sub !== "local") {
+      this.ownerSub = sub;
+    }
+    if (invited === "visitor") {
+      if (sub !== this.ownerSub) this.roleGrants.set(sub, "visitor");
+      this.saveAccess();
+      return "visitor";
+    }
+    if (invited === "cobuilder") {
+      this.roleGrants.set(sub, "cobuilder");
+      this.saveAccess();
+      return "cobuilder";
+    }
+    if (sub && sub === this.ownerSub) return "builder";
+    const granted = this.roleGrants.get(sub);
+    if (granted) return granted;
+    if (sub === "local") return "builder";
+    this.roleGrants.set(sub, "visitor");
+    this.saveAccess();
+    return "visitor";
   }
 
   createInvite(role: "visitor" | "cobuilder"): { token: string; role: "visitor" | "cobuilder" } {

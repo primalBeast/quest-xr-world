@@ -46,6 +46,12 @@ async function hydrateFromPostgres(): Promise<void> {
   if (rows[0]?.payload) {
     world.restoreFromState(JSON.parse(rows[0].payload));
   }
+  const access = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["access"]);
+  if (access[0]?.payload) {
+    const parsed = JSON.parse(access[0].payload) as { ownerSub?: string; roleGrants?: Array<[string, "builder" | "visitor" | "cobuilder"]> };
+    world.ownerSub = parsed.ownerSub ?? world.ownerSub;
+    for (const [sub, role] of parsed.roleGrants ?? []) world.roleGrants.set(sub, role);
+  }
   world.ensureIslandPreset();
   await persistPostgres();
 }
@@ -56,6 +62,10 @@ async function persistPostgres(): Promise<void> {
   await sql(
     "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
     ["main", payload],
+  );
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
+    ["access", JSON.stringify({ ownerSub: world.ownerSub, roleGrants: [...world.roleGrants.entries()] })],
   );
 }
 
@@ -227,12 +237,9 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const invite = url.searchParams.get("invite") ?? "";
     const invited = invite ? world.consumeInvite(invite) : null;
     const existing = readSession(req);
-    let role: SessionRole = "visitor";
-    if (invited === "visitor") role = "visitor";
-    else if (invited === "cobuilder" && identity.verified) role = "cobuilder";
-    else if (existing?.role === "visitor") role = "visitor";
-    else if (identity.verified) role = "builder";
-    const session = createSession(res, role, identity.verified ? identity.sub : "local");
+    const sub = identity.verified ? identity.sub : "local";
+    const role: SessionRole = identity.verified || sub === "local" ? world.resolveRole(sub, invited) : "visitor";
+    const session = createSession(res, role, sub);
     json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && identity.verified });
     return true;
   }
@@ -349,11 +356,13 @@ async function main(): Promise<void> {
     }
   });
 
-  const wss = new WebSocketServer({ server, path: "/ws" });
+  const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 8_192 });
   wss.on("connection", (socket, req) => {
     const url = new URL(req.url ?? "/ws", "http://localhost");
-    const cookieRole = readSession(req)?.role;
-    const role = cookieRole ?? "visitor";
+    const session = readSession(req);
+    const role = session?.role ?? "visitor";
+    let windowStart = Date.now();
+    let windowCount = 0;
     const info: ClientInfo = {
       id: `user_${Math.random().toString(36).slice(2, 8)}`,
       role,
@@ -366,9 +375,20 @@ async function main(): Promise<void> {
     broadcast({ type: "presence", presence: presence() }, socket);
     socket.on("message", (raw) => {
       try {
-        const message = JSON.parse(String(raw)) as Record<string, unknown>;
+        const now = Date.now();
+        if (now - windowStart > 1000) {
+          windowStart = now;
+          windowCount = 0;
+        }
+        windowCount += 1;
+        if (windowCount > 30) return;
+        const text = String(raw);
+        if (text.length > 8_192) return;
+        const message = JSON.parse(text) as Record<string, unknown>;
         if (message.type === "pose" && message.position) {
-          info.position = message.position as Vec3;
+          const position = message.position as Vec3;
+          if (![position.x, position.y, position.z].every((value) => Number.isFinite(value))) return;
+          info.position = position;
           broadcast({ type: "presence", presence: presence() }, socket);
         }
         if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {

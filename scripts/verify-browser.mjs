@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.2.0")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.3.0")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");

@@ -1,5 +1,22 @@
 # Release Notes
 
+## v0.3.0 — 2026-12-21
+
+Native Quest 3 VR and mixed-reality building with controllers and hand tracking.
+
+### Summary
+v0.3.0 mounts the headset and controllers on a locomotion rig, adds laser building, grab, teleport, and a left-wrist tool menu, and closes the remaining session, socket, and landmark checks.
+
+### Features
+- Stereoscopic VR and MR locomotion with left-stick move, right-stick turn, and a teleport arc
+- Dual controller lasers with hit reticles, trigger tools, and grip-to-move
+- Floating left-wrist glass tool menu, toggleable with X/Y
+- Hand-tracking pinch uses the same select action as the trigger
+- Visitor grants persist server-side, WebSocket messages are size- and rate-limited, and landmark positions are validated
+
+### MCP tools
+Same tool list as v0.1.0.
+
 ## v0.2.0 — 2026-12-21
 
 A visible starter island, a full visual overhaul, and a migration that upgrades saved worlds without dropping custom objects.

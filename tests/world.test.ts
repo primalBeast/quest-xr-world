@@ -146,6 +146,19 @@ describe("object validation", () => {
     const { world } = tempWorld();
     expect(() => world.addObject({ templateId: "crate", position: { x: Number.NaN, y: 1, z: 1 } })).toThrow(/finite/);
   });
+
+  it("rejects landmarks without a finite position", () => {
+    const { world } = tempWorld();
+    expect(() => world.addLandmark("Bad", { x: Number.POSITIVE_INFINITY, y: 1, z: 1 })).toThrow(/finite/);
+  });
+
+  it("keeps a visitor grant after the visitor cookie is gone", () => {
+    const { world } = tempWorld();
+    world.resolveRole("owner-1", null);
+    expect(world.resolveRole("guest-1", "visitor")).toBe("visitor");
+    expect(world.resolveRole("guest-1", null)).toBe("visitor");
+    expect(world.resolveRole("owner-1", null)).toBe("builder");
+  });
 });
 
 describe("downhill water", () => {

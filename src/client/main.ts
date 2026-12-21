@@ -16,6 +16,7 @@ import { createCharacter, createProp } from "./props.ts";
 import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
+import { createXrSystem } from "./xr.ts";
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
@@ -43,9 +44,12 @@ renderer.shadowMap.enabled = !mobile;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 
+const xrRig = new THREE.Group();
 const scene = new THREE.Scene();
+scene.add(xrRig);
 scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
 const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, viewportHeight()), 0.12, 1200);
+xrRig.add(camera);
 camera.position.set(0, 12, 28);
 
 const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
@@ -345,7 +349,13 @@ function updateCamera() {
   avatar.visible = rig.mode === "third" && !renderer.xr.isPresenting;
   avatar.position.set(player.x - origin.x, player.y, player.z - origin.z);
   avatar.rotation.y = player.yaw;
-  if (renderer.xr.isPresenting) return;
+  if (renderer.xr.isPresenting) {
+    xrRig.position.set(player.x - origin.x, player.y, player.z - origin.z);
+    xrRig.rotation.set(0, player.yaw, 0);
+    return;
+  }
+  xrRig.position.set(0, 0, 0);
+  xrRig.rotation.set(0, 0, 0);
   if (rig.mode === "first") {
     camera.position.set(player.x - origin.x, player.y + eye, player.z - origin.z);
     camera.rotation.set(player.pitch, player.yaw, 0, "YXZ");
@@ -828,6 +838,112 @@ window.visualViewport?.addEventListener("resize", resizeRenderer);
 new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
+const xrSystem = createXrSystem({
+  renderer,
+  scene,
+  camera,
+  xrRig,
+  terrainGroup,
+  objectGroup,
+  getMode: () => mode,
+  setMode: (next) => {
+    mode = next;
+    document.body.classList.toggle("playing", mode === "playing");
+    $("mode-toggle").textContent = mode === "building" ? "Building" : "Playing";
+    $("status-mode").textContent = mode === "building" ? "Building" : "Playing";
+  },
+  getTool: () => tool,
+  setTool: (next) => {
+    tool = next;
+    document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", (item as HTMLElement).dataset.tool === next));
+  },
+  getPlayer: () => player,
+  setPlayer: (patch) => {
+    Object.assign(player, patch);
+  },
+  getOrigin: () => origin,
+  groundY,
+  getTurnMode: () => turnMode,
+  getLoco: () => loco,
+  getBuildMode: () => mode,
+  isBuildingFly: () => loco === "fly" && mode === "building",
+  comfortVignette: () => ($("comfort-vignette") as HTMLInputElement).checked,
+  setVignette: (on) => {
+    $("vignette").hidden = !on;
+  },
+  canWrite: () => role !== "visitor",
+  templates: () => state?.templates.map((item) => ({ id: item.id, name: item.name })) ?? [],
+  paints: () => ["grass", "rock", "snow", "sand", "asphalt"],
+  getTemplateId: () => ($("template-select") as HTMLSelectElement).value,
+  setTemplateId: (id) => {
+    ($("template-select") as HTMLSelectElement).value = id;
+  },
+  getPaint: () => ($("paint-select") as HTMLSelectElement).value,
+  setPaint: (paint) => {
+    ($("paint-select") as HTMLSelectElement).value = paint;
+  },
+  snapGrid: () => snapGrid,
+  toggleSnap: () => {
+    snapGrid = !snapGrid;
+  },
+  selectedId: () => selectedId,
+  setSelectedId: (id) => {
+    selectedId = id;
+  },
+  applyTool: async (point) => {
+    if (!state || role === "visitor") return;
+    const originNow = origin;
+    const x = point.x + originNow.x;
+    const z = point.z + originNow.z;
+    if (tool === "place") {
+      const px = snapGrid ? Math.round(x) : x;
+      const pz = snapGrid ? Math.round(z) : z;
+      await api("/api/objects", { templateId: ($("template-select") as HTMLSelectElement).value, position: { x: px, y: groundY(px, pz), z: pz } });
+    } else if (tool === "raise" || tool === "lower" || tool === "smooth") {
+      await api("/api/terrain/sculpt", { x, z, radius: 6, amount: 1.3, mode: tool });
+    } else if (tool === "paint") {
+      await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+    } else if (tool === "water") {
+      await api("/api/water", { x, z, flow: 1 });
+    }
+  },
+  playInteract: async (id) => {
+    const object = state?.objects.find((item) => item.id === id);
+    if (!object) return;
+    if (object.templateId === "door") {
+      await api("/api/objects/update", { id, patch: { props: { ...object.props, open: !object.props.open } } });
+    } else if (object.templateId === "switch" || object.templateId === "lantern") {
+      const lantern = state?.objects.find((item) => item.templateId === "lantern");
+      if (lantern) await api("/api/objects/update", { id: lantern.id, patch: { props: { ...lantern.props, on: lantern.props.on === false } } });
+    } else if (object.templateId === "crate") {
+      await api("/api/objects/move", { id, position: { ...object.position, x: object.position.x + 0.4 } });
+    }
+  },
+  moveSelected: async (position) => {
+    if (!selectedId) return;
+    await api("/api/objects/move", { id: selectedId, position });
+  },
+  duplicateSelected: async () => {
+    const object = state?.objects.find((item) => item.id === selectedId);
+    if (!object) return;
+    await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
+  },
+  deleteSelected: async () => {
+    if (selectedId) await api("/api/objects/delete", { id: selectedId });
+  },
+  undo: async () => {
+    await api("/api/undo", {});
+  },
+  redo: async () => {
+    await api("/api/redo", {});
+  },
+  setSpeakPoint: (point) => {
+    speakPoint = point;
+    $("speak-status").textContent = `Target ${point.x.toFixed(1)}, ${point.y.toFixed(1)}, ${point.z.toFixed(1)}`;
+    startSpeech();
+  },
+});
+
 let last = performance.now();
 let mapTimer = 0;
 let lastChunk = "";
@@ -836,6 +952,7 @@ renderer.setAnimationLoop((time) => {
   const dt = Math.min(0.05, (time - last) / 1000);
   last = time;
   tickMove(dt);
+  xrSystem.update(dt);
   updateCamera();
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
