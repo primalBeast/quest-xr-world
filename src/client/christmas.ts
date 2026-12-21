@@ -172,7 +172,9 @@ export function buildChristmasVillage(
   const cx = CHRISTMAS_ISLAND.x;
   const cz = CHRISTMAS_ISLAND.z;
   const cy = heightAt(cx, cz, rules, deltas);
-  group.add(heroTree(cx - originX, cz - originZ, cy));
+  const tree = heroTree(cx - originX, cz - originZ, cy);
+  tree.userData.objectId = "xmas-tree";
+  group.add(tree);
 
   const cottages: Array<[number, number, number]> = [
     [-8, -6, 0.4],
@@ -181,25 +183,28 @@ export function buildChristmasVillage(
     [8.5, 6.5, -2.5],
     [0.5, -10, 0.1],
   ];
-  for (const [dx, dz, rot] of cottages) {
+  cottages.forEach(([dx, dz, rot], index) => {
     const x = cx + dx;
     const z = cz + dz;
-    group.add(cottage(x - originX, z - originZ, heightAt(x, z, rules, deltas), rot));
+    const house = cottage(x - originX, z - originZ, heightAt(x, z, rules, deltas), rot);
+    house.userData.objectId = `xmas-cottage-${index}`;
+    group.add(house);
     const puff = smokeColumn();
     puff.position.set(x - originX + 1.1, heightAt(x, z, rules, deltas) + 3.6, z - originZ - 0.3);
     group.add(puff);
     smoke.push(puff);
-  }
+  });
 
   const pits: Array<[number, number]> = [[-3.2, 2.4], [3.4, 2.2], [0.2, 4.6], [-4.5, -2.2]];
-  for (const [dx, dz] of pits) {
+  pits.forEach(([dx, dz], index) => {
     const x = cx + dx;
     const z = cz + dz;
     const pit = firePit(x - originX, z - originZ, heightAt(x, z, rules, deltas));
+    pit.group.userData.objectId = `xmas-fire-${index}`;
     group.add(pit.group);
     flames.push(pit.flame);
     lights.push(pit.light);
-  }
+  });
 
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;

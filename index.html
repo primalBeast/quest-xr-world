@@ -11,6 +11,15 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
+    <div id="interact-bar" aria-label="Physics actions">
+      <button type="button" data-act="punch" class="active">Strike</button>
+      <button type="button" data-act="grab">Grab</button>
+      <button type="button" data-act="throw">Throw</button>
+      <button type="button" data-act="blast">Blast</button>
+      <button type="button" data-act="slash">Slash</button>
+      <button type="button" data-act="heat">Ignite</button>
+      <button type="button" data-act="restore">Reset Island</button>
+    </div>
     <div id="move-ring" aria-label="Move">
       <span class="chev n">▲</span>
       <span class="chev s">▼</span>
@@ -24,7 +33,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.9</span>
+        <span id="version-badge" class="badge">v0.5.10</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>

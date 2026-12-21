@@ -135,6 +135,7 @@ export interface WorldState {
   waterSources: WaterSource[];
   terrainChunks: TerrainChunkDelta[];
   buildRequests: BuildRequest[];
+  destroyedVeg?: string[];
 }
 
 export const CHUNK_SIZE = 32;

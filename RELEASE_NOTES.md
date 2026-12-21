@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.10 — 2026-12-21
+
+Whole-world physics, destruction, and restore.
+
+### Summary
+v0.5.10 lets punches, throws, blasts, slashes, and fire damage and break world objects, with tumbling debris and a restore action.
+
 ## v0.5.9 — 2026-12-21
 
 Christmas Island across the channel, and richer grass on the original island.

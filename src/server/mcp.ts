@@ -2,6 +2,7 @@ import { APP_NAME, APP_VERSION } from "../shared/version.ts";
 import type { AssetTemplate, PaintKind, Vec3, WorldObject } from "../shared/schema.ts";
 import type { WorldEngine } from "./world.ts";
 import type { WorldLibrary } from "./library.ts";
+import type { ForceKind as ForceInputKind } from "../shared/physics.ts";
 
 export interface McpTool {
   name: string;
@@ -148,6 +149,22 @@ export const MCP_TOOLS: McpTool[] = [
     },
   },
   {
+    name: "apply_physical_force",
+    description: "Apply a physical force to a world object. Damages, burns, or destroys it and returns debris.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        objectId: { type: "string" },
+        force: { type: "number" },
+        kind: { type: "string", enum: ["impact", "punch", "kick", "throw", "blast", "slash", "heat", "crush"] },
+        direction: vec3,
+        point: vec3,
+      },
+      required: ["objectId", "force", "kind"],
+    },
+  },
+  { name: "restore_destroyed_objects", description: "Restore every damaged or destroyed world object.", inputSchema: { type: "object", properties: {} } },
+  {
     name: "capture_viewpoint",
     description: "Inspect the scene from a camera pose. Returns structured metadata and, when a client is connected, a rendered viewport snapshot.",
     inputSchema: {
@@ -283,6 +300,15 @@ export async function callTool(
       return textResult({ requests: [...world.buildRequests.values()].filter((item) => item.status === "pending") });
     case "resolve_build_request":
       return textResult(world.resolveBuildRequest(String(args.id), String(args.resolution), (args.status as "resolved" | "rejected") ?? "resolved"));
+    case "apply_physical_force":
+      return textResult(world.applyForce(String(args.objectId), {
+        force: Number(args.force),
+        kind: (args.kind as ForceInputKind) ?? "impact",
+        direction: args.direction ? asVec3(args.direction, "direction") : undefined,
+        point: args.point ? asVec3(args.point, "point") : undefined,
+      }));
+    case "restore_destroyed_objects":
+      return textResult(world.restoreDestroyedObjects());
     case "capture_viewpoint": {
       const summary = world.captureViewpoint({
         position: asVec3(args.position, "position"),

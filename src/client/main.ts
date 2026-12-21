@@ -23,6 +23,8 @@ import { createXrSystem } from "./xr.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
+import { DebrisField } from "./debris.ts";
+import type { DebrisBody, ForceKind } from "../shared/physics.ts";
 import type { CompositePart } from "../shared/composite.ts";
 
 type Mode = "building" | "playing";
@@ -113,6 +115,11 @@ const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
 scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
+const debrisField = new DebrisField();
+scene.add(debrisField.group);
+let interact: ForceKind | "grab" | "throw" | "restore" = "punch";
+let heldId: string | null = null;
+const seenDestroyed = new Set<string>();
 const avatar = createCharacter();
 scene.add(avatar);
 const peerGroup = new THREE.Group();
@@ -211,9 +218,20 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   if (!template && object.templateId !== "custom_composite") return null;
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
+  if (object.props.decor === true || object.props.destroyed === true) return null;
   const mesh = object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
     : createProp(object, template!, maps, lod);
+  const lean = typeof object.props.lean === "number" ? object.props.lean : 0;
+  if (lean) mesh.rotation.z += lean * 0.35;
+  if (object.props.burning === true) {
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.25, 0.7, 6),
+      new THREE.MeshStandardMaterial({ color: "#ff9a3c", emissive: "#ff5a12", emissiveIntensity: 1.8 }),
+    );
+    flame.position.y = 1.2;
+    mesh.add(flame);
+  }
   if (object.templateId === "custom_composite" && !knownObjects.has(object.id)) {
     mesh.userData.popUntil = performance.now() + 300;
     mesh.userData.baseScale = object.scale.x;
@@ -248,8 +266,8 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
-  if (hot && !terrainChanged) hotSyncObjects(next);
-  else rebuildObjects();
+  rebuildObjects();
+  syncDestruction(previous, next);
   if (!hot || terrainChanged) {
     rebuildWater();
     refreshChunks(true);
@@ -367,6 +385,7 @@ function rebuildVegetation() {
         const wx = x * CHUNK_SIZE + hash2(x * 17 + i, z * 9, state.biomeRules.seed) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 5, z * 13 + i, state.biomeRules.seed + 4) * CHUNK_SIZE;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
+        if (state.destroyedVeg?.includes(`veg:${wx.toFixed(1)},${wz.toFixed(1)}`)) continue;
         if (!canGrowTrees(height, state.biomeRules)) continue;
         const biome = biomeAt(wx, wz, state.biomeRules, deltas);
         const snowy = christmasMask(wx, wz) > 0.25;
@@ -418,7 +437,129 @@ function rebuildChristmas() {
     return;
   }
   christmasWorld = buildChristmasVillage(state.biomeRules, deltas, origin.x, origin.z);
+  const destroyed = new Set(state.objects.filter((object) => object.props.destroyed === true).map((object) => object.id));
+  christmasWorld.group.traverse((child) => {
+    const id = child.userData.objectId as string | undefined;
+    if (id && destroyed.has(id)) child.visible = false;
+  });
   christmasGroup.add(christmasWorld.group);
+}
+
+function objectIdFromHit(object: THREE.Object3D | null): string | null {
+  let current: THREE.Object3D | null = object;
+  while (current) {
+    if (typeof current.userData.objectId === "string") return current.userData.objectId;
+    current = current.parent;
+  }
+  return null;
+}
+
+function syncDestruction(previous: WorldState | null, next: WorldState) {
+  for (const object of next.objects) {
+    if (object.props.destroyed !== true || seenDestroyed.has(object.id)) continue;
+    seenDestroyed.add(object.id);
+    if (previous) {
+      debrisField.spawn(localDebris(object), origin.x, origin.z, performance.now());
+    }
+  }
+  for (const id of [...seenDestroyed]) {
+    const object = next.objects.find((item) => item.id === id);
+    if (object && object.props.destroyed !== true) seenDestroyed.delete(id);
+  }
+}
+
+function localDebris(object: WorldObject): DebrisBody[] {
+  const material = (typeof object.props.material === "string" ? object.props.material : "wood") as DebrisBody["material"];
+  return Array.from({ length: 8 }, (_, i) => ({
+    id: `${object.id}-local-${i}`,
+    sourceId: object.id,
+    material,
+    position: { x: object.position.x, y: object.position.y + 0.6, z: object.position.z },
+    velocity: { x: (i - 3.5) * 0.8, y: 3 + (i % 3), z: ((i % 3) - 1) * 1.2 },
+    angular: { x: 2 + i, y: 1.4, z: -1.2 },
+    size: 0.42,
+  }));
+}
+
+async function applyInteract(objectId: string, kind: ForceKind, force: number) {
+  if (role === "visitor") return;
+  const result = await api("/api/physics/force", {
+    objectId,
+    force,
+    kind,
+    direction: { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
+  });
+  if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
+  const world = await api("/api/world");
+  applyState(world, world.waterPaths, true);
+}
+
+function bindInteractBar() {
+  document.querySelectorAll<HTMLButtonElement>("#interact-bar button").forEach((button) => {
+    button.onclick = async () => {
+      const act = button.dataset.act ?? "punch";
+      if (act === "restore") {
+        if (role === "visitor") return;
+        await api("/api/physics/restore", {});
+        seenDestroyed.clear();
+        const world = await api("/api/world");
+        applyState(world, world.waterPaths, true);
+        return;
+      }
+      interact = act as typeof interact;
+      document.querySelectorAll("#interact-bar button").forEach((item) => item.classList.toggle("active", item === button));
+    };
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "f" || event.key === "F") {
+      const target = nearestInteractable();
+      if (target) void applyInteract(target, "punch", 16);
+    }
+  });
+}
+
+function nearestInteractable(): string | null {
+  if (!state) return null;
+  let best: { id: string; d: number } | null = null;
+  for (const object of state.objects) {
+    if (object.props.destroyed === true) continue;
+    const d = Math.hypot(object.position.x - player.x, object.position.z - player.z);
+    if (d < 4.5 && (!best || d < best.d)) best = { id: object.id, d };
+  }
+  return best?.id ?? null;
+}
+
+async function handlePhysicsClick(clientX: number, clientY: number) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...debrisField.group.children], true);
+  const hit = hits[0];
+  if (!hit) return false;
+  let id = objectIdFromHit(hit.object);
+  const vegHit = hit.object.parent === vegGroup || hit.object.parent?.parent === vegGroup;
+  if (!id && vegHit) {
+    const wx = hit.point.x + origin.x;
+    const wz = hit.point.z + origin.z;
+    id = `veg:${wx.toFixed(1)},${wz.toFixed(1)}`;
+  }
+  if (interact === "grab") {
+    if (id) heldId = id;
+    return true;
+  }
+  if (interact === "throw") {
+    const target = id ?? nearestInteractable();
+    if (heldId && target && target !== heldId) await applyInteract(target, "throw", 28);
+    else if (heldId) await applyInteract(heldId, "throw", 18);
+    heldId = null;
+    return true;
+  }
+  if (!id) return false;
+  const kind: ForceKind = interact === "blast" || interact === "slash" || interact === "heat" ? interact : "punch";
+  const force = kind === "blast" ? 48 : kind === "slash" ? 22 : kind === "heat" ? 18 : 14;
+  await applyInteract(id, kind, force);
+  return true;
 }
 
 function rebuildGroundDetail() {
@@ -993,6 +1134,7 @@ async function boot() {
   };
   connectSocket();
   bindMoveRing();
+  bindInteractBar();
   setInterval(async () => {
     try {
       const revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
@@ -1183,6 +1325,8 @@ function bindUi() {
     }
     dragging = true;
     lastPointer = { x: event.clientX, y: event.clientY };
+    const physicsClick = mode === "playing" || interact === "blast" || interact === "slash" || interact === "heat" || interact === "grab" || interact === "throw";
+    if (physicsClick && await handlePhysicsClick(event.clientX, event.clientY)) return;
     if (mode === "playing") await interactPlay(event);
     else if (tool !== "select" || event.shiftKey) await handleBuildClick(event);
     else await handleBuildClick(event);
@@ -1348,6 +1492,8 @@ const xrSystem = createXrSystem({
       if (lantern) await api("/api/objects/update", { id: lantern.id, patch: { props: { ...lantern.props, on: lantern.props.on === false } } });
     } else if (object.templateId === "crate") {
       await api("/api/objects/move", { id, position: { ...object.position, x: object.position.x + 0.4 } });
+    } else {
+      await applyInteract(id, "punch", 16);
     }
   },
   moveSelected: async (position) => {
@@ -1661,6 +1807,14 @@ renderer.setAnimationLoop((time) => {
   if (christmasWorld) updateChristmas(christmasWorld, clock, dt);
   animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
+  debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
+    const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
+    if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));
+  });
+  if (heldId) {
+    const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
+    if (held) held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
+  }
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
   }

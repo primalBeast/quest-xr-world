@@ -1,0 +1,197 @@
+import type { Vec3, WorldObject } from "./schema.ts";
+
+export type MaterialKind = "wood" | "stone" | "metal" | "glass" | "organic" | "snow";
+export type ForceKind = "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush";
+
+export interface PhysicsBody {
+  destructible: true;
+  hp: number;
+  maxHp: number;
+  mass: number;
+  material: MaterialKind;
+  flammable: boolean;
+  grabbable: boolean;
+  destroyed: boolean;
+  burning: boolean;
+  lean: number;
+}
+
+export interface ForceInput {
+  force: number;
+  point?: Vec3;
+  direction?: Vec3;
+  kind: ForceKind;
+}
+
+export interface DebrisBody {
+  id: string;
+  sourceId: string;
+  material: MaterialKind;
+  position: Vec3;
+  velocity: Vec3;
+  angular: Vec3;
+  size: number;
+}
+
+export interface ForceResult {
+  body: PhysicsBody;
+  damage: number;
+  destroyed: boolean;
+  debris: DebrisBody[];
+  impulse: Vec3;
+}
+
+const KIND_SCALE: Record<ForceKind, number> = {
+  punch: 0.55,
+  kick: 0.72,
+  slash: 0.95,
+  impact: 1,
+  throw: 1.15,
+  crush: 1.35,
+  blast: 1.9,
+  heat: 0.42,
+};
+
+const RESIST: Record<MaterialKind, number> = {
+  snow: 0.55,
+  glass: 0.4,
+  organic: 0.8,
+  wood: 1,
+  stone: 1.7,
+  metal: 2.3,
+};
+
+export function materialFor(templateId: string, name = ""): MaterialKind {
+  const key = `${templateId} ${name}`.toLowerCase();
+  if (key.includes("glass") || key.includes("window")) return "glass";
+  if (key.includes("snow")) return "snow";
+  if (key.includes("rock") || key.includes("stone") || key.includes("granite")) return "stone";
+  if (key.includes("lantern") || key.includes("switch") || key.includes("metal")) return "metal";
+  if (key.includes("tree") || key.includes("oak") || key.includes("pine") || key.includes("leaf")) return "organic";
+  return "wood";
+}
+
+export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
+  const material = materialFor(templateId, name);
+  const tree = templateId.includes("tree") || name.toLowerCase().includes("tree");
+  const building = templateId === "cabin" || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
+  const maxHp = building ? 86 : tree ? 42 : material === "stone" ? 64 : material === "metal" ? 36 : 22;
+  const mass = building ? 48 : tree ? 28 : material === "stone" ? 22 : 8;
+  return {
+    destructible: true,
+    hp: maxHp,
+    maxHp,
+    mass,
+    material,
+    flammable: material === "wood" || material === "organic",
+    grabbable: !building && !tree && mass <= 24,
+    destroyed: false,
+    burning: false,
+    lean: 0,
+  };
+}
+
+export function readPhysics(object: WorldObject): PhysicsBody {
+  const base = defaultPhysics(object.templateId, object.name);
+  const props = object.props ?? {};
+  return {
+    ...base,
+    hp: typeof props.hp === "number" ? props.hp : base.hp,
+    maxHp: typeof props.maxHp === "number" ? props.maxHp : base.maxHp,
+    mass: typeof props.mass === "number" ? props.mass : base.mass,
+    material: typeof props.material === "string" ? (props.material as MaterialKind) : base.material,
+    flammable: typeof props.flammable === "boolean" ? props.flammable : base.flammable,
+    grabbable: typeof props.grabbable === "boolean" ? props.grabbable : base.grabbable,
+    destroyed: props.destroyed === true,
+    burning: props.burning === true,
+    lean: typeof props.lean === "number" ? props.lean : 0,
+  };
+}
+
+export function writePhysics(object: WorldObject, body: PhysicsBody): void {
+  object.props = {
+    ...object.props,
+    destructible: true,
+    hp: body.hp,
+    maxHp: body.maxHp,
+    mass: body.mass,
+    material: body.material,
+    flammable: body.flammable,
+    grabbable: body.grabbable,
+    destroyed: body.destroyed,
+    burning: body.burning,
+    lean: body.lean,
+  };
+}
+
+function unit(direction?: Vec3): Vec3 {
+  const x = direction?.x ?? 0;
+  const y = direction?.y ?? 0.2;
+  const z = direction?.z ?? 1;
+  const len = Math.hypot(x, y, z) || 1;
+  return { x: x / len, y: y / len, z: z / len };
+}
+
+export function makeDebris(sourceId: string, origin: Vec3, body: PhysicsBody, force: ForceInput, count: number): DebrisBody[] {
+  const dir = unit(force.direction);
+  const debris: DebrisBody[] = [];
+  for (let i = 0; i < count; i++) {
+    const spin = (i + 1) * 1.7;
+    const spread = ((i % 5) - 2) * 0.35;
+    const speed = Math.max(2.2, force.force / Math.max(4, body.mass)) * (0.7 + (i % 4) * 0.18);
+    debris.push({
+      id: `${sourceId}-debris-${i}`,
+      sourceId,
+      material: body.material,
+      position: {
+        x: origin.x + spread,
+        y: origin.y + 0.4 + (i % 3) * 0.25,
+        z: origin.z + ((i % 3) - 1) * 0.3,
+      },
+      velocity: {
+        x: dir.x * speed + spread,
+        y: 2.4 + (i % 4) * 0.7 + Math.max(0, dir.y) * speed * 0.3,
+        z: dir.z * speed + ((i % 2) - 0.5),
+      },
+      angular: { x: spin, y: spin * 0.6, z: -spin * 0.4 },
+      size: body.material === "stone" ? 0.42 : 0.32 + (i % 3) * 0.08,
+    });
+  }
+  return debris;
+}
+
+export function applyPhysicalForce(object: WorldObject, input: ForceInput): ForceResult {
+  const body = readPhysics(object);
+  const force = Math.max(0, Math.min(500, Number(input.force) || 0));
+  const kind = input.kind;
+  let scale = KIND_SCALE[kind] ?? 1;
+  if (kind === "heat" && !body.flammable) scale *= 0.12;
+  if (kind === "slash" && (body.material === "wood" || body.material === "organic")) scale *= 1.25;
+  const damage = body.destroyed ? 0 : (force * scale) / RESIST[body.material];
+  body.hp = Math.max(0, body.hp - damage);
+  body.lean = Math.min(1.2, body.lean + damage / Math.max(8, body.maxHp));
+  if (kind === "heat" && body.flammable && damage > 0) body.burning = true;
+  const massive = force > body.mass * 18;
+  const destroyed = body.hp <= 0 || massive;
+  body.destroyed = destroyed;
+  if (destroyed) body.hp = 0;
+  const dir = unit(input.direction);
+  const impulse = {
+    x: dir.x * force / Math.max(1, body.mass),
+    y: Math.max(0.4, dir.y) * force / Math.max(1, body.mass),
+    z: dir.z * force / Math.max(1, body.mass),
+  };
+  const debris = destroyed
+    ? makeDebris(object.id, input.point ?? object.position, body, { ...input, force }, object.templateId.includes("tree") ? 10 : 8)
+    : makeDebris(object.id, input.point ?? object.position, body, { ...input, force: force * 0.25 }, 2);
+  writePhysics(object, body);
+  object.updatedAt = new Date().toISOString();
+  return { body, damage, destroyed, debris, impulse };
+}
+
+export function nearbyIds(objects: WorldObject[], origin: Vec3, radius: number, exceptId: string): string[] {
+  return objects
+    .filter((object) => object.id !== exceptId && object.props?.destroyed !== true)
+    .filter((object) => Math.hypot(object.position.x - origin.x, object.position.z - origin.z) <= radius)
+    .map((object) => object.id);
+}

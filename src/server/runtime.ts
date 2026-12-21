@@ -821,6 +821,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       else if (url.pathname === "/api/redo") result = world.redo();
       else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
       else if (url.pathname === "/api/landmarks") result = world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3);
+      else if (url.pathname === "/api/physics/force") result = world.applyForce(String(body.objectId ?? ""), {
+        force: Number(body.force ?? 12),
+        kind: (body.kind as "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush") ?? "impact",
+        direction: body.direction as Vec3 | undefined,
+        point: body.point as Vec3 | undefined,
+      });
+      else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
       else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);

@@ -36,6 +36,7 @@ import {
 import { computeAllFlows, downhillFlow } from "../shared/water.ts";
 import { validateQuat, validateScale, validateVec3 } from "../shared/validate.ts";
 import { validateCompositeParts } from "../shared/composite.ts";
+import { applyPhysicalForce, defaultPhysics, nearbyIds, readPhysics, writePhysics, type ForceInput, type ForceResult } from "../shared/physics.ts";
 import type { WorldStore } from "./store.ts";
 
 const MAX_OBJECTS = 4000;
@@ -86,6 +87,7 @@ export class WorldEngine {
   worldId = "";
   worldName = "Starter Island";
   thumbnail = "";
+  destroyedVeg = new Set<string>();
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
@@ -106,6 +108,7 @@ export class WorldEngine {
     this.revision = Number(metaMap.get("revision") ?? "1");
     if (metaMap.get("environment")) this.environment = JSON.parse(metaMap.get("environment")!);
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
+    this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
 
     this.templates.clear();
     for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
@@ -187,6 +190,7 @@ export class WorldEngine {
     const overlook = this.findElevation(this.biomeRules.treeLine + 6);
     this.landmarks.set("overlook", { id: "overlook", name: "Alpine Peak", position: overlook });
     this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y: sampleHeight(6, 158, this.biomeRules, this.terrain), z: 158 } });
+    this.ensureChristmasDecor();
     const spring = { id: "spring-1", x: 18, z: -6, flow: 1.2 };
     this.waterSources.set(spring.id, spring);
     this.persistAll();
@@ -256,7 +260,7 @@ export class WorldEngine {
       position,
       rotation: identityQuat(),
       scale: defaultScale(),
-      props: { starter: true },
+      props: { starter: true, ...defaultPhysics(templateId, name) },
       createdAt: stamp,
       updatedAt: stamp,
     };
@@ -284,6 +288,7 @@ export class WorldEngine {
       waterSources: [...this.waterSources.values()],
       terrainChunks: [...this.terrain.values()],
       buildRequests: [...this.buildRequests.values()],
+      destroyedVeg: [...this.destroyedVeg],
     };
   }
 
@@ -304,6 +309,7 @@ export class WorldEngine {
     this.worldId = state.worldId ?? this.worldId;
     this.worldName = state.worldName ?? this.worldName;
     this.thumbnail = state.thumbnail ?? this.thumbnail;
+    this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
@@ -356,7 +362,35 @@ export class WorldEngine {
       const y = sampleHeight(6, 158, this.biomeRules, this.terrain);
       this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y, z: 158 } });
     }
+    this.ensureChristmasDecor();
+    for (const object of this.objects.values()) {
+      if (object.props.hp == null) writePhysics(object, readPhysics(object));
+    }
     this.persistAll();
+  }
+
+  private ensureChristmasDecor(): void {
+    if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return;
+    const pieces: Array<{ id: string; name: string; templateId: string; x: number; z: number }> = [
+      { id: "xmas-tree", name: "Village Christmas Tree", templateId: "pine-tree", x: 6, z: 158 },
+      { id: "xmas-cottage-0", name: "Village Cottage", templateId: "cabin", x: -2, z: 152 },
+      { id: "xmas-cottage-1", name: "Village Cottage", templateId: "cabin", x: 14, z: 153 },
+      { id: "xmas-cottage-2", name: "Village Cottage", templateId: "cabin", x: -3, z: 164 },
+      { id: "xmas-cottage-3", name: "Village Cottage", templateId: "cabin", x: 14.5, z: 164.5 },
+      { id: "xmas-cottage-4", name: "Village Cottage", templateId: "cabin", x: 6.5, z: 148 },
+      { id: "xmas-fire-0", name: "Village Fire Pit", templateId: "granite-rock", x: 2.8, z: 160.4 },
+      { id: "xmas-fire-1", name: "Village Fire Pit", templateId: "granite-rock", x: 9.4, z: 160.2 },
+      { id: "xmas-fire-2", name: "Village Fire Pit", templateId: "granite-rock", x: 6.2, z: 162.6 },
+      { id: "xmas-fire-3", name: "Village Fire Pit", templateId: "granite-rock", x: 1.5, z: 155.8 },
+    ];
+    for (const piece of pieces) {
+      if (this.objects.has(piece.id)) continue;
+      const y = sampleHeight(piece.x, piece.z, this.biomeRules, this.terrain);
+      const object = this.makeObject(piece.templateId, piece.name, { x: piece.x, y, z: piece.z });
+      object.id = piece.id;
+      object.props = { ...object.props, decor: true, starter: true };
+      this.objects.set(object.id, object);
+    }
   }
 
   private migrateToIsland(): void {
@@ -432,6 +466,10 @@ export class WorldEngine {
         "revision",
         String(this.revision),
       );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "destroyedVeg",
+        JSON.stringify([...this.destroyedVeg]),
+      );
     });
     tx();
   }
@@ -464,8 +502,8 @@ export class WorldEngine {
       if (rotation) object.rotation = rotation;
       if (scale) object.scale = scale;
       object.props = input.templateId === "custom_composite"
-        ? { parts: validateCompositeParts(input.props?.parts), pop: true }
-        : (input.props ?? {});
+        ? { parts: validateCompositeParts(input.props?.parts), pop: true, ...defaultPhysics(input.templateId, object.name) }
+        : { ...defaultPhysics(input.templateId, object.name), ...(input.props ?? {}) };
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
       this.objects.set(object.id, object);
@@ -496,6 +534,61 @@ export class WorldEngine {
 
   moveObject(id: string, position: Vec3, rotation?: WorldObject["rotation"]): WorldObject {
     return this.updateObject(id, { position: validateVec3(position, "position"), rotation: rotation ? validateQuat(rotation) : undefined });
+  }
+
+  applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
+    if (id.startsWith("veg:")) {
+      return this.mutate(() => {
+        this.destroyedVeg.add(id);
+        const body = defaultPhysics("pine-tree", "Forest Tree");
+        const fake = this.makeObject("pine-tree", "Forest Tree", input.point ?? { x: 0, y: 0, z: 0 });
+        fake.id = id;
+        const result = applyPhysicalForce(fake, { ...input, force: Math.max(input.force, body.maxHp * 3) });
+        return { ...result, objectId: id, chained: [] };
+      });
+    }
+    const object = this.objects.get(id);
+    if (!object) throw new Error(`Object ${id} not found`);
+    return this.mutate(() => {
+      if (object.props.hp == null) writePhysics(object, readPhysics(object));
+      const result = applyPhysicalForce(object, input);
+      const chained: string[] = [];
+      if (result.destroyed) {
+        const radius = object.templateId.includes("tree") || object.name.includes("Tree") ? 6 : 3.2;
+        for (const otherId of nearbyIds([...this.objects.values()], object.position, radius, object.id)) {
+          const other = this.objects.get(otherId);
+          if (!other) continue;
+          applyPhysicalForce(other, {
+            force: Math.max(8, result.body.mass * 0.55),
+            point: other.position,
+            direction: {
+              x: other.position.x - object.position.x,
+              y: 0.2,
+              z: other.position.z - object.position.z,
+            },
+            kind: "crush",
+          });
+          chained.push(otherId);
+        }
+      }
+      return { ...result, objectId: id, chained };
+    });
+  }
+
+  restoreDestroyedObjects(): { restored: number } {
+    return this.mutate(() => {
+      let restored = 0;
+      for (const object of this.objects.values()) {
+        const body = readPhysics(object);
+        if (!body.destroyed && body.hp >= body.maxHp && !body.burning && body.lean === 0) continue;
+        writePhysics(object, { ...defaultPhysics(object.templateId, object.name), destroyed: false, burning: false, lean: 0 });
+        object.updatedAt = nowIso();
+        restored += 1;
+      }
+      restored += this.destroyedVeg.size;
+      this.destroyedVeg.clear();
+      return { restored };
+    });
   }
 
   deleteObject(id: string): { id: string } {

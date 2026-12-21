@@ -13,6 +13,23 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; height: 100dvh; overflow: hidden; background: #6f9ec8; color: var(--text); }
 #scene { position: fixed; inset: 0; width: 100%; height: 100dvh; display: block; touch-action: manipulation; }
+#interact-bar {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: max(58px, calc(env(safe-area-inset-bottom, 0px) + 52px));
+  z-index: 7; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+  max-width: min(640px, calc(100vw - 150px));
+  padding: 6px; border-radius: 999px;
+  background: rgba(12, 16, 22, 0.5); border: 1px solid rgba(255,255,255,0.16);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+#interact-bar button {
+  border: 0; border-radius: 999px; padding: 6px 10px; cursor: pointer;
+  background: rgba(255,255,255,0.08); color: #f4f7fb; font: inherit; font-size: 12px;
+}
+#interact-bar button.active { background: rgba(143, 224, 194, 0.35); }
+@media (max-width: 800px) {
+  #interact-bar { bottom: max(176px, calc(env(safe-area-inset-bottom, 0px) + 168px)); max-width: calc(100vw - 24px); }
+}
 #move-ring {
   position: fixed; left: max(14px, env(safe-area-inset-left, 0px)); bottom: max(58px, calc(env(safe-area-inset-bottom, 0px) + 52px));
   z-index: 7; width: 116px; height: 116px; border-radius: 50%; touch-action: none; user-select: none;
