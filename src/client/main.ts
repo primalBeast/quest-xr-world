@@ -13,6 +13,8 @@ import { biomeAt, canGrowTrees, chunkKey, hash2, sampleHeight, worldToChunk } fr
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
+import { animateCharacter } from "./avatar.ts";
+import { setTreeWind, treePrototype } from "./trees.ts";
 import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
@@ -353,11 +355,7 @@ function rebuildVegetation() {
   if (!state) return;
   vegGroup.clear();
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
-  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.22, 2.1, 8);
-  const crownGeo = new THREE.ConeGeometry(1.05, 2.4, 8);
-  const trunkMat = new THREE.MeshStandardMaterial({ map: maps.bark, color: "#5c3d28", roughness: 0.94, metalness: 0.02 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: "#2c6230", roughness: 0.9, metalness: 0 });
-  const placements: Array<{ x: number; y: number; z: number; s: number }> = [];
+  const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
   for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
     for (let x = chunkX - 3; x <= chunkX + 3; x++) {
       for (let i = 0; i < 10; i++) {
@@ -367,25 +365,40 @@ function rebuildVegetation() {
         if (!canGrowTrees(height, state.biomeRules)) continue;
         const biome = biomeAt(wx, wz, state.biomeRules, deltas);
         if (biome.biome !== "forest" && biome.biome !== "grass") continue;
-        placements.push({ x: wx, y: height, z: wz, s: 0.8 + hash2(i, x + z, 3) * 0.6 });
+        placements.push({
+          x: wx,
+          y: height,
+          z: wz,
+          s: 0.8 + hash2(i, x + z, 3) * 0.6,
+          oak: hash2(i, x * 3, z) > 0.62,
+          seed: wx * 13.1 + wz * 7.7,
+        });
       }
     }
   }
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, placements.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, placements.length);
-  const dummy = new THREE.Object3D();
-  placements.forEach((item, i) => {
-    dummy.position.set(item.x - origin.x, item.y + 0.9 * item.s, item.z - origin.z);
-    dummy.scale.setScalar(item.s);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-    dummy.position.y = item.y + 2.15 * item.s;
-    dummy.updateMatrix();
-    crowns.setMatrixAt(i, dummy.matrix);
-  });
-  trunks.castShadow = true;
-  crowns.castShadow = true;
-  vegGroup.add(trunks, crowns);
+  for (const oak of [false, true]) {
+    const subset = placements.filter((item) => item.oak === oak);
+    if (!subset.length) continue;
+    const proto = treePrototype(oak ? "oak" : "pine", 1);
+    proto.updateMatrixWorld(true);
+    proto.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mesh = new THREE.InstancedMesh(child.geometry, child.material, subset.length);
+      const dummy = new THREE.Object3D();
+      subset.forEach((item, index) => {
+        dummy.position.set(item.x - origin.x, item.y, item.z - origin.z);
+        dummy.rotation.set(0, item.seed, 0);
+        dummy.scale.setScalar(item.s);
+        dummy.updateMatrix();
+        const local = child.matrixWorld.clone().premultiply(dummy.matrix);
+        mesh.setMatrixAt(index, local);
+      });
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.instanceMatrix.needsUpdate = true;
+      vegGroup.add(mesh);
+    });
+  }
 }
 
 function maybeShiftOrigin() {
@@ -1176,6 +1189,8 @@ function tickMove(dt: number) {
     player.x += (-Math.sin(player.yaw) * forward + Math.cos(player.yaw) * strafe) * speed;
     player.z += (-Math.cos(player.yaw) * forward - Math.sin(player.yaw) * strafe) * speed;
   }
+  avatar.userData.moving = Boolean(forward || strafe || glide);
+  avatar.userData.speed = Math.hypot(forward, strafe) * (speed / Math.max(dt, 0.001));
   if (loco !== "fly" || mode === "playing") standOnGround();
   else if (keys.has("Space")) player.y += speed;
   else if (keys.has("ShiftLeft")) player.y -= speed;
@@ -1453,6 +1468,8 @@ renderer.setAnimationLoop((time) => {
   const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
+  setTreeWind(clock);
+  animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
   }

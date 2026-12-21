@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { AssetTemplate, WorldObject } from "../shared/schema.ts";
 import type { makeSurfaceMaps } from "./textures.ts";
+import { createCharacter as buildCharacter } from "./avatar.ts";
+import { createTree, seedFromId, treeSpecies } from "./trees.ts";
 
 function hash(n: number): number {
   const x = Math.sin(n * 127.1) * 43758.5453;
@@ -33,29 +35,7 @@ export function createProp(
   const color = new THREE.Color(template.color);
 
   if (template.category === "tree" || template.lod[0]?.primitive === "tree") {
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.28, 2.4, lod === 0 ? 10 : 6),
-      new THREE.MeshStandardMaterial({ map: maps.bark, color: "#6a4630", roughness: 0.94, metalness: 0.02 }),
-    );
-    trunk.position.y = 1.2;
-    trunk.castShadow = true;
-    trunk.receiveShadow = true;
-    group.add(trunk);
-    const foliageMat = new THREE.MeshStandardMaterial({
-      color,
-      roughness: 0.88,
-      metalness: 0.0,
-    });
-    const layers = lod === 0 ? 5 : lod === 1 ? 3 : 2;
-    for (let i = 0; i < layers; i++) {
-      const radius = 1.35 - i * 0.2;
-      const geo = new THREE.ConeGeometry(radius, 1.15, lod === 0 ? 9 : 6);
-      displace(geo, 0.08, i + object.position.x);
-      const leaf = new THREE.Mesh(geo, foliageMat);
-      leaf.position.set((hash(i + 2) - 0.5) * 0.12, 1.7 + i * 0.55, (hash(i + 8) - 0.5) * 0.12);
-      leaf.castShadow = lod === 0;
-      group.add(leaf);
-    }
+    group.add(createTree(treeSpecies(template.id), seedFromId(object.id, object.position.x, object.position.z), lod));
   } else if (template.lod[0]?.primitive === "cabin" || template.id === "cabin") {
     const walls = new THREE.Mesh(
       new THREE.BoxGeometry(4.6, 2.6, 3.6),
@@ -222,34 +202,5 @@ export function createProp(
 }
 
 export function createCharacter(): THREE.Group {
-  const group = new THREE.Group();
-  const cloth = new THREE.MeshStandardMaterial({ color: "#2f4f46", roughness: 0.62, metalness: 0.04 });
-  const skin = new THREE.MeshStandardMaterial({ color: "#d7b49a", roughness: 0.58, metalness: 0.02 });
-  const pants = new THREE.MeshStandardMaterial({ color: "#24343c", roughness: 0.7, metalness: 0.03 });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.52, 6, 12), cloth);
-  torso.position.y = 1.18;
-  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), pants);
-  hips.position.y = 0.86;
-  hips.scale.set(1.05, 0.7, 0.8);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), skin);
-  head.position.y = 1.68;
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 10), new THREE.MeshStandardMaterial({ color: "#2a211c", roughness: 0.8 }));
-  hair.position.y = 1.74;
-  hair.scale.set(1, 0.7, 1);
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.46, 4, 8), pants);
-    leg.position.set(side * 0.1, 0.38, 0);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), pants);
-    boot.position.set(side * 0.1, 0.04, 0.03);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 8), cloth);
-    arm.position.set(side * 0.3, 1.16, 0);
-    arm.rotation.z = side * 0.18;
-    group.add(leg, boot, arm);
-  }
-  group.add(torso, hips, head, hair);
-  group.traverse((child) => {
-    if (child instanceof THREE.Mesh) child.castShadow = true;
-  });
-  group.name = "player-avatar";
-  return group;
+  return buildCharacter();
 }

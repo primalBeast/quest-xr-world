@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.7 — 2026-12-21
+
+Realistic trees and a fuller third-person explorer avatar.
+
+### Summary
+v0.5.7 replaces cone-and-sphere trees with bark, branches, and leafy or needle canopies, and upgrades the player avatar into a clothed, animated person.
+
 ## v0.5.6 — 2026-12-21
 
 Live scene sync, player pose, double-tap move, and a movement ring.
