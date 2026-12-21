@@ -10,7 +10,21 @@ export interface AppSession {
   sub: string;
 }
 
-const sessions = new Map<string, AppSession>();
+const sessions = new Map<string, AppSession & { createdAt: number }>();
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const SESSION_MAX = 200;
+
+function pruneSessions(): void {
+  const now = Date.now();
+  for (const [id, session] of sessions) {
+    if (now - session.createdAt > SESSION_TTL_MS) sessions.delete(id);
+  }
+  while (sessions.size > SESSION_MAX) {
+    const oldest = sessions.keys().next().value;
+    if (!oldest) break;
+    sessions.delete(oldest);
+  }
+}
 const cookieSecret = randomBytes(32);
 
 export function publishedApp(): boolean {
@@ -71,13 +85,21 @@ export function readSession(req: IncomingMessage): AppSession | null {
   const a = Buffer.from(mac);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  return sessions.get(id) ?? null;
+  const session = sessions.get(id);
+  if (!session) return null;
+  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
+    sessions.delete(id);
+    return null;
+  }
+  return session;
 }
 
 export function createSession(res: ServerResponse, role: SessionRole, sub: string): AppSession {
   const id = randomBytes(16).toString("hex");
-  const session = { id, role, sub };
+  pruneSessions();
+  const session = { id, role, sub, createdAt: Date.now() };
   sessions.set(id, session);
+  pruneSessions();
   const secure = publishedApp() ? "; Secure" : "";
   res.setHeader("set-cookie", `qxr_session=${id}.${sign(id)}; HttpOnly; SameSite=Lax; Path=/${secure}`);
   return session;

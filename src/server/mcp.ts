@@ -22,6 +22,12 @@ export const MCP_TOOLS: McpTool[] = [
   { name: "open_world", description: "Open a saved world by id.", inputSchema: { type: "object", properties: { worldId: { type: "string" } }, required: ["worldId"] } },
   { name: "close_world", description: "Save and close the active world.", inputSchema: { type: "object", properties: {} } },
   { name: "delete_world", description: "Delete a saved world.", inputSchema: { type: "object", properties: { worldId: { type: "string" } }, required: ["worldId"] } },
+  { name: "get_player_pose", description: "Return the live player pose for the active world.", inputSchema: { type: "object", properties: {} } },
+  { name: "spawn_in_front_of_player", description: "Spawn an object a few meters in front of the live player.", inputSchema: { type: "object", properties: { name: { type: "string" }, distance: { type: "number" }, facePlayer: { type: "boolean" }, yOffset: { type: "number" }, scale: { type: "number" }, type: { type: "string" }, parts: { type: "array" } } } },
+  { name: "spawn_composite_object", description: "Spawn a custom composite object at x,z.", inputSchema: { type: "object", properties: { name: { type: "string" }, x: { type: "number" }, z: { type: "number" }, y: { type: "number" }, parts: { type: "array" }, scale: { type: "number" } }, required: ["x", "z", "parts"] } },
+  { name: "list_world_objects", description: "List spawned world objects.", inputSchema: { type: "object", properties: {} } },
+  { name: "update_world_object", description: "Move or update a spawned object.", inputSchema: { type: "object", properties: { id: { type: "string" }, patch: { type: "object" } }, required: ["id"] } },
+  { name: "remove_world_object", description: "Remove a spawned object.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
   { name: "get_world_state", description: "Return the full versioned world state.", inputSchema: { type: "object", properties: {} } },
   { name: "list_objects", description: "List placed world objects, optionally filtered by template.", inputSchema: { type: "object", properties: { templateId: { type: "string" } } } },
   {
@@ -172,6 +178,9 @@ export async function callTool(
     teleport?: (position: Vec3) => void;
     capture?: (payload: unknown) => Promise<string | undefined>;
     library?: WorldLibrary;
+    getPose?: () => { worldId: string; x: number; y: number; z: number; yaw: number; fx: number; fz: number; connected: boolean } | null;
+    spawnInFront?: (args: Record<string, unknown>) => unknown;
+    spawnComposite?: (args: Record<string, unknown>) => unknown;
   },
 ) {
   if (typeof args.worldId === "string" && hooks?.library && args.worldId !== hooks.library.activeId && name !== "open_world" && name !== "delete_world") {
@@ -190,6 +199,24 @@ export async function callTool(
       return textResult(hooks?.library?.delete(String(args.worldId)));
     case "get_version":
       return textResult({ name: APP_NAME, version: APP_VERSION, schemaVersion: world.getState().schemaVersion, revision: world.revision });
+    case "get_player_pose": {
+      const pose = hooks?.getPose?.();
+      if (!pose) return textResult({ connected: false, worldId: hooks?.library?.activeId ?? world.worldId });
+      return textResult(pose);
+    }
+    case "spawn_in_front_of_player":
+      return textResult(hooks?.spawnInFront?.(args));
+    case "spawn_composite_object":
+      return textResult(hooks?.spawnComposite?.(args));
+    case "list_world_objects":
+      return textResult({ count: world.objects.size, objects: [...world.objects.values()] });
+    case "update_world_object": {
+      const patch = (args.patch ?? {}) as Partial<WorldObject>;
+      if (args.position) patch.position = asVec3(args.position, "position");
+      return textResult(world.updateObject(String(args.id), patch));
+    }
+    case "remove_world_object":
+      return textResult(world.deleteObject(String(args.id)));
     case "get_world_state":
       return textResult({ ...world.getState(), waterPaths: world.waterPaths() });
     case "list_objects": {

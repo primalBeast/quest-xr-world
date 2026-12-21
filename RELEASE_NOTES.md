@@ -1,5 +1,23 @@
 # Release Notes
 
+## v0.5.0 — 2026-12-21
+
+Live player pose sync and procedural composite objects that can be spawned in front of the player over MCP.
+
+### Summary
+v0.5.0 lets an MCP client read the live player pose and spawn a multi-part object, such as a dragon, in front of the character within about a second.
+
+### Features
+- WebSocket pose sync with position, yaw, forward vector, world id, and mode
+- `custom_composite` objects with up to 80 validated parts, shadows, animation, and a short spawn pop
+- MCP tools: `get_player_pose`, `spawn_in_front_of_player`, `spawn_composite_object`, `list_world_objects`, `update_world_object`, `remove_world_object`
+- Owner-only Copy MCP Token control
+
+### Fixes
+- Sessions expire and are capped
+- Invite links expire and have a use limit
+- Only a verified signed-in viewer can claim world ownership
+
 ## v0.4.1 — 2026-12-21
 
 Starter Island spawn, character grounding, and jump-map rendering fixes for iPhone Safari and published worlds.

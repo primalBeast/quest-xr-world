@@ -125,4 +125,16 @@ export const DEFAULT_TEMPLATES: AssetTemplate[] = [
     interactive: true,
     movable: false,
   },
+  {
+    id: "custom_composite",
+    name: "Composite Object",
+    category: "prop",
+    version: 1,
+    lod: [{ level: 0, maxDistance: 220, primitive: "box" }],
+    color: "#c4a574",
+    roughness: 0.6,
+    metalness: 0.05,
+    interactive: false,
+    movable: true,
+  },
 ];

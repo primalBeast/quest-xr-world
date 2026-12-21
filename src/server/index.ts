@@ -11,6 +11,9 @@ import { openWorld, type WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
 import { sql, usingPostgres } from "./pg.ts";
+import { sampleHeight } from "../shared/terrain.ts";
+import { dragonRecipe, validateCompositeParts } from "../shared/composite.ts";
+import { mcpToken } from "./auth.ts";
 import { getIdentity } from "../../cursor/identity.ts";
 import {
   createSession,
@@ -32,8 +35,31 @@ type ClientInfo = {
   role: "builder" | "visitor" | "cobuilder";
   name: string;
   position: Vec3;
+  yaw: number;
+  forward: { x: number; z: number };
+  worldId: string;
+  mode: string;
+  updatedAt: number;
   socket: WebSocket;
 };
+
+function latestPose() {
+  let best: ClientInfo | null = null;
+  for (const client of clients.values()) {
+    if (client.worldId && client.worldId !== library.activeId) continue;
+    if (!best || client.updatedAt > best.updatedAt) best = client;
+  }
+  return best;
+}
+
+function groundAt(x: number, z: number): number {
+  const height = sampleHeight(x, z, world.biomeRules, world.terrain);
+  return Math.max(height, world.biomeRules.waterLevel);
+}
+
+function yawQuat(yaw: number) {
+  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+}
 
 const db = openSqlite(sqlitePath);
 const world = openWorld(db);
@@ -103,6 +129,64 @@ async function readBody(req: IncomingMessage): Promise<string> {
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+function spawnComposite(args: Record<string, unknown>) {
+  const x = Number(args.x);
+  const z = Number(args.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error("x and z are required");
+  const yOffset = Number.isFinite(Number(args.yOffset)) ? Number(args.yOffset) : 0;
+  const y = Number.isFinite(Number(args.y)) ? Number(args.y) : groundAt(x, z) + yOffset;
+  const scale = Number.isFinite(Number(args.scale)) ? Math.min(8, Math.max(0.1, Number(args.scale))) : 1;
+  const parts = validateCompositeParts(args.parts);
+  return world.addObject({
+    templateId: "custom_composite",
+    name: String(args.name ?? "Composite").slice(0, 80),
+    position: { x, y, z },
+    rotation: typeof args.yaw === "number" ? yawQuat(args.yaw) : undefined,
+    scale: { x: scale, y: scale, z: scale },
+    props: { parts },
+  });
+}
+
+function spawnInFront(args: Record<string, unknown>) {
+  const pose = latestPose();
+  const spawn = world.landmarks.get("spawn");
+  const fallback = !pose;
+  const originX = pose?.position.x ?? spawn?.position.x ?? 0;
+  const originZ = pose?.position.z ?? spawn?.position.z ?? 0;
+  const yaw = pose?.yaw ?? Math.PI;
+  const fx = pose?.forward.x ?? -Math.sin(yaw);
+  const fz = pose?.forward.z ?? -Math.cos(yaw);
+  const distance = Number.isFinite(Number(args.distance)) ? Math.min(40, Math.max(1, Number(args.distance))) : 5.5;
+  const x = originX + fx * distance;
+  const z = originZ + fz * distance;
+  const facePlayer = args.facePlayer !== false;
+  const objectYaw = facePlayer ? yaw + Math.PI : yaw;
+  const yOffset = Number.isFinite(Number(args.yOffset)) ? Number(args.yOffset) : 0;
+  const scale = Number.isFinite(Number(args.scale)) ? Math.min(8, Math.max(0.1, Number(args.scale))) : 1;
+  const name = String(args.name ?? "Spawned object").slice(0, 80);
+  let object;
+  if (Array.isArray(args.parts) || args.type === "dragon" || !args.type) {
+    const parts = Array.isArray(args.parts) ? args.parts : dragonRecipe();
+    object = spawnComposite({ name, x, z, yOffset, scale, parts, yaw: objectYaw });
+  } else {
+    const templateId = String(args.type);
+    object = world.addObject({
+      templateId,
+      name,
+      position: { x, y: groundAt(x, z) + yOffset, z },
+      rotation: yawQuat(objectYaw),
+      scale: { x: scale, y: scale, z: scale },
+    });
+  }
+  return {
+    id: object.id,
+    name: object.name,
+    position: object.position,
+    usedFallbackSpawn: fallback,
+    note: fallback ? "No client pose was connected, so the object was placed in front of the world spawn." : undefined,
+  };
 }
 
 function broadcast(message: unknown, except?: WebSocket): void {
@@ -209,6 +293,22 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
         teleport: (position) => broadcast({ type: "teleport", position }),
         capture: requestClientCapture,
         library,
+        getPose: () => {
+          const pose = latestPose();
+          if (!pose) return null;
+          return {
+            worldId: library.activeId,
+            x: pose.position.x,
+            y: pose.position.y,
+            z: pose.position.z,
+            yaw: pose.yaw,
+            fx: pose.forward.x,
+            fz: pose.forward.z,
+            connected: true,
+          };
+        },
+        spawnInFront: (args) => spawnInFront(args),
+        spawnComposite: (args) => spawnComposite(args),
       });
       await persistOrThrow();
     } else if (message.method === "ping") {
@@ -244,6 +344,18 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, library.preview(url.searchParams.get("id") ?? library.activeId));
     return true;
   }
+  if (url.pathname === "/api/mcp-token" && req.method === "GET") {
+    const identity = await getIdentity(req);
+    const session = readSession(req);
+    const owner = identity.verified && session?.sub === identity.sub && world.ownerSub === identity.sub;
+    const localOwner = !publishedApp() && session?.role === "builder";
+    if (!owner && !localOwner) {
+      json(res, 403, { error: "owner only" });
+      return true;
+    }
+    json(res, 200, { token: mcpToken() });
+    return true;
+  }
   if (url.pathname === "/api/mcp-info" && req.method === "GET") {
     json(res, 200, {
       endpoint: "/mcp",
@@ -264,9 +376,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const invited = invite ? world.consumeInvite(invite) : null;
     const existing = readSession(req);
     const sub = identity.verified ? identity.sub : "local";
-    const role: SessionRole = identity.verified || sub === "local" ? world.resolveRole(sub, invited) : "visitor";
+    const localDev = !publishedApp() && !identity.verified;
+    const role: SessionRole = identity.verified || localDev ? world.resolveRole(sub, invited, identity.verified) : "visitor";
     const session = createSession(res, role, sub);
-    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && identity.verified });
+    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && (identity.verified || localDev), owner: Boolean(world.ownerSub && world.ownerSub === sub) });
     return true;
   }
   if (url.pathname === "/api/invites" && req.method === "POST") {
@@ -401,6 +514,11 @@ async function main(): Promise<void> {
       role,
       name: url.searchParams.get("name") ?? (role === "visitor" ? "Visitor" : "Builder"),
       position: { x: 0, y: 0, z: 8 },
+      yaw: Math.PI,
+      forward: { x: 0, z: 1 },
+      worldId: library.activeId,
+      mode: "building",
+      updatedAt: Date.now(),
       socket,
     };
     clients.set(socket, info);
@@ -422,6 +540,15 @@ async function main(): Promise<void> {
           const position = message.position as Vec3;
           if (![position.x, position.y, position.z].every((value) => Number.isFinite(value))) return;
           info.position = position;
+          if (typeof message.yaw === "number" && Number.isFinite(message.yaw)) info.yaw = message.yaw;
+          const forward = message.forward as { x?: number; z?: number } | undefined;
+          if (forward && Number.isFinite(forward.x) && Number.isFinite(forward.z)) {
+            const length = Math.hypot(Number(forward.x), Number(forward.z)) || 1;
+            info.forward = { x: Number(forward.x) / length, z: Number(forward.z) / length };
+          }
+          if (typeof message.worldId === "string") info.worldId = message.worldId.slice(0, 80);
+          if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
+          info.updatedAt = Date.now();
           broadcast({ type: "presence", presence: presence() }, socket);
         }
         if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {

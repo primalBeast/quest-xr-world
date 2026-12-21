@@ -34,6 +34,7 @@ import {
 } from "../shared/terrain.ts";
 import { computeAllFlows, downhillFlow } from "../shared/water.ts";
 import { validateQuat, validateScale, validateVec3 } from "../shared/validate.ts";
+import { validateCompositeParts } from "../shared/composite.ts";
 import type { SqliteDb } from "./sqlite.ts";
 
 const MAX_OBJECTS = 4000;
@@ -78,7 +79,7 @@ export class WorldEngine {
   terrain = new Map<string, TerrainChunkDelta>();
   buildRequests = new Map<string, BuildRequest>();
   prefs = new Map<string, CameraRig>();
-  invites = new Map<string, "visitor" | "cobuilder">();
+  invites = new Map<string, { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }>();
   roleGrants = new Map<string, "builder" | "visitor" | "cobuilder">();
   ownerSub = "";
   worldId = "";
@@ -143,6 +144,7 @@ export class WorldEngine {
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
     if (this.templates.size === 0) this.seed();
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
+    this.ensureCompositeTemplate();
     this.loadAccess();
   }
 
@@ -295,6 +297,7 @@ export class WorldEngine {
 
   restoreFromState(state: WorldState): void {
     this.restorePayload(JSON.stringify(state));
+    this.ensureCompositeTemplate();
     this.revision = state.revision || this.revision;
     this.worldId = state.worldId ?? this.worldId;
     this.worldName = state.worldName ?? this.worldName;
@@ -448,7 +451,9 @@ export class WorldEngine {
       const object = this.makeObject(input.templateId, input.name ?? this.templates.get(input.templateId)!.name, position);
       if (rotation) object.rotation = rotation;
       if (scale) object.scale = scale;
-      object.props = input.props ?? {};
+      object.props = input.templateId === "custom_composite"
+        ? { parts: validateCompositeParts(input.props?.parts), pop: true }
+        : (input.props ?? {});
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
       this.objects.set(object.id, object);
@@ -467,7 +472,9 @@ export class WorldEngine {
         position: patch.position ? validateVec3(patch.position, "position") : current.position,
         rotation: patch.rotation ? validateQuat(patch.rotation) : current.rotation,
         scale: patch.scale ? validateScale(patch.scale) : current.scale,
-        props: patch.props ?? current.props,
+        props: patch.props
+          ? (current.templateId === "custom_composite" ? { ...current.props, parts: validateCompositeParts(patch.props.parts ?? current.props.parts) } : patch.props)
+          : current.props,
         updatedAt: nowIso(),
       };
       this.objects.set(id, next);
@@ -686,9 +693,10 @@ export class WorldEngine {
     );
   }
 
-  resolveRole(sub: string, invited: "visitor" | "cobuilder" | null): "builder" | "visitor" | "cobuilder" {
-    if (!this.ownerSub && sub && sub !== "local") {
+  resolveRole(sub: string, invited: "visitor" | "cobuilder" | null, verified = false): "builder" | "visitor" | "cobuilder" {
+    if (!this.ownerSub && verified && sub && sub !== "local") {
       this.ownerSub = sub;
+      this.saveAccess();
     }
     if (invited === "visitor") {
       if (sub !== this.ownerSub) this.roleGrants.set(sub, "visitor");
@@ -709,26 +717,54 @@ export class WorldEngine {
     return "visitor";
   }
 
-  createInvite(role: "visitor" | "cobuilder"): { token: string; role: "visitor" | "cobuilder" } {
+  createInvite(role: "visitor" | "cobuilder"): { token: string; role: "visitor" | "cobuilder"; expiresAt: number; maxUses: number } {
     const token = createId("invite");
-    this.invites.set(token, role);
+    const record = { role, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, uses: 0, maxUses: 25 };
+    this.invites.set(token, record);
+    this.saveInvites();
+    return { token, role, expiresAt: record.expiresAt, maxUses: record.maxUses };
+  }
+
+  private saveInvites(): void {
     this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
       "invites",
       JSON.stringify([...this.invites.entries()]),
     );
-    return { token, role };
+  }
+
+  private ensureCompositeTemplate(): void {
+    if (this.templates.has("custom_composite")) return;
+    const template = DEFAULT_TEMPLATES.find((item) => item.id === "custom_composite");
+    if (!template) return;
+    this.templates.set(template.id, structuredClone(template));
+    this.db.prepare("insert into asset_templates(id, payload, updated_at) values(?, ?, ?) on conflict(id) do update set payload = excluded.payload, updated_at = excluded.updated_at").run(
+      template.id,
+      JSON.stringify(template),
+      nowIso(),
+    );
   }
 
   consumeInvite(token: string): "visitor" | "cobuilder" | null {
     if (this.invites.size === 0) {
       const row = this.db.prepare("select value from world_meta where key = ?").get("invites") as { value: string } | undefined;
       if (row?.value) {
-        for (const [key, role] of JSON.parse(row.value) as Array<[string, "visitor" | "cobuilder"]>) {
-          this.invites.set(key, role);
+        for (const entry of JSON.parse(row.value) as Array<[string, "visitor" | "cobuilder" | { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }]>) {
+          const [key, value] = entry;
+          if (typeof value === "string") this.invites.set(key, { role: value, expiresAt: Date.now() + 60_000, uses: 0, maxUses: 1 });
+          else this.invites.set(key, value);
         }
       }
     }
-    return this.invites.get(token) ?? null;
+    const record = this.invites.get(token);
+    if (!record) return null;
+    if (record.expiresAt < Date.now() || record.uses >= record.maxUses) {
+      this.invites.delete(token);
+      this.saveInvites();
+      return null;
+    }
+    record.uses += 1;
+    this.saveInvites();
+    return record.role;
   }
 
   savePrefs(userKey: string, rig: CameraRig): CameraRig {

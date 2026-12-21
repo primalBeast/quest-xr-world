@@ -18,6 +18,8 @@ import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
 import { WorldPreview } from "./worldPreview.ts";
+import { animateComposite, createComposite } from "./composite.ts";
+import type { CompositePart } from "../shared/composite.ts";
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
@@ -224,10 +226,18 @@ function rebuildObjects() {
   objectGroup.clear();
   for (const object of state.objects) {
     const template = state.templates.find((item) => item.id === object.templateId);
-    if (!template) continue;
+    if (!template && object.templateId !== "custom_composite") continue;
     const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
     const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
-    const mesh = createProp(object, template, maps, lod);
+    const mesh = object.templateId === "custom_composite"
+      ? createComposite((object.props.parts as CompositePart[]) ?? [])
+      : createProp(object, template!, maps, lod);
+    mesh.userData.objectId = object.id;
+    if (object.templateId === "custom_composite" && !knownObjects.has(object.id)) {
+      mesh.userData.popUntil = performance.now() + 300;
+      mesh.userData.baseScale = object.scale.x;
+    }
+    knownObjects.add(object.id);
     mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
     mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
     mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
@@ -612,7 +622,10 @@ async function interactPlay(event: PointerEvent) {
 function connectSocket() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
-  socket.onopen = () => setStatus("Live sync");
+  socket.onopen = () => {
+    setStatus("Live sync");
+    sendPose(true);
+  };
   socket.onclose = () => {
     setStatus("Reconnecting…");
     setTimeout(connectSocket, 1200);
@@ -652,6 +665,7 @@ async function enterActiveWorld() {
   player.yaw = Math.PI;
   player.pitch = -0.12;
   resetMapView();
+  sendPose(true);
 }
 
 async function openWorldManager() {
@@ -778,6 +792,17 @@ async function boot() {
   $("notes-body").textContent = notes.markdown;
   const mcp = await api("/api/mcp-info");
   $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
+  const copy = $("btn-copy-mcp") as HTMLButtonElement;
+  copy.hidden = !(session.owner || session.role === "builder");
+  copy.onclick = async () => {
+    const payload = await api("/api/mcp-token");
+    if (!payload.token) {
+      copy.textContent = "No MCP token set";
+      return;
+    }
+    await navigator.clipboard.writeText(payload.token);
+    copy.textContent = "MCP token copied";
+  };
   connectSocket();
   setInterval(async () => {
     try {
@@ -1147,6 +1172,24 @@ let last = performance.now();
 let mapTimer = 0;
 let lastChunk = "";
 let poseTimer = 0;
+const knownObjects = new Set<string>();
+
+function sendPose(force = false) {
+  if (!socket || socket.readyState !== 1) return;
+  if (!force && poseTimer < 0.22) return;
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  const length = Math.hypot(fx, fz) || 1;
+  socket.send(JSON.stringify({
+    type: "pose",
+    position: { x: player.x, y: player.y, z: player.z },
+    yaw: player.yaw,
+    forward: { x: fx / length, z: fz / length },
+    worldId: state?.worldId ?? "",
+    mode: renderer.xr.isPresenting ? "vr" : mode,
+  }));
+  poseTimer = 0;
+}
 renderer.setAnimationLoop((time) => {
   const dt = Math.min(0.05, (time - last) / 1000);
   last = time;
@@ -1161,6 +1204,10 @@ renderer.setAnimationLoop((time) => {
   if (boat) boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
   const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const clock = time * 0.001;
+  for (const child of objectGroup.children) {
+    if (child.userData.composite) animateComposite(child, clock);
+  }
   renderer.render(scene, cam);
   mapTimer += dt;
   poseTimer += dt;
@@ -1174,10 +1221,7 @@ renderer.setAnimationLoop((time) => {
     refreshChunks();
     lastChunk = chunkId;
   }
-  if (poseTimer > 0.25 && socket?.readyState === 1) {
-    socket.send(JSON.stringify({ type: "pose", position: { x: player.x, y: player.y, z: player.z } }));
-    poseTimer = 0;
-  }
+  sendPose();
 });
 
 bindUi();

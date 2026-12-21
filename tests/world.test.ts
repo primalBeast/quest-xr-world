@@ -11,6 +11,7 @@ import { biomeAt, canGrowTrees, sampleHeight } from "../src/shared/terrain.ts";
 import { parseCookies } from "../src/server/auth.ts";
 import { downhillFlow, isDownhill } from "../src/shared/water.ts";
 import { PGlite } from "@electric-sql/pglite";
+import { dragonRecipe, validateCompositeParts } from "../src/shared/composite.ts";
 
 function tempWorld() {
   const dir = mkdtempSync(join(tmpdir(), "qxr-"));
@@ -209,6 +210,22 @@ describe("starter island repair", () => {
   });
 });
 
+describe("composite objects", () => {
+  it("rejects oversized or invalid composite recipes and stores a dragon", () => {
+    const { world } = tempWorld();
+    expect(() => validateCompositeParts([{ shape: "box", color: "red", pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }])).toThrow(/color/);
+    expect(() => validateCompositeParts(Array.from({ length: 81 }, () => dragonRecipe()[0]))).toThrow(/80/);
+    const object = world.addObject({
+      templateId: "custom_composite",
+      name: "Dragon",
+      position: { x: 6, y: 8, z: 62 },
+      props: { parts: dragonRecipe() },
+    });
+    expect(object.templateId).toBe("custom_composite");
+    expect((object.props.parts as unknown[]).length).toBeGreaterThan(8);
+  });
+});
+
 describe("object validation", () => {
   it("rejects objects without a finite position", () => {
     const { world } = tempWorld();
@@ -222,10 +239,11 @@ describe("object validation", () => {
 
   it("keeps a visitor grant after the visitor cookie is gone", () => {
     const { world } = tempWorld();
-    world.resolveRole("owner-1", null);
+    world.resolveRole("owner-1", null, true);
     expect(world.resolveRole("guest-1", "visitor")).toBe("visitor");
     expect(world.resolveRole("guest-1", null)).toBe("visitor");
-    expect(world.resolveRole("owner-1", null)).toBe("builder");
+    expect(world.resolveRole("owner-1", null, true)).toBe("builder");
+    expect(world.resolveRole("intruder", null, false)).toBe("visitor");
   });
 });
 

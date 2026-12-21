@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.4.1")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.5.0")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -50,6 +50,51 @@ async function runViewport(browser, name, viewport) {
   await page.screenshot({ path: `/opt/cursor/artifacts/${name}_island_load.png` });
 
   if (name === "desktop") {
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+    await page.waitForTimeout(400);
+    const poseText = await page.locator("#status-pos").textContent();
+    const [px, , pz] = String(poseText).split(",").map(Number);
+    const spawned = await fetch("http://127.0.0.1:3000/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "spawn_in_front_of_player",
+          arguments: {
+            name: "Harbor Dragon",
+            distance: 5.5,
+            facePlayer: true,
+            parts: [
+              { shape: "capsule", pos: [0, 1.1, 0], rot: [1.57, 0, 0], scale: [1.1, 1.8, 1.1], color: "#3f7a45" },
+              { shape: "sphere", pos: [0, 1.55, 1.35], rot: [0, 0, 0], scale: [0.9, 0.75, 1.05], color: "#4d8d4a" },
+              { shape: "box", pos: [-1.35, 1.45, 0.1], rot: [0, 0, 0.35], scale: [2.2, 0.08, 1.1], color: "#2f6238", anim: { kind: "wing_flap", speed: 2.4, amp: 0.55, axis: "z" } },
+              { shape: "box", pos: [1.35, 1.45, 0.1], rot: [0, 0, -0.35], scale: [2.2, 0.08, 1.1], color: "#2f6238", anim: { kind: "wing_flap", speed: 2.4, amp: 0.55, axis: "z" } },
+            ],
+          },
+        },
+      }),
+    }).then((res) => res.json());
+    const dragon = spawned?.result?.structuredContent;
+    if (!dragon?.id) errors.push(`spawn_in_front_of_player failed: ${JSON.stringify(spawned)}`);
+    const dist = Math.hypot((dragon?.position?.x ?? 0) - px, (dragon?.position?.z ?? 0) - pz);
+    if (!(dist > 4 && dist < 7)) errors.push(`dragon was not placed in front of the player: ${dist}`);
+    await page.waitForTimeout(1200);
+    const live = await page.evaluate(async () => {
+      const world = await fetch("/api/world").then((res) => res.json());
+      return { timeOrigin: performance.timeOrigin, dragon: world.objects.find((item) => item.name === "Harbor Dragon") ?? null };
+    });
+    if (live.timeOrigin !== timeOrigin) errors.push("page reloaded while waiting for the dragon");
+    if (!live.dragon) errors.push("dragon did not appear in the live world state");
+    await page.screenshot({ path: "/opt/cursor/artifacts/dragon_spawn.png" });
+    await page.reload({ waitUntil: "networkidle" });
+    const persisted = await page.evaluate(async () => {
+      const world = await fetch("/api/world").then((res) => res.json());
+      return world.objects.some((item) => item.name === "Harbor Dragon");
+    });
+    if (!persisted) errors.push("dragon did not persist across reload");
     await page.click("#btn-worlds");
     await page.waitForTimeout(600);
     const cards = await page.locator(".world-card").count();
