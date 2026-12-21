@@ -10,12 +10,14 @@ import { openSqlite } from "./sqlite.ts";
 import { openWorld, type WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
+import { randomBytes } from "node:crypto";
 import { sql, usingPostgres } from "./pg.ts";
 import { sampleHeight } from "../shared/terrain.ts";
 import { dragonRecipe, validateCompositeParts } from "../shared/composite.ts";
 import { getIdentity } from "../../cursor/identity.ts";
 import {
   createSession,
+  setCookieSecret,
   mcpAuthorized,
   mcpToken,
   publishedApp,
@@ -70,7 +72,7 @@ async function saveStoredPose(pose: StoredPose): Promise<void> {
   if (!usingPostgres()) return;
   await sql(
     "insert into player_pose(world_id, payload, updated_at) values ($1, $2, now()) on conflict (world_id) do update set payload = excluded.payload, updated_at = now()",
-    [pose.worldId || library.activeId || "active", JSON.stringify(pose)],
+    [library.activeId || "active", JSON.stringify({ ...pose, worldId: library.activeId || "active" })],
   );
 }
 
@@ -105,6 +107,7 @@ const library = new WorldLibrary(db, world);
 if (!usingPostgres()) library.migrate();
 const clients = new Map<WebSocket, ClientInfo>();
 const sessions = new Map<string, { createdAt: number }>();
+const poseWrites = new Map<string, number>();
 
 async function hydrateFromPostgres(): Promise<void> {
   if (!usingPostgres()) return;
@@ -128,7 +131,7 @@ async function hydrateFromPostgres(): Promise<void> {
   world.ensureIslandPreset();
   world.repairStarterIsland();
   library.saveActive();
-  await persistPostgres();
+  if (!rows[0]?.payload) await persistPostgres();
 }
 
 async function persistPostgres(): Promise<void> {
@@ -383,9 +386,27 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/pose" && req.method === "POST") {
-    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    const identity = await getIdentity(req);
+    const session = readSession(req);
+    if (!session || session.role === "visitor" || (publishedApp() && !identity.verified) || (identity.verified && session.sub !== identity.sub)) {
+      json(res, 401, { error: "unauthorized" });
+      return true;
+    }
+    const now = Date.now();
+    const last = poseWrites.get(session.id) ?? 0;
+    if (now - last < 400) {
+      json(res, 429, { error: "slow down" });
+      return true;
+    }
+    poseWrites.set(session.id, now);
+    const raw = await readBody(req);
+    if (raw.length > 2048) {
+      json(res, 413, { error: "pose too large" });
+      return true;
+    }
+    const body = JSON.parse(raw || "{}") as Record<string, unknown>;
     const position = body.position as Vec3 | undefined;
-    if (!position || ![position.x, position.y, position.z].every((value) => Number.isFinite(value))) {
+    if (!position || ![position.x, position.y, position.z].every((value) => Number.isFinite(value) && Math.abs(value) < 100000)) {
       json(res, 400, { error: "pose required" });
       return true;
     }
@@ -395,7 +416,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const fz = Number.isFinite(forward?.z) ? Number(forward?.z) : -Math.cos(yaw);
     const length = Math.hypot(fx, fz) || 1;
     await saveStoredPose({
-      worldId: typeof body.worldId === "string" ? body.worldId : library.activeId,
+      worldId: library.activeId || "active",
       x: position.x,
       y: position.y,
       z: position.z,
@@ -643,7 +664,7 @@ export function attachSockets(server: import("node:http").Server): void {
           if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
           info.updatedAt = Date.now();
           void saveStoredPose({
-            worldId: info.worldId || library.activeId,
+            worldId: library.activeId,
             x: info.position.x,
             y: info.position.y,
             z: info.position.z,
@@ -676,8 +697,26 @@ export function attachSockets(server: import("node:http").Server): void {
   });
 }
 
+async function ensureCookieSecret(): Promise<void> {
+  if (mcpToken() || !publishedApp()) return;
+  await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+  const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
+  if (rows[0]?.payload) {
+    setCookieSecret(rows[0].payload);
+    return;
+  }
+  const secret = randomBytes(32).toString("hex");
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do nothing",
+    ["cookie", secret],
+  );
+  const saved = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
+  setCookieSecret(saved[0]?.payload ?? secret);
+}
+
 export async function ensureRuntime(): Promise<void> {
   if (!usingPostgres()) return;
+  await ensureCookieSecret();
   await hydrateFromPostgres();
   await loadStoredPose();
 }

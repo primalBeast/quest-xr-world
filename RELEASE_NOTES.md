@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.3 — 2026-12-21
+
+Tighter pose writes, read-only world loads, and a private session secret.
+
+### Summary
+v0.5.3 keeps the published MCP and API routes, and limits pose updates to signed-in builders.
+
 ## v0.5.2 — 2026-12-21
 
 Production API and MCP routes for the published Vercel host.

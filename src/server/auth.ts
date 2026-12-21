@@ -25,8 +25,18 @@ function pruneSessions(): void {
     sessions.delete(oldest);
   }
 }
+let runtimeCookieSecret = "";
+
+export function setCookieSecret(secret: string): void {
+  if (secret.trim()) runtimeCookieSecret = secret.trim();
+}
+
 function cookieSecret(): string {
-  return process.env.MCP_BEARER_TOKEN?.trim() || process.env.CURSOR_APP_ID?.trim() || "local-dev-cookie";
+  const token = process.env.MCP_BEARER_TOKEN?.trim() ?? "";
+  if (token) return token;
+  if (runtimeCookieSecret) return runtimeCookieSecret;
+  if (!publishedApp()) return "local-dev-cookie";
+  throw new Error("Session secret is not ready");
 }
 
 export function publishedApp(): boolean {
