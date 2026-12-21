@@ -197,7 +197,7 @@ export class WorldEngine {
     for (let z = 52; z <= 68; z += 2) {
       for (let x = -20; x <= 6; x += 2) {
         const y = sampleHeight(x, z, this.biomeRules, this.terrain);
-        if (y > this.biomeRules.waterLevel + 2.2 && y < this.biomeRules.waterLevel + 7) {
+        if (y > this.biomeRules.waterLevel + 2.5 && y < this.biomeRules.waterLevel + 7) {
           best = { x, y, z };
         }
       }
@@ -313,10 +313,40 @@ export class WorldEngine {
   ensureIslandPreset(): void {
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
     if (preset !== WORLD_PRESET) this.migrateToIsland();
+    this.repairStarterIsland();
+  }
+
+  repairStarterIsland(): void {
+    const preset = this.biomeRules.preset;
+    if (this.worldName && this.worldName !== "Starter Island") return;
+    if (this.worldName !== "Starter Island" && preset && preset !== "starter-island") return;
+    const seed = Number.isFinite(this.biomeRules.seed) ? this.biomeRules.seed : 1337;
+    const rulesBroken =
+      preset !== "starter-island" ||
+      this.biomeRules.waterLevel !== 1.15 ||
+      !Number.isFinite(this.biomeRules.seed) ||
+      !Number.isFinite(this.biomeRules.treeLine);
+    if (rulesBroken) {
+      this.biomeRules = { ...defaultBiomeRules(), seed, preset: "starter-island", waterLevel: 1.15 };
+    }
+    const center = sampleHeight(0, 0, this.biomeRules, this.terrain);
+    if (!Number.isFinite(center) || center < this.biomeRules.waterLevel + 2) {
+      this.terrain.clear();
+    }
+    const spawn = this.landmarks.get("spawn");
+    const spawnHeight = spawn ? sampleHeight(spawn.position.x, spawn.position.z, this.biomeRules, this.terrain) : Number.NaN;
+    if (!spawn || !Number.isFinite(spawnHeight) || spawnHeight < this.biomeRules.waterLevel + 2.5) {
+      const next = this.findSpawn();
+      this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: next });
+    } else if (spawn) {
+      spawn.position.y = spawnHeight;
+    }
+    this.persistAll();
   }
 
   private migrateToIsland(): void {
     const custom = [...this.objects.values()].filter((object) => object.props?.starter !== true && !STARTER_NAMES.has(object.name));
+    this.biomeRules = defaultBiomeRules();
     this.seed();
     for (const object of custom) {
       this.objects.set(object.id, object);

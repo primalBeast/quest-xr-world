@@ -3,6 +3,10 @@ import * as THREE from "three";
 export function makeOceanMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
     uniforms: {
       uTime: { value: 0 },
       uWaterLevel: { value: 1.15 },

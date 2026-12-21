@@ -340,9 +340,43 @@ function maybeShiftOrigin() {
   rebuildWater();
 }
 
+function meshHeightAt(x: number, z: number) {
+  if (!state) return 0;
+  const sampled = sampleHeight(x, z, state.biomeRules, deltas);
+  const { chunkX, chunkZ } = worldToChunk(x, z);
+  const mesh = chunks.get(`${chunkX},${chunkZ}`);
+  const position = mesh?.geometry.getAttribute("position");
+  const res = Number(mesh?.userData.res ?? 0);
+  if (!mesh || !position || res < 1) return sampled;
+  const localX = x - chunkX * CHUNK_SIZE;
+  const localZ = z - chunkZ * CHUNK_SIZE;
+  const gx = (localX / CHUNK_SIZE) * res;
+  const gz = (localZ / CHUNK_SIZE) * res;
+  const x0 = Math.max(0, Math.min(res - 1, Math.floor(gx)));
+  const z0 = Math.max(0, Math.min(res - 1, Math.floor(gz)));
+  const tx = gx - x0;
+  const tz = gz - z0;
+  const verts = res + 1;
+  const heightAt = (ix: number, iz: number) => position.getY(iz * verts + ix);
+  const a = heightAt(x0, z0) * (1 - tx) + heightAt(x0 + 1, z0) * tx;
+  const b = heightAt(x0, z0 + 1) * (1 - tx) + heightAt(x0 + 1, z0 + 1) * tx;
+  const meshY = a * (1 - tz) + b * tz;
+  return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
+}
+
 function groundY(x: number, z: number) {
   if (!state) return 0;
-  return sampleHeight(x, z, state.biomeRules, deltas);
+  return Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
+}
+
+function standOnGround() {
+  player.y = groundY(player.x, player.z);
+}
+
+function resetMapView() {
+  mapPan = { x: 0, z: 0 };
+  mapScale = 0.65;
+  drawMap();
 }
 
 function updateCamera() {
@@ -371,39 +405,63 @@ function updateCamera() {
   }
 }
 
+function sizeMapCanvas(map: HTMLCanvasElement) {
+  const cssWidth = Math.max(map.clientWidth || 0, map.parentElement?.clientWidth || 0, 280);
+  const cssHeight = Math.round(cssWidth * 420 / 640);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.max(2, Math.round(cssWidth * dpr));
+  const height = Math.max(2, Math.round(cssHeight * dpr));
+  if (map.width !== width || map.height !== height) {
+    map.width = width;
+    map.height = height;
+  }
+}
+
 function drawMap() {
   if (!state) return;
   const map = $("jump-map") as HTMLCanvasElement;
-  const ctx = map.getContext("2d")!;
+  sizeMapCanvas(map);
+  const ctx = map.getContext("2d");
+  if (!ctx) return;
   const w = map.width;
   const h = map.height;
-  ctx.fillStyle = "#102018";
-  ctx.fillRect(0, 0, w, h);
+  if (w < 2 || h < 2) return;
+  const image = ctx.createImageData(w, h);
   const span = 280 / mapScale;
-  for (let py = 0; py < h; py += 3) {
-    for (let px = 0; px < w; px += 3) {
+  const waterLevel = state.biomeRules.waterLevel;
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
       const wx = mapPan.x + ((px / w) - 0.5) * span;
       const wz = mapPan.z + ((py / h) - 0.5) * span;
       const info = biomeAt(wx, wz, state.biomeRules, deltas);
+      let r = 13, g = 61, b = 110;
       if (mapView === "satellite") {
-        const colors: Record<string, string> = {
-          water: info.height < (state.biomeRules.waterLevel - 2.2) ? "#0d3d6e" : "#1f8f9a",
-          sand: "#e2c98a", grass: "#6f9a4a", forest: "#2c5a34", alpine: "#7d756c", snow: "#eef3f7", rock: "#6a645c", asphalt: "#3a3a3c",
-        };
-        ctx.fillStyle = colors[info.biome] ?? "#456";
+        if (info.biome === "water") {
+          const deep = info.height < waterLevel - 2.2;
+          r = deep ? 13 : 31; g = deep ? 61 : 143; b = deep ? 110 : 154;
+        } else if (info.biome === "sand") { r = 226; g = 201; b = 138; }
+        else if (info.biome === "grass") { r = 111; g = 154; b = 74; }
+        else if (info.biome === "forest") { r = 44; g = 90; b = 52; }
+        else if (info.biome === "alpine" || info.biome === "rock") { r = 125; g = 117; b = 108; }
+        else if (info.biome === "snow") { r = 238; g = 243; b = 247; }
+        else { r = 90; g = 120; b = 70; }
       } else if (mapView === "terrain") {
         const t = THREE.MathUtils.clamp((info.height + 4) / 60, 0, 1);
-        ctx.fillStyle = `rgb(${40 + t * 180},${70 + t * 80},${50 + (1 - t) * 40})`;
-        if (Math.abs(info.height - state.biomeRules.treeLine) < 0.7) ctx.fillStyle = "#d7c36a";
+        r = 40 + t * 180; g = 70 + t * 80; b = 50 + (1 - t) * 40;
+        if (info.biome === "water") { r = 20; g = 80; b = 130; }
+      } else if (info.biome === "water") {
+        r = 110; g = 160; b = 190;
       } else {
-        ctx.fillStyle = info.biome === "forest" ? "#cfc6b0" : "#e4dcc8";
-        if (Math.abs(((wx % 16) + 16) % 16) < 0.8 || Math.abs(((wz % 16) + 16) % 16) < 0.8) ctx.fillStyle = "#8d8678";
-        if (info.biome === "water") ctx.fillStyle = "#6ea0be";
-        if (info.height >= state.biomeRules.treeLine) ctx.fillStyle = "#d5d0c6";
+        r = 228; g = 220; b = 200;
       }
-      ctx.fillRect(px, py, 3, 3);
+      const i = (py * w + px) * 4;
+      image.data[i] = r;
+      image.data[i + 1] = g;
+      image.data[i + 2] = b;
+      image.data[i + 3] = 255;
     }
   }
+  ctx.putImageData(image, 0, 0);
   if (mapView === "terrain") {
     ctx.strokeStyle = "rgba(255,255,255,0.25)";
     ctx.beginPath();
@@ -457,7 +515,7 @@ function drawMap() {
 function teleportTo(x: number, z: number) {
   player.x = x;
   player.z = z;
-  player.y = groundY(x, z);
+  standOnGround();
   mapPan = { x, z };
   maybeShiftOrigin();
   refreshChunks();
@@ -590,9 +648,10 @@ async function enterActiveWorld() {
     player.x = spawn.position.x;
     player.z = spawn.position.z;
   }
-  player.y = Math.max(groundY(player.x, player.z), (world.biomeRules?.waterLevel ?? 1.6) + 2.2);
+  standOnGround();
   player.yaw = Math.PI;
   player.pitch = -0.12;
+  resetMapView();
 }
 
 async function openWorldManager() {
@@ -703,14 +762,12 @@ async function boot() {
     player.x = spawn.position.x;
     player.z = spawn.position.z;
   }
-  player.y = Math.max(groundY(player.x, player.z), (world.biomeRules?.waterLevel ?? 1.6) + 2.2);
+  standOnGround();
   player.yaw = Math.PI;
   player.pitch = -0.12;
   rig.azimuth = 0.18;
   rig.distance = mobile ? 5.6 : 4.6;
-  mapPan = { x: 0, z: 0 };
-  mapScale = 0.58;
-  drawMap();
+  resetMapView();
   const prefs = await api("/api/prefs");
   rig = { ...defaultCameraRig(), ...prefs };
   document.body.classList.toggle("third", rig.mode === "third");
@@ -771,7 +828,9 @@ function bindUi() {
     button.onclick = () => {
       const id = button.dataset.collapse!;
       const panel = $(id);
-      setPanelCollapsed(id, !panel.classList.contains("collapsed"));
+      const collapsed = !panel.classList.contains("collapsed");
+      setPanelCollapsed(id, collapsed);
+      if (id === "map-card" && !collapsed) resetMapView();
     };
   });
   document.body.classList.add("map-open");
@@ -818,7 +877,10 @@ function bindUi() {
   });
   $("btn-map").onclick = () => {
     document.body.classList.toggle("map-open");
-    drawMap();
+    if (document.body.classList.contains("map-open")) {
+      setPanelCollapsed("map-card", false);
+      resetMapView();
+    }
   };
   $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
   $("btn-notes").onclick = () => {
@@ -846,6 +908,7 @@ function bindUi() {
   });
   $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
   $("map-zoom-out").onclick = () => { mapScale = Math.max(0.25, mapScale / 1.25); drawMap(); };
+  $("map-center").onclick = () => resetMapView();
   $("btn-undo").onclick = () => api("/api/undo");
   $("btn-redo").onclick = () => api("/api/redo");
   $("btn-snapshot").onclick = () => api("/api/snapshots", { name: `Snapshot ${new Date().toLocaleTimeString()}` });
@@ -948,7 +1011,7 @@ function tickMove(dt: number) {
     player.x += (-Math.sin(player.yaw) * forward + Math.cos(player.yaw) * strafe) * speed;
     player.z += (-Math.cos(player.yaw) * forward - Math.sin(player.yaw) * strafe) * speed;
   }
-  if (loco !== "fly" || mode === "playing") player.y = groundY(player.x, player.z);
+  if (loco !== "fly" || mode === "playing") standOnGround();
   else if (keys.has("Space")) player.y += speed;
   else if (keys.has("ShiftLeft")) player.y -= speed;
   maybeShiftOrigin();

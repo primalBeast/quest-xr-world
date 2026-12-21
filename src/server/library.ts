@@ -23,6 +23,7 @@ export class WorldLibrary {
   migrate(): void {
     const count = (this.db.prepare("select count(*) as n from saved_worlds").get() as { n: number }).n;
     if (count === 0) {
+      this.world.repairStarterIsland();
       const id = createId("world");
       this.writeRecord(id, "Starter Island", (this.world.biomeRules.preset ?? "starter-island") as WorldPresetId, this.world.getState(), null);
       this.activeId = id;
@@ -32,6 +33,7 @@ export class WorldLibrary {
     this.activeId = this.meta("activeWorldId") || (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
     const row = this.row(this.activeId);
     if (row) this.world.restoreFromState(JSON.parse(row.payload) as WorldState);
+    this.world.repairStarterIsland();
   }
 
   list(): WorldCard[] {
@@ -171,6 +173,7 @@ export class WorldLibrary {
     this.setMeta("activeWorldId", catalog.activeId);
     const row = this.row(this.activeId);
     if (row) this.world.restoreFromState(JSON.parse(row.payload) as WorldState);
+    this.world.repairStarterIsland();
   }
 
   private row(id: string) {

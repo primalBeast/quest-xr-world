@@ -47,10 +47,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   max-height: calc(100dvh - 120px);
   overflow: auto; padding: 14px; border-radius: 22px;
 }
-#build-panel { display: none; }
+#build-panel, #map-card { display: none; }
 body.map-open #map-card, body.tools-open #build-panel { display: block; }
 #build-panel h2, #map-card h2 { margin: 0; font-size: 14px; font-weight: 620; }
-#jump-map { width: 100%; height: auto; border-radius: 16px; background: #0d3d6e; cursor: crosshair; touch-action: none; margin-top: 10px; }
+#jump-map { width: 100%; height: auto; aspect-ratio: 640 / 420; border-radius: 16px; background: #0d3d6e; cursor: crosshair; touch-action: none; margin-top: 10px; display: block; }
 #play-hud { display: none; position: fixed; top: 78px; left: 16px; z-index: 4; padding: 10px 14px; border-radius: 16px; }
 #camera-panel, #comfort-panel {
   position: fixed; right: 16px; z-index: 5; padding: 12px 14px; width: min(260px, calc(100vw - 32px)); border-radius: 20px;
@@ -122,7 +122,7 @@ body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
   .world-layout { grid-template-columns: 1fr; }
   #world-manager { width: calc(100vw - 16px); }
   #topbar { top: 10px; border-radius: 22px; flex-wrap: wrap; justify-content: center; }
-  #map-card, #build-panel { top: 132px; }
+  #map-card, #build-panel { top: 214px; }
   #camera-panel, #comfort-panel { left: 12px; right: 12px; width: auto; }
   #camera-panel { top: auto; bottom: 118px; }
   #comfort-panel { bottom: 58px; }

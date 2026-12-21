@@ -237,12 +237,14 @@ export function createCharacter(): THREE.Group {
   hair.position.y = 1.74;
   hair.scale.set(1, 0.7, 1);
   for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.52, 4, 8), pants);
-    leg.position.set(side * 0.1, 0.42, 0);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.46, 4, 8), pants);
+    leg.position.set(side * 0.1, 0.38, 0);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), pants);
+    boot.position.set(side * 0.1, 0.04, 0.03);
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 8), cloth);
     arm.position.set(side * 0.3, 1.16, 0);
     arm.rotation.z = side * 0.18;
-    group.add(leg, arm);
+    group.add(leg, boot, arm);
   }
   group.add(torso, hips, head, hair);
   group.traverse((child) => {

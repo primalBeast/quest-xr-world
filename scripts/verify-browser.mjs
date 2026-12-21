@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.4.0")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.4.1")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -72,16 +72,48 @@ async function runViewport(browser, name, viewport) {
     await page.screenshot({ path: "/opt/cursor/artifacts/mobile_world_manager.png" });
     await page.click("#btn-worlds-close");
   }
+  const mapOpen = await page.evaluate(() => document.body.classList.contains("map-open"));
+  if (!mapOpen) await page.click("#btn-map");
+  const mapCollapsed = await page.locator("#map-card").evaluate((el) => el.classList.contains("collapsed"));
+  if (mapCollapsed) await page.locator('#map-card [data-collapse="map-card"]').click({ force: true });
+  await page.waitForTimeout(400);
+  const mapPixels = await page.evaluate(() => {
+    const map = document.querySelector("#jump-map");
+    const ctx = map.getContext("2d");
+    const { width, height } = map;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let land = 0;
+    let water = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const blue = b > r + 20 && b > g && b > 80;
+      if (blue) water += 1;
+      else land += 1;
+    }
+    return { width, height, land, water };
+  });
+  if (mapPixels.width < 2 || mapPixels.height < 2) errors.push(`${name} jump map canvas is empty`);
+  if (mapPixels.land < 80) errors.push(`${name} jump map is missing island land: ${JSON.stringify(mapPixels)}`);
+  if (mapPixels.water < 80) errors.push(`${name} jump map is missing ocean: ${JSON.stringify(mapPixels)}`);
+  const pose = await page.evaluate(async () => {
+    const [x, y, z] = document.querySelector("#status-pos").textContent.split(",").map(Number);
+    const world = await fetch("/api/world").then((res) => res.json());
+    return { x, y, z, water: world.biomeRules.waterLevel, preset: world.biomeRules.preset };
+  });
+  if (!(pose.y > pose.water + 1)) errors.push(`${name} player is not standing above water: ${JSON.stringify(pose)}`);
+  if (pose.preset !== "starter-island") errors.push(`${name} active world preset is ${pose.preset}`);
+  await page.screenshot({ path: `/opt/cursor/artifacts/${name}_jump_map.png` });
   if (name === "desktop") {
-    const mapOpen = await page.evaluate(() => document.body.classList.contains("map-open"));
-    if (!mapOpen) await page.click("#btn-map");
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: "/opt/cursor/artifacts/desktop_jump_map.png" });
     await page.click('button[data-map="terrain"]');
+    await page.click('button[data-map="satellite"]');
     await page.click("#mode-toggle");
     await page.click("#mode-toggle");
   }
 
+  await page.evaluate(() => {
+    document.body.classList.remove("map-open");
+    document.querySelector("#map-card")?.classList.add("collapsed");
+  });
   const cameraLabel = await page.locator("#camera-toggle").textContent();
   if (!cameraLabel?.includes("3rd")) await page.click("#camera-toggle");
   await page.waitForTimeout(500);

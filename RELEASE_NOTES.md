@@ -1,5 +1,17 @@
 # Release Notes
 
+## v0.4.1 — 2026-12-21
+
+Starter Island spawn, character grounding, and jump-map rendering fixes for iPhone Safari and published worlds.
+
+### Summary
+v0.4.1 keeps the player standing on dry island ground, repairs a corrupted Starter Island water level or preset after load, and redraws the jump map so the island stays visible.
+
+### Fixes
+- Character feet rest on the rendered terrain or the water surface, never below either
+- Starter Island spawn stays on dry land at least 2.5 m above the water
+- Jump map recenters on the island, with a Center button, and sizes its canvas for iOS Safari
+
 ## v0.4.0 — 2026-12-21
 
 Multiple saved worlds with a World Manager, screenshots, and a live 3D preview.

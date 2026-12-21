@@ -62,6 +62,7 @@ async function hydrateFromPostgres(): Promise<void> {
     library.saveActive();
   }
   world.ensureIslandPreset();
+  world.repairStarterIsland();
   library.saveActive();
   await persistPostgres();
 }

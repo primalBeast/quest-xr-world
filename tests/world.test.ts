@@ -10,6 +10,7 @@ import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { biomeAt, canGrowTrees, sampleHeight } from "../src/shared/terrain.ts";
 import { parseCookies } from "../src/server/auth.ts";
 import { downhillFlow, isDownhill } from "../src/shared/water.ts";
+import { PGlite } from "@electric-sql/pglite";
 
 function tempWorld() {
   const dir = mkdtempSync(join(tmpdir(), "qxr-"));
@@ -166,6 +167,45 @@ describe("multi-world library", () => {
     expect([...restored.objects.values()].some((object) => object.name === "Atoll Crate")).toBe(false);
     again.open(created.id);
     expect([...restored.objects.values()].some((object) => object.name === "Atoll Crate")).toBe(true);
+  });
+});
+
+describe("starter island repair", () => {
+  it("restores a submerged legacy starter world without dropping custom objects", () => {
+    const { world } = tempWorld();
+    world.addObject({ templateId: "lantern", name: "Keep Lamp", position: { x: 3, y: 4, z: 5 } });
+    const legacy = world.getState();
+    legacy.worldName = "Starter Island";
+    legacy.startPreset = "starter-island";
+    legacy.biomeRules = { ...legacy.biomeRules, preset: "calm-ocean", waterLevel: 40, seed: 1337 };
+    legacy.landmarks = legacy.landmarks.map((mark) => mark.id === "spawn" ? { ...mark, position: { x: 0, y: 0, z: 0 } } : mark);
+    world.restoreFromState(legacy);
+    world.repairStarterIsland();
+    expect(world.biomeRules.preset).toBe("starter-island");
+    expect(world.biomeRules.waterLevel).toBe(1.15);
+    expect(sampleHeight(0, 0, world.biomeRules, world.terrain)).toBeGreaterThan(world.biomeRules.waterLevel + 2);
+    const spawn = world.landmarks.get("spawn")!;
+    expect(sampleHeight(spawn.position.x, spawn.position.z, world.biomeRules, world.terrain)).toBeGreaterThanOrEqual(world.biomeRules.waterLevel + 2.5);
+    expect([...world.objects.values()].some((object) => object.name === "Keep Lamp")).toBe(true);
+  });
+
+  it("migrates an old single-world PGlite blob into a dry Starter Island", async () => {
+    const source = tempWorld();
+    const legacy = source.world.getState();
+    legacy.worldPreset = undefined;
+    legacy.biomeRules = { seed: 1337, treeLine: 26, snowLine: 38, amplitude: 62, waterLevel: 18 };
+    const db = new PGlite();
+    await db.exec("create table if not exists world_blob (id text primary key, payload text not null)");
+    await db.query("insert into world_blob(id, payload) values ($1, $2)", ["main", JSON.stringify(legacy)]);
+    const rows = await db.query<{ payload: string }>("select payload from world_blob where id = $1", ["main"]);
+    const restored = tempWorld();
+    restored.world.restoreFromState(JSON.parse(rows.rows[0].payload));
+    restored.world.ensureIslandPreset();
+    expect(restored.world.biomeRules.waterLevel).toBe(1.15);
+    expect(sampleHeight(0, 0, restored.world.biomeRules, restored.world.terrain)).toBeGreaterThan(3);
+    const spawn = restored.world.landmarks.get("spawn")!;
+    expect(sampleHeight(spawn.position.x, spawn.position.z, restored.world.biomeRules, restored.world.terrain)).toBeGreaterThan(1.15 + 2.5);
+    await db.close();
   });
 });
 
