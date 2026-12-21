@@ -10,7 +10,7 @@ async function runViewport(browser, name, viewport) {
   page.on("console", (msg) => {
     if (msg.type() === "error") errors.push(`console: ${msg.text()}`);
   });
-  await page.goto("http://127.0.0.1:3000", { waitUntil: "networkidle" });
+  await page.goto("http://127.0.0.1:3000", { waitUntil: "domcontentloaded" });
   await page.evaluate(async () => {
     await fetch("/api/session", { credentials: "include" });
     await fetch("/api/prefs", {
@@ -20,10 +20,10 @@ async function runViewport(browser, name, viewport) {
       body: JSON.stringify({ rig: { mode: "third", azimuth: 0.12, elevation: 0.28, shoulder: 0.55, distance: 4.2 } }),
     });
   });
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.5.1")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.5.2")) errors.push(`version badge was ${version}`);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("#scene");
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -93,7 +93,7 @@ async function runViewport(browser, name, viewport) {
     if (live.timeOrigin !== timeOrigin) errors.push("page reloaded while waiting for the dragon");
     if (!live.dragon) errors.push("dragon did not appear in the live world state");
     await page.screenshot({ path: "/opt/cursor/artifacts/dragon_spawn.png" });
-    await page.reload({ waitUntil: "networkidle" });
+    await page.reload({ waitUntil: "domcontentloaded" });
     const persisted = await page.evaluate(async () => {
       const world = await fetch("/api/world").then((res) => res.json());
       return world.objects.some((item) => item.name === "Harbor Dragon");

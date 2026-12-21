@@ -635,8 +635,11 @@ function connectSocket() {
     sendPose(true);
   };
   socket.onclose = () => {
-    setStatus("Reconnecting…");
-    setTimeout(connectSocket, 1200);
+    setStatus("Polling");
+    setTimeout(connectSocket, 4000);
+  };
+  socket.onerror = () => {
+    setStatus("Polling");
   };
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
@@ -801,24 +804,42 @@ async function boot() {
   const mcp = await api("/api/mcp-info");
   $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
   const copy = $("btn-copy-mcp") as HTMLButtonElement;
+  const tokenField = $("mcp-token-field") as HTMLInputElement;
+  const tokenWrap = $("mcp-token-wrap");
   copy.hidden = session.owner !== true;
+  tokenWrap.hidden = session.owner !== true;
+  if (session.owner) {
+    try {
+      const payload = await api("/api/mcp-token");
+      tokenField.value = payload.token ?? "";
+    } catch {
+      $("mcp-copy-status").textContent = "Could not load MCP token";
+    }
+  }
   copy.onclick = async () => {
-    const payload = await api("/api/mcp-token");
-    if (!payload.token) {
-      copy.textContent = "No MCP token set";
+    const value = tokenField.value;
+    if (!value) {
+      $("mcp-copy-status").textContent = "No MCP token set";
       return;
     }
-    await navigator.clipboard.writeText(payload.token);
-    copy.textContent = "MCP token copied";
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+      else throw new Error("clipboard unavailable");
+    } catch {
+      tokenField.focus();
+      tokenField.select();
+      document.execCommand("copy");
+    }
+    $("mcp-copy-status").textContent = "Copied!";
+    copy.textContent = "Copied!";
   };
   connectSocket();
   setInterval(async () => {
     try {
-      const latest = await api("/api/version");
-      if (state && latest.revision !== state.revision) {
-        const worldState = await api("/api/world");
-        applyState(worldState, worldState.waterPaths);
-      }
+      const worldId = state?.worldId || "";
+      const updates = await api(`/api/worlds/${encodeURIComponent(worldId || "active")}/updates?since=${state?.revision ?? 0}`);
+      if (updates.changed && updates.state) applyState(updates.state, updates.waterPaths);
+      if (!socket || socket.readyState !== 1) sendPose(true);
     } catch {
       // polling is a fallback when the socket drops
     }
@@ -1184,19 +1205,27 @@ let poseTimer = 0;
 const knownObjects = new Set<string>();
 
 function sendPose(force = false) {
-  if (!socket || socket.readyState !== 1) return;
   if (!force && poseTimer < 0.22) return;
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   const length = Math.hypot(fx, fz) || 1;
-  socket.send(JSON.stringify({
+  const payload = {
     type: "pose",
     position: { x: player.x, y: player.y, z: player.z },
     yaw: player.yaw,
     forward: { x: fx / length, z: fz / length },
     worldId: state?.worldId ?? "",
     mode: renderer.xr.isPresenting ? "vr" : mode,
-  }));
+  };
+  if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
+  if (!socket || socket.readyState !== 1 || poseTimer > 1.4) {
+    void fetch("/api/pose", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => undefined);
+  }
   poseTimer = 0;
 }
 renderer.setAnimationLoop((time) => {

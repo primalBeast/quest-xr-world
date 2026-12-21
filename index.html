@@ -17,7 +17,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.1</span>
+        <span id="version-badge" class="badge">v0.5.2</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -173,7 +173,11 @@
         <li>Call <code>tools/list</code>, then tools such as <code>add_object</code>.</li>
       </ol>
       <p id="mcp-auth-state" class="hint"></p>
+      <label id="mcp-token-wrap" hidden>MCP token
+        <input id="mcp-token-field" readonly />
+      </label>
       <button type="button" id="btn-copy-mcp" hidden>Copy MCP Token</button>
+      <p id="mcp-copy-status" class="hint"></p>
       <button type="button" popovertarget="mcp-panel" popovertargetaction="hide">Close</button>
     </dialog>
 

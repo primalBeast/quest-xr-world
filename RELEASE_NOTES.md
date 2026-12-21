@@ -1,5 +1,18 @@
 # Release Notes
 
+## v0.5.2 — 2026-12-21
+
+Production API and MCP routes for the published Vercel host.
+
+### Summary
+v0.5.2 serves `/mcp` and `/api` from serverless functions, stores the live player pose in Postgres, and polls for world updates when WebSockets are unavailable.
+
+### Fixes
+- Published `/mcp`, `/api/mcp-info`, and `/api/mcp-token` no longer 404
+- Player pose heartbeats persist so `spawn_in_front_of_player` can place objects in front of the live character
+- Open browsers pick up MCP spawns within about two seconds without a refresh
+- Copy MCP Token shows the token and copies it on iPhone Safari
+
 ## v0.5.1 — 2026-12-21
 
 Owner, invite, MCP, and production-serving locks.

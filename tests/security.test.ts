@@ -96,6 +96,7 @@ describe("live server locks", () => {
 
     const ownerSession = await fetch(`http://127.0.0.1:${port}/api/session`);
     const ownerCookie = (ownerSession.headers.get("set-cookie") ?? "").split(";")[0];
+    expect(ownerCookie.startsWith("qxr_session=")).toBe(true);
     const invite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: ownerCookie },

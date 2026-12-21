@@ -25,7 +25,9 @@ function pruneSessions(): void {
     sessions.delete(oldest);
   }
 }
-const cookieSecret = randomBytes(32);
+function cookieSecret(): string {
+  return process.env.MCP_BEARER_TOKEN?.trim() || process.env.CURSOR_APP_ID?.trim() || "local-dev-cookie";
+}
 
 export function publishedApp(): boolean {
   return (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
@@ -72,7 +74,7 @@ export function developmentMode(): boolean {
 }
 
 function sign(value: string): string {
-  return createHmac("sha256", cookieSecret).update(value).digest("hex");
+  return createHmac("sha256", cookieSecret()).update(value).digest("hex");
 }
 
 function safeDecode(value: string): string | null {
@@ -100,19 +102,21 @@ export function parseCookies(req: IncomingMessage): Record<string, string> {
 export function readSession(req: IncomingMessage): AppSession | null {
   const raw = parseCookies(req).qxr_session;
   if (!raw) return null;
-  const [id, mac] = raw.split(".");
-  if (!id || !mac) return null;
-  const expected = sign(id);
+  const split = raw.lastIndexOf(".");
+  if (split < 1) return null;
+  const body = raw.slice(0, split);
+  const mac = raw.slice(split + 1);
+  const expected = sign(body);
   const a = Buffer.from(mac);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  const session = sessions.get(id);
-  if (!session) return null;
-  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
-    sessions.delete(id);
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as AppSession & { exp: number };
+    if (!parsed.id || !parsed.sub || !parsed.role || parsed.exp < Date.now()) return null;
+    return { id: parsed.id, role: parsed.role, sub: parsed.sub };
+  } catch {
     return null;
   }
-  return session;
 }
 
 export function createSession(res: ServerResponse, role: SessionRole, sub: string): AppSession {
@@ -121,8 +125,9 @@ export function createSession(res: ServerResponse, role: SessionRole, sub: strin
   const session = { id, role, sub, createdAt: Date.now() };
   sessions.set(id, session);
   pruneSessions();
+  const body = Buffer.from(JSON.stringify({ id, role, sub, exp: Date.now() + SESSION_TTL_MS })).toString("base64url");
   const secure = publishedApp() ? "; Secure" : "";
-  res.setHeader("set-cookie", `qxr_session=${id}.${sign(id)}; HttpOnly; SameSite=Lax; Path=/${secure}`);
+  res.setHeader("set-cookie", `qxr_session=${body}.${sign(body)}; HttpOnly; SameSite=Lax; Path=/${secure}`);
   return session;
 }
 
