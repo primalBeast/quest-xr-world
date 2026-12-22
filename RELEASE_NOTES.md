@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.14 — 2026-12-22
+
+Session cookies and pose updates use separate credentials.
+
+### Summary
+v0.5.14 keeps the Quest VR fixes and signs browser sessions with a secret that is separate from the MCP token.
+
 ## v0.5.13 — 2026-12-22
 
 Quest 3 VR now starts on the terrain with working controllers.

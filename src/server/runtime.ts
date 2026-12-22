@@ -639,7 +639,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const body = JSON.parse(raw || "{}") as Record<string, unknown>;
     const clientId = cleanClientId(body.clientId);
     const session = readSession(req);
-    const rateKey = clientId || session?.id || String(req.socket.remoteAddress ?? "anon");
+    if (!session) {
+      json(res, 401, { error: "session required" });
+      return true;
+    }
+    const rateKey = session.id;
     const now = Date.now();
     const last = poseWrites.get(rateKey) ?? 0;
     if (now - last < 200) {
@@ -847,6 +851,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     }
   }
   if (url.pathname === "/api/snapshots" && req.method === "GET") {
+    if (!(await requireSignedIn(req, res))) return true;
     json(res, 200, { snapshots: world.listSnapshots() });
     return true;
   }
@@ -936,7 +941,7 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
 }
 
 async function ensureCookieSecret(): Promise<void> {
-  if (cookieReady || mcpToken() || !publishedApp()) {
+  if (cookieReady || !publishedApp()) {
     cookieReady = true;
     return;
   }
@@ -944,6 +949,7 @@ async function ensureCookieSecret(): Promise<void> {
   const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
   if (rows[0]?.payload) {
     setCookieSecret(rows[0].payload);
+    cookieReady = true;
     return;
   }
   const secret = randomBytes(32).toString("hex");

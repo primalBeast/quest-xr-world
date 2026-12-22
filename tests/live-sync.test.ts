@@ -56,11 +56,13 @@ describe("live sync", () => {
       await waitFor(`http://127.0.0.1:${portA}/api/health`);
       await waitFor(`http://127.0.0.1:${portB}/api/health`);
       const health = await fetch(`http://127.0.0.1:${portA}/api/health`).then((res) => res.json()) as Record<string, unknown>;
-      expect(health).toEqual({ ok: true, version: "0.5.13" });
+      expect(health).toEqual({ ok: true, version: "0.5.14" });
 
+      const session = await fetch(`http://127.0.0.1:${portA}/api/session`);
+      const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0];
       const pose = await fetch(`http://127.0.0.1:${portA}/api/pose`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", cookie },
         body: JSON.stringify({ x: 4, y: 6, z: 10, yaw: Math.PI, fx: 0, fz: 1, mode: "playing" }),
       });
       expect(pose.status).toBe(200);

@@ -41,7 +41,7 @@ function poolConfig(url: string): pg.PoolConfig {
   return {
     connectionString: cleaned,
     max: 5,
-    ssl: { rejectUnauthorized: false },
+    ssl: { rejectUnauthorized: true },
   };
 }
 
