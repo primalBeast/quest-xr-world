@@ -1,5 +1,19 @@
 # Release Notes
 
+## v0.5.20 — 2026-12-22
+
+Quest VR uses the right A button for parabolic teleport, shows the controllers without box overlays, and faces the left-hand menu toward the player.
+
+### Summary
+v0.5.20 adds live, rebindable VR controller actions and keeps the MCP bearer token on the server.
+
+### VR
+- Hold right A to aim a longer parabolic teleport arc, then release to land on the terrain
+- Removed the rectangular prism overlays that covered the controllers
+- The left-controller menu faces the headset and is no longer mirrored
+- MCP can read, rebind, update, and reset left/right controller actions without a reload
+- The floating menu shows the current key bindings
+
 ## v0.5.19 — 2026-12-22
 
 The MCP bearer token stays on the server. The app no longer fetches, displays, or copies it.

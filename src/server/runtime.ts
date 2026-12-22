@@ -6,6 +6,15 @@ import { openWorld, type WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
 import { createMemoryStore, type WorldStore } from "./store.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
+import { listVrControllerActions } from "../shared/vrControllerConfig.ts";
+import {
+  ensureVrControllerConfig,
+  getVrControllerConfig,
+  loadVrControllerConfig,
+  patchVrControllerConfig,
+  resetVrControllerConfig,
+  setVrControllerBinding,
+} from "./vrControllers.ts";
 import { randomBytes } from "node:crypto";
 import { databaseUrl, sql, usingPostgres } from "./pg.ts";
 import { sampleHeight } from "../shared/terrain.ts";
@@ -308,6 +317,7 @@ async function refreshWorldIfStale(): Promise<void> {
     await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
     const stamp = await blobStamp();
     if (!lastBlobStamp || !stamp || stamp !== lastBlobStamp) await hydrateFromPostgres();
+    await loadVrControllerConfig(worldDb);
     return;
   }
   const stored = Number((worldDb?.prepare("select value from world_meta where key = ?").get("revision") as { value?: string } | undefined)?.value ?? world.revision);
@@ -345,6 +355,7 @@ async function hydrateFromPostgres(): Promise<void> {
   world.ensureIslandPreset();
   world.repairStarterIsland();
   library.saveActive();
+  await loadVrControllerConfig(worldDb);
   if (!main) await persistPostgres();
   lastBlobStamp = await blobStamp();
   lastHydrateAt = Date.now();
@@ -570,6 +581,26 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
         },
         spawnInFront: (args) => spawnInFront(args),
         spawnComposite: (args) => spawnComposite(args),
+        getVrConfig: () => ({
+          ...getVrControllerConfig(),
+          available: listVrControllerActions(),
+        }),
+        listVrActions: () => listVrControllerActions(),
+        setVrBinding: async (hand, input, action) => {
+          const config = await setVrControllerBinding(hand, input, action, worldDb);
+          broadcast({ type: "vr-controller-config", config });
+          return config;
+        },
+        updateVrConfig: async (patch) => {
+          const config = await patchVrControllerConfig(patch, worldDb);
+          broadcast({ type: "vr-controller-config", config });
+          return config;
+        },
+        resetVrConfig: async () => {
+          const config = await resetVrControllerConfig(worldDb);
+          broadcast({ type: "vr-controller-config", config });
+          return config;
+        },
       });
       await persistOrThrow();
     } else if (message.method === "ping") {
@@ -630,6 +661,12 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
     return true;
   }
+  if (url.pathname === "/api/vr-controller-config" && req.method === "GET") {
+    await ensureVrControllerConfig(worldDb);
+    if (usingPostgres()) await loadVrControllerConfig(worldDb);
+    json(res, 200, getVrControllerConfig());
+    return true;
+  }
   if (url.pathname === "/api/world" && req.method === "GET") {
     await refreshWorldIfStale();
     const writer = await sessionCanWrite(req);
@@ -644,6 +681,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       updatedAt: lastBlobStamp || world.getState().updatedAt,
       objectCount: world.objects.size,
       peers: await listPresence(clientId),
+      vrControllerUpdatedAt: getVrControllerConfig().updatedAt,
+      vrControllerConfig: getVrControllerConfig(),
     });
     return true;
   }
@@ -908,7 +947,7 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
       socket,
     };
     clients.set(socket, info);
-    socket.send(JSON.stringify({ type: "hello", id: info.id, role, state: publicWorldState(world.getState(), role !== "visitor"), waterPaths: world.waterPaths(), presence: presence() }));
+    socket.send(JSON.stringify({ type: "hello", id: info.id, role, state: publicWorldState(world.getState(), role !== "visitor"), waterPaths: world.waterPaths(), presence: presence(), vrControllerConfig: getVrControllerConfig() }));
     broadcast({ type: "presence", presence: presence() }, socket);
     socket.on("message", (raw) => {
       try {
@@ -1005,6 +1044,7 @@ export async function ensureRuntime(): Promise<void> {
   await refreshWorldIfStale();
   runtimePhase = "pose";
   await loadStoredPose();
+  await loadVrControllerConfig(worldDb);
 }
 
 export async function handleHealth(res: ServerResponse): Promise<void> {

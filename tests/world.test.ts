@@ -58,6 +58,11 @@ describe("MCP tools", () => {
       "get_pending_build_requests",
       "resolve_build_request",
       "capture_viewpoint",
+      "get_vr_controller_config",
+      "list_vr_controller_actions",
+      "set_vr_controller_binding",
+      "update_vr_controller_config",
+      "reset_vr_controller_config",
     ]) {
       expect(names).toContain(name);
     }
