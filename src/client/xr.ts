@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
-import { buttonPressed, faceButtonAction, groundedRigY, snapTurn, stickAxes } from "../shared/xrControls.ts";
+import { buttonPressed, faceButtonAction, groundedRigY, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
 
 type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
 type Mode = "building" | "playing";
@@ -142,9 +142,10 @@ export function createXrSystem(ctx: XrContext) {
     body.position.z = -0.04;
     grip.add(body);
     const ray = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -4)]),
-      new THREE.LineBasicMaterial({ color: i === 0 ? 0x8fe0c2 : 0xf0c27a }),
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -6)]),
+      new THREE.LineBasicMaterial({ color: i === 0 ? 0x7dffd2 : 0xffe08a, depthTest: false }),
     );
+    ray.renderOrder = 10;
     controller.add(ray);
     const reticle = new THREE.Mesh(
       new THREE.RingGeometry(0.08, 0.12, 24),
@@ -186,13 +187,7 @@ export function createXrSystem(ctx: XrContext) {
       state.selecting = false;
       if (i === 1 && teleportTarget && ctx.getLoco() === "teleport") {
         const player = ctx.getPlayer();
-        ctx.xrRig.position.x = teleportTarget.x;
-        ctx.xrRig.position.z = teleportTarget.z;
-        ctx.setPlayer({
-          x: teleportTarget.x + ctx.getOrigin().x,
-          z: teleportTarget.z + ctx.getOrigin().z,
-          y: ctx.groundY(teleportTarget.x + ctx.getOrigin().x, teleportTarget.z + ctx.getOrigin().z),
-        });
+        landOn(teleportTarget.x, teleportTarget.z);
         teleportTarget = null;
       }
     };
@@ -221,9 +216,10 @@ export function createXrSystem(ctx: XrContext) {
     const raycaster = new THREE.Raycaster();
     const origin = new THREE.Vector3();
     const direction = new THREE.Vector3(0, 0, -1);
-    controller.getWorldPosition(origin);
-    direction.applyQuaternion(controller.getWorldQuaternion(new THREE.Quaternion()));
-    raycaster.set(origin, direction);
+    ctx.xrRig.updateMatrixWorld(true);
+    controller.updateMatrixWorld(true);
+    origin.setFromMatrixPosition(controller.matrixWorld);
+    direction.set(0, 0, -1).transformDirection(controller.matrixWorld);
     const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
     const hits = raycaster.intersectObjects([...ctx.interactRoots(), ...ctx.objectGroup.children, ...ctx.terrainGroup.children], true);
     return { menuHit: menuHits[0] ?? null, hit: hits[0] ?? null, origin, direction };
@@ -252,8 +248,7 @@ export function createXrSystem(ctx: XrContext) {
       await ctx.applyForce(id, "punch", 16, { x: dir.x, y: dir.y, z: dir.z });
       return;
     }
-    ctx.xrRig.position.x = point.x;
-    ctx.xrRig.position.z = point.z;
+    landOn(point.x, point.z);
     ctx.setPlayer({
       x: point.x + origin.x,
       z: point.z + origin.z,
@@ -373,8 +368,10 @@ export function createXrSystem(ctx: XrContext) {
   function updateTeleport(controller: THREE.Object3D) {
     const origin = new THREE.Vector3();
     const velocity = new THREE.Vector3(0, 0, -6);
-    controller.getWorldPosition(origin);
-    velocity.applyQuaternion(controller.getWorldQuaternion(new THREE.Quaternion()));
+    ctx.xrRig.updateMatrixWorld(true);
+    controller.updateMatrixWorld(true);
+    origin.setFromMatrixPosition(controller.matrixWorld);
+    velocity.set(0, 0, -6).transformDirection(controller.matrixWorld);
     const points: THREE.Vector3[] = [];
     const pos = origin.clone();
     teleportTarget = null;
@@ -428,14 +425,38 @@ export function createXrSystem(ctx: XrContext) {
     return sprite;
   }
 
-  function headPose() {
+  function headsetLocal() {
     const cam = ctx.renderer.xr.getCamera();
-    const pos = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    cam.getWorldPosition(pos);
-    cam.getWorldQuaternion(quat);
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
-    return { pos, yaw: Math.atan2(-forward.x, -forward.z) };
+    return { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+  }
+
+  function headForward() {
+    const forward = new THREE.Vector3();
+    ctx.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
+    return forward.normalize();
+  }
+
+  function landOn(sceneX: number, sceneZ: number) {
+    const head = headsetLocal();
+    const next = teleportRigXZ(sceneX, sceneZ, head.x, head.z, ctx.xrRig.rotation.y);
+    ctx.xrRig.position.x = next.x;
+    ctx.xrRig.position.z = next.z;
+    const origin = ctx.getOrigin();
+    const ground = ctx.groundY(sceneX + origin.x, sceneZ + origin.z);
+    ctx.xrRig.position.y = groundedRigY(ground, 0, ctx.localFloor());
+    ctx.setPlayer({ x: sceneX + origin.x, z: sceneZ + origin.z, y: ground });
+  }
+
+  function syncHands() {
+    const session = ctx.renderer.xr.getSession();
+    if (!session) return;
+    const sources = [...session.inputSources];
+    controllers.forEach((state, index) => {
+      const source = sources[index];
+      if (source?.handedness === "left" || source?.handedness === "right") state.handedness = source.handedness;
+    });
   }
 
   function update(dt: number) {
@@ -452,11 +473,10 @@ export function createXrSystem(ctx: XrContext) {
       return;
     }
     if (hintUntil === 0) hintUntil = performance.now() + 8000;
+    syncHands();
 
     const leftPad = gamepad("left");
     const rightPad = gamepad("right");
-    const player = ctx.getPlayer();
-    const head = headPose();
     if (leftPad) {
       const stick = stickAxes(leftPad.axes);
       if (buttonPressed(leftPad.buttons, 3) && !menu.userData.stickMenu) {
@@ -466,9 +486,10 @@ export function createXrSystem(ctx: XrContext) {
       if (!buttonPressed(leftPad.buttons, 3)) menu.userData.stickMenu = false;
       if (stick.x || stick.y) {
         const speed = 4.2 * dt;
-        const yaw = head.yaw;
-        ctx.xrRig.position.x += (-Math.sin(yaw) * -stick.y + Math.cos(yaw) * stick.x) * speed;
-        ctx.xrRig.position.z += (-Math.cos(yaw) * -stick.y - Math.sin(yaw) * stick.x) * speed;
+        const forward = headForward();
+        const move = stickMove(stick.x, stick.y, forward.x, forward.z);
+        ctx.xrRig.position.x += move.x * speed;
+        ctx.xrRig.position.z += move.z * speed;
         ctx.setVignette(ctx.comfortVignette());
       } else {
         ctx.setVignette(false);
@@ -491,13 +512,7 @@ export function createXrSystem(ctx: XrContext) {
         teleportRing.visible = false;
         if (stick.y > -0.2 && teleportTarget) {
           const origin = ctx.getOrigin();
-          ctx.xrRig.position.x = teleportTarget.x;
-          ctx.xrRig.position.z = teleportTarget.z;
-          ctx.setPlayer({
-            x: teleportTarget.x + origin.x,
-            z: teleportTarget.z + origin.z,
-            y: ctx.groundY(teleportTarget.x + origin.x, teleportTarget.z + origin.z),
-          });
+          landOn(teleportTarget.x, teleportTarget.z);
           teleportTarget = null;
         }
       }
@@ -526,12 +541,12 @@ export function createXrSystem(ctx: XrContext) {
       }
     }
     if (actionRight !== "blast") menu.userData.blast = false;
-    if (actionLeft === "ignite" && !menu.userData.ignite) {
-      menu.userData.ignite = true;
-      const id = objectIdFrom(raycast(controllerFor("left").controller).hit?.object ?? null);
-      if (id) void ctx.applyForce(id, "heat", 22, { x: 0, y: 0.2, z: -1 });
+    if (actionLeft === "spawn" && !menu.userData.spawn) {
+      menu.userData.spawn = true;
+      const origin = ctx.getOrigin();
+      landOn(0 - origin.x, 62 - origin.z);
     }
-    if (actionLeft !== "ignite") menu.userData.ignite = false;
+    if (actionLeft !== "spawn") menu.userData.spawn = false;
     if (actionLeft === "island") {
       if (!yHeldAt) yHeldAt = performance.now();
       if (performance.now() - yHeldAt > 900 && !menu.userData.restored) {
@@ -544,9 +559,7 @@ export function createXrSystem(ctx: XrContext) {
         const christmas = here.z > 120;
         const next = christmas ? { x: 0, z: 62 } : { x: 6, z: 146 };
         const origin = ctx.getOrigin();
-        ctx.xrRig.position.x = next.x - origin.x;
-        ctx.xrRig.position.z = next.z - origin.z;
-        ctx.setPlayer(next);
+        landOn(next.x - origin.x, next.z - origin.z);
       }
       yHeldAt = 0;
       menu.userData.restored = false;
@@ -558,11 +571,14 @@ export function createXrSystem(ctx: XrContext) {
 
     const origin = ctx.getOrigin();
     ctx.xrRig.updateMatrixWorld(true);
-    const grounded = headPose();
-    const worldX = grounded.pos.x + origin.x;
-    const worldZ = grounded.pos.z + origin.z;
+    const head = headsetLocal();
+    const foot = new THREE.Vector3(head.x, 0, head.z);
+    ctx.xrRig.localToWorld(foot);
+    const worldX = foot.x + origin.x;
+    const worldZ = foot.z + origin.z;
     const ground = ctx.groundY(worldX, worldZ);
-    ctx.xrRig.position.y = groundedRigY(ground, jumpOffset, ctx.localFloor());
+    const desktopLift = ctx.camera.position.y > 3 ? ctx.camera.position.y : 0;
+    ctx.xrRig.position.y = groundedRigY(ground, jumpOffset, ctx.localFloor(), desktopLift);
     ctx.xrRig.rotation.y = ctx.getPlayer().yaw;
     ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
 

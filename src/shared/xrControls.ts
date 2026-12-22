@@ -23,21 +23,55 @@ export function snapTurn(axisX: number, armed: boolean): { yawDelta: number; arm
   return { yawDelta: 0, armed };
 }
 
-export function groundedRigY(terrainHeight: number, jumpOffset: number, localFloor: boolean): number {
+export function groundedRigY(terrainHeight: number, jumpOffset: number, localFloor: boolean, cameraLocalY = 0): number {
   const eye = localFloor ? 0 : 1.6;
-  return terrainHeight + eye + Math.max(0, jumpOffset);
+  const desktopLift = cameraLocalY > 3 ? cameraLocalY : 0;
+  return terrainHeight + eye + Math.max(0, jumpOffset) - desktopLift;
+}
+
+export function stickMove(
+  stickX: number,
+  stickY: number,
+  forwardX: number,
+  forwardZ: number,
+): { x: number; z: number } {
+  const length = Math.hypot(forwardX, forwardZ) || 1;
+  const fx = forwardX / length;
+  const fz = forwardZ / length;
+  const rx = -fz;
+  const rz = fx;
+  const moveForward = -stickY;
+  const moveRight = stickX;
+  return {
+    x: fx * moveForward + rx * moveRight,
+    z: fz * moveForward + rz * moveRight,
+  };
+}
+
+export function teleportRigXZ(
+  targetX: number,
+  targetZ: number,
+  headLocalX: number,
+  headLocalZ: number,
+  rigYaw: number,
+): { x: number; z: number } {
+  const cos = Math.cos(rigYaw);
+  const sin = Math.sin(rigYaw);
+  const worldHeadX = headLocalX * cos + headLocalZ * sin;
+  const worldHeadZ = -headLocalX * sin + headLocalZ * cos;
+  return { x: targetX - worldHeadX, z: targetZ - worldHeadZ };
 }
 
 export function buttonPressed(buttons: ArrayLike<{ pressed?: boolean } | undefined> | undefined, index: number): boolean {
   return Boolean(buttons?.[index]?.pressed);
 }
 
-export type QuestAction = "jump" | "blast" | "ignite" | "island" | null;
+export type QuestAction = "jump" | "blast" | "spawn" | "island" | null;
 
 export function faceButtonAction(hand: "left" | "right", buttons: ArrayLike<{ pressed?: boolean } | undefined> | undefined): QuestAction {
   if (hand === "right" && buttonPressed(buttons, 4)) return "jump";
   if (hand === "right" && buttonPressed(buttons, 5)) return "blast";
-  if (hand === "left" && buttonPressed(buttons, 4)) return "ignite";
+  if (hand === "left" && buttonPressed(buttons, 4)) return "spawn";
   if (hand === "left" && buttonPressed(buttons, 5)) return "island";
   return null;
 }

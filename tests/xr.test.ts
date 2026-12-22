@@ -6,6 +6,8 @@ import {
   groundedRigY,
   snapTurn,
   stickAxes,
+  stickMove,
+  teleportRigXZ,
 } from "../src/shared/xrControls.ts";
 
 describe("xr rig grounding", () => {
@@ -25,6 +27,8 @@ describe("xr rig grounding", () => {
     expect(groundedRigY(start, 0, true)).not.toBe(0);
     expect(groundedRigY(start, 0, false)).toBeCloseTo(start + 1.6, 5);
     expect(groundedRigY(start, 0.8, true)).toBeCloseTo(start + 0.8, 5);
+    expect(groundedRigY(start, 0, true, 12)).toBeCloseTo(start - 12, 5);
+    expect(groundedRigY(start, 0, true, 1.6)).toBeCloseTo(start, 5);
   });
 });
 
@@ -40,9 +44,31 @@ describe("quest controller mapping", () => {
     expect(snapTurn(0.1, false).armed).toBe(true);
     const buttons = [{ pressed: false }, { pressed: false }, { pressed: false }, { pressed: false }, { pressed: true }, { pressed: false }];
     expect(faceButtonAction("right", buttons)).toBe("jump");
-    expect(faceButtonAction("left", buttons)).toBe("ignite");
+    expect(faceButtonAction("left", buttons)).toBe("spawn");
     const alt = [{ pressed: false }, { pressed: false }, { pressed: false }, { pressed: false }, { pressed: false }, { pressed: true }];
     expect(faceButtonAction("right", alt)).toBe("blast");
     expect(faceButtonAction("left", alt)).toBe("island");
+  });
+
+  it("moves forward when the Quest stick is pushed forward, including after a rig turn", () => {
+    const ahead = stickMove(0, -1, 0, -1);
+    expect(ahead.z).toBeLessThan(-0.9);
+    expect(Math.abs(ahead.x)).toBeLessThan(0.05);
+    const right = stickMove(1, 0, 0, -1);
+    expect(right.x).toBeGreaterThan(0.9);
+    const turned = stickMove(0, -1, 1, 0);
+    expect(turned.x).toBeGreaterThan(0.9);
+    const back = stickMove(0, 1, 0, -1);
+    expect(back.z).toBeGreaterThan(0.9);
+  });
+
+  it("lands the headset on the teleport target instead of offsetting by the rig", () => {
+    const rules = defaultBiomeRules();
+    const height = sampleHeight(6, 146, rules, new Map());
+    const rig = teleportRigXZ(6, 146, 0.2, -0.1, Math.PI);
+    expect(height).toBeGreaterThan(rules.waterLevel);
+    expect(rig.x).toBeCloseTo(6.2, 5);
+    expect(rig.z).toBeCloseTo(145.9, 5);
+    expect(groundedRigY(height, 0, true)).toBeCloseTo(height, 5);
   });
 });

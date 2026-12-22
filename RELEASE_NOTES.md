@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.15 — 2026-12-22
+
+Quest VR stays on the ground, walks the right way, and can teleport.
+
+### Summary
+v0.5.15 grounds the headset on the terrain, fixes reversed thumbstick walking, and adds stick and trigger teleport.
+
 ## v0.5.14 — 2026-12-22
 
 Session cookies and pose updates use separate credentials.

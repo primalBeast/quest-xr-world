@@ -58,6 +58,9 @@ renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType("local-floor");
 renderer.xr.addEventListener("sessionstart", () => {
   standOnGround();
+  camera.position.set(0, 0, 0);
+  camera.quaternion.identity();
+  camera.rotation.set(0, 0, 0);
   xrRig.position.set(player.x - origin.x, groundY(player.x, player.z), player.z - origin.z);
   xrRig.rotation.set(0, player.yaw, 0);
   avatar.visible = false;
