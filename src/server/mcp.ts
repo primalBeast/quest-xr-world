@@ -291,7 +291,7 @@ export async function callTool(
       const patch: { timeOfDay?: number; weather?: Weather; sunElevation?: number } = {};
       if (typeof args.timeOfDay === "number") {
         patch.timeOfDay = ((args.timeOfDay % 24) + 24) % 24;
-        patch.sunElevation = Math.max(4, sunElevation(patch.timeOfDay));
+        patch.sunElevation = sunElevation(patch.timeOfDay);
       }
       if (typeof args.weather === "string") patch.weather = normalizeWeather(args.weather);
       return textResult(world.setEnvironment(patch));

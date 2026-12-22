@@ -6,25 +6,37 @@ import {
   DAY_SECONDS,
   advanceTime,
   createAtmosphere,
-  moonElevation,
   starVisibility,
   stepAtmosphere,
-  sunElevation,
 } from "../src/shared/atmosphere.ts";
+import { celestialForHour, sceneLuminance, shadowDirection } from "../src/shared/ephemeris.ts";
 import { openSqlite } from "../src/server/sqlite.ts";
 import { openWorld } from "../src/server/world.ts";
 import { callTool, MCP_TOOLS } from "../src/server/mcp.ts";
 
 describe("day night cycle", () => {
-  it("wraps a full day after 1800 seconds and shows stars only at night", () => {
+  it("wraps a 48 minute day and keeps nights darker than daylight", () => {
+    expect(DAY_SECONDS).toBe(2880);
     expect(advanceTime(23.5, DAY_SECONDS)).toBeCloseTo(23.5, 5);
-    expect(advanceTime(10, DAY_SECONDS)).toBeCloseTo(10, 5);
-    expect(advanceTime(0, 900)).toBeCloseTo(12, 5);
-    expect(sunElevation(12)).toBeGreaterThan(sunElevation(7));
-    expect(sunElevation(12)).toBeGreaterThan(50);
-    expect(moonElevation(0)).toBeGreaterThan(20);
-    expect(starVisibility(23, 0.1)).toBeGreaterThan(0.7);
-    expect(starVisibility(12, 0.1)).toBe(0);
+    expect(advanceTime(0, 1440)).toBeCloseTo(12, 5);
+    const winter = new Date("2026-12-21T18:00:00Z");
+    const summer = new Date("2026-06-21T16:00:00Z");
+    const winterNoon = celestialForHour(winter, 12.4).sun;
+    const summerNoon = celestialForHour(summer, 13.4).sun;
+    expect(summerNoon.altitude).toBeGreaterThan(winterNoon.altitude + 30);
+    expect(winterNoon.azimuth).toBeGreaterThan(160);
+    expect(winterNoon.azimuth).toBeLessThan(200);
+    const moon = celestialForHour(winter, 0).moon;
+    expect(moon.illumination).toBeGreaterThanOrEqual(0);
+    expect(moon.illumination).toBeLessThanOrEqual(1);
+    expect(sceneLuminance(-40, -40, 0, 0).ambient).toBeLessThan(0.08);
+    expect(sceneLuminance(40, 0, 0, 0).ambient).toBeGreaterThan(0.7);
+    expect(sceneLuminance(-30, 50, 1, 0).ambient).toBeGreaterThan(sceneLuminance(-30, -20, 0, 0).ambient);
+    const eastShadow = shadowDirection(30, 90);
+    expect(eastShadow.x).toBeLessThan(-0.9);
+    expect(Math.abs(eastShadow.z)).toBeLessThan(0.1);
+    expect(starVisibility(23, 0.1, winter)).toBeGreaterThan(0.7);
+    expect(starVisibility(12.4, 0.1, winter)).toBe(0);
   });
 
   it("starts at a random time and weather, then blends weather gradually", () => {

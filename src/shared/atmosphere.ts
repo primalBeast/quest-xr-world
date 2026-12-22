@@ -1,4 +1,6 @@
-export const DAY_SECONDS = 1800;
+import { celestialForHour, sceneLuminance, type CelestialFrame } from "./ephemeris.ts";
+
+export const DAY_SECONDS = 2880;
 export const HOURS_PER_SECOND = 24 / DAY_SECONDS;
 
 export const WEATHER_STATES = [
@@ -52,26 +54,22 @@ export function advanceTime(timeOfDay: number, dt: number): number {
   return wrapHour(timeOfDay + dt * HOURS_PER_SECOND);
 }
 
-export function sunElevation(timeOfDay: number): number {
-  const hour = wrapHour(timeOfDay);
-  if (hour < 6 || hour > 18) return -12;
-  return Math.sin(((hour - 6) / 12) * Math.PI) * 68;
+export function skyFrame(timeOfDay: number, date = new Date()): CelestialFrame {
+  return celestialForHour(date, wrapHour(timeOfDay));
 }
 
-export function moonElevation(timeOfDay: number): number {
-  const hour = wrapHour(timeOfDay);
-  const nightHour = hour >= 18 ? hour - 18 : hour + 6;
-  if (hour > 6 && hour < 18) return -10;
-  return Math.sin((nightHour / 12) * Math.PI) * 62;
+export function sunElevation(timeOfDay: number, date = new Date()): number {
+  return skyFrame(timeOfDay, date).sun.altitude;
 }
 
-export function starVisibility(timeOfDay: number, cloudCover: number): number {
-  const hour = wrapHour(timeOfDay);
-  let night = 0;
-  if (hour >= 20 || hour < 5) night = 1;
-  else if (hour >= 18.4) night = (hour - 18.4) / 1.6;
-  else if (hour < 6.4) night = 1 - (hour - 5) / 1.4;
-  return Math.max(0, Math.min(1, night)) * (1 - cloudCover * 0.82);
+export function moonElevation(timeOfDay: number, date = new Date()): number {
+  return skyFrame(timeOfDay, date).moon.altitude;
+}
+
+export function starVisibility(timeOfDay: number, cloudCover: number, date = new Date()): number {
+  const sunAlt = sunElevation(timeOfDay, date);
+  const night = 1 - Math.max(0, Math.min(1, (sunAlt + 6) / 10));
+  return night * (1 - cloudCover * 0.82);
 }
 
 export function cloudCoverFor(weather: WeatherState): number {
@@ -157,18 +155,31 @@ export function weatherLabel(weather: WeatherState): string {
   return weather.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function atmosphereSnapshot(state: AtmosphereState) {
+export function atmosphereSnapshot(state: AtmosphereState, date = new Date()) {
   const cover = blendedCover(state);
+  const frame = skyFrame(state.timeOfDay, date);
+  const light = sceneLuminance(frame.sun.altitude, frame.moon.altitude, frame.moon.illumination, cover);
   return {
     timeOfDay: state.timeOfDay,
     clock: formatClock(state.timeOfDay),
     weather: state.blend < 1 ? state.targetWeather : state.weather,
     blendingFrom: state.weather,
     blend: state.blend,
-    sunElevation: sunElevation(state.timeOfDay),
-    moonElevation: moonElevation(state.timeOfDay),
-    starVisibility: starVisibility(state.timeOfDay, cover),
+    sunElevation: frame.sun.altitude,
+    sunAltitude: frame.sun.altitude,
+    sunAzimuth: frame.sun.azimuth,
+    moonElevation: frame.moon.altitude,
+    moonAltitude: frame.moon.altitude,
+    moonAzimuth: frame.moon.azimuth,
+    moonIllumination: frame.moon.illumination,
+    moonPhase: frame.moon.phase,
+    moonWaxing: frame.moon.waxing,
+    starVisibility: starVisibility(state.timeOfDay, cover, date),
     cloudCover: cover,
+    ambient: light.ambient,
+    exposure: light.exposure,
+    directional: light.directional,
     daySeconds: DAY_SECONDS,
+    observer: "London, Ontario",
   };
 }

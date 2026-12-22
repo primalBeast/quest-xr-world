@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.12 — 2026-12-22
+
+A 48-minute day with real sun and moon positions and darker nights.
+
+### Summary
+v0.5.12 stretches a full day to 48 minutes, places the sun and moon for the real date over London, Ontario, and casts parallel shadows from that light.
+
 ## v0.5.11 — 2026-12-21
 
 Day and night cycle, stars, clouds, and changing weather.

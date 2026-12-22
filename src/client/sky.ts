@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import {
   blendedCover,
-  moonElevation,
+  skyFrame,
   starVisibility,
-  sunElevation,
   type AtmosphereState,
   type WeatherState,
 } from "../shared/atmosphere.ts";
+import { bodyDirection } from "../shared/ephemeris.ts";
 
 export interface SkyRig {
   group: THREE.Group;
@@ -17,24 +17,76 @@ export interface SkyRig {
   };
 }
 
-function disc(color: string, radius: number): THREE.Mesh {
-  return new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 16, 12),
-    new THREE.MeshBasicMaterial({ color, fog: false, depthWrite: false }),
-  );
+function moonTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#c8c2b4";
+  ctx.fillRect(0, 0, 512, 256);
+  const maria = [[90, 120, 70, 48], [180, 140, 90, 40], [250, 100, 50, 28], [320, 150, 80, 36], [140, 80, 36, 22]];
+  for (const [x, y, rx, ry] of maria) {
+    ctx.fillStyle = "rgba(72, 74, 78, 0.72)";
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = (i * 47) % 512;
+    const y = (i * 29) % 256;
+    const r = 3 + (i % 7);
+    ctx.strokeStyle = "rgba(90, 86, 78, 0.65)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(230, 226, 214, 0.35)";
+    ctx.beginPath();
+    ctx.arc(x - 1, y - 1, r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function celestialSphere(radius: number, material: THREE.Material): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 export function createSkyRig(scene: THREE.Scene): SkyRig {
   const group = new THREE.Group();
-  const sun = disc("#ffe6a8", 26);
-  const corona = disc("#ffd27a", 40);
-  (corona.material as THREE.MeshBasicMaterial).transparent = true;
-  (corona.material as THREE.MeshBasicMaterial).opacity = 0.28;
-  const moon = disc("#e7f0fa", 18);
-  sun.renderOrder = 2;
-  corona.renderOrder = 2;
-  moon.renderOrder = 2;
-  group.add(sun, corona, moon);
+  const sunMat = new THREE.ShaderMaterial({
+    depthWrite: false,
+    fog: false,
+    uniforms: { uHorizon: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vP; void main(){ vN = normalize(normalMatrix * normal); vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `varying vec3 vN; uniform float uHorizon; void main(){ float limb = pow(clamp(abs(vN.z), 0.0, 1.0), 0.45); vec3 core = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.96, 0.82), limb); vec3 low = vec3(1.0, 0.32, 0.08); gl_FragColor = vec4(mix(low, core, uHorizon), 1.0); }`,
+  });
+  const coronaMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color("#ffd2a2") }, uCover: { value: 0 } },
+    vertexShader: `varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `varying vec3 vN; uniform vec3 uColor; uniform float uCover; void main(){ float halo = pow(1.0 - clamp(abs(vN.z), 0.0, 1.0), 1.6); gl_FragColor = vec4(uColor, halo * (0.55 - uCover * 0.4)); }`,
+  });
+  const moonMat = new THREE.ShaderMaterial({
+    depthWrite: false,
+    fog: false,
+    uniforms: { uMap: { value: moonTexture() }, uSun: { value: new THREE.Vector3(1, 0, 0) } },
+    vertexShader: `varying vec3 vWorld; varying vec2 vUv; void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position,1.0); vWorld = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * world; }`,
+    fragmentShader: `varying vec3 vWorld; varying vec2 vUv; uniform sampler2D uMap; uniform vec3 uSun; void main(){ vec3 albedo = texture2D(uMap, vUv).rgb; float lit = smoothstep(-0.05, 0.18, dot(normalize(vWorld), normalize(uSun))); gl_FragColor = vec4(albedo * (0.05 + lit * 0.95), 1.0); }`,
+  });
+  const sun = celestialSphere(6.5, sunMat);
+  const corona = celestialSphere(22, coronaMat);
+  const moon = celestialSphere(8.2, moonMat);
+  const halo = celestialSphere(12, new THREE.MeshBasicMaterial({ color: "#b9c7d6", transparent: true, opacity: 0.16, depthWrite: false, fog: false }));
+  group.add(corona, sun, halo, moon);
 
   const starCount = 800;
   const starPos = new Float32Array(starCount * 3);
@@ -114,16 +166,26 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
     update(state, dt, time, playerX, playerY, playerZ) {
       group.position.set(playerX, playerY, playerZ);
       const cover = blendedCover(state);
-      const sunEl = THREE.MathUtils.degToRad(sunElevation(state.timeOfDay));
-      const sunAz = ((state.timeOfDay - 6) / 12) * Math.PI;
-      sun.position.set(Math.cos(sunAz) * 160, Math.max(28, Math.sin(sunEl) * 200), 150);
-      corona.position.copy(sun.position);
-      sun.visible = sunElevation(state.timeOfDay) > -2;
+      const frame = skyFrame(state.timeOfDay);
+      const place = (altitude: number, azimuth: number, distance: number) => {
+        const dir = bodyDirection(altitude, azimuth);
+        return new THREE.Vector3(dir.x, dir.y, dir.z).multiplyScalar(distance);
+      };
+      const sunPos = place(frame.sun.altitude, frame.sun.azimuth, 260);
+      sun.position.copy(sunPos);
+      corona.position.copy(sunPos);
+      sun.visible = frame.sun.altitude > -3;
       corona.visible = sun.visible;
-      const moonEl = THREE.MathUtils.degToRad(moonElevation(state.timeOfDay));
-      const moonAz = ((state.timeOfDay - 18) / 12) * Math.PI;
-      moon.position.set(Math.cos(moonAz) * 180, Math.max(40, Math.sin(moonEl) * 220), 160 + Math.sin(moonAz) * 40);
-      moon.visible = moonElevation(state.timeOfDay) > -2;
+      const horizon = Math.max(0, Math.min(1, (frame.sun.altitude + 2) / 12));
+      sunMat.uniforms.uHorizon.value = horizon;
+      coronaMat.uniforms.uColor.value.set(horizon < 0.45 ? "#ff7a32" : "#ffe0a4");
+      coronaMat.uniforms.uCover.value = cover;
+      const moonPos = place(frame.moon.altitude, frame.moon.azimuth, 240);
+      moon.position.copy(moonPos);
+      halo.position.copy(moonPos);
+      moon.visible = frame.moon.altitude > -2;
+      halo.visible = moon.visible;
+      moonMat.uniforms.uSun.value.copy(sunPos.clone().sub(moonPos).normalize());
       const starsOn = starVisibility(state.timeOfDay, cover);
       (stars.material as THREE.PointsMaterial).opacity = starsOn * (0.75 + Math.sin(time * 2.2) * 0.08);
 
@@ -133,9 +195,8 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
         cloud.visible = index < active;
         cloud.position.x += dt * (4 + cover * 8);
         if (cloud.position.x > 320) cloud.position.x = -320;
-        const hour = state.timeOfDay;
-        const dusk = hour < 7.5 || hour > 16.5;
-        const night = hour < 6 || hour > 19;
+        const dusk = frame.sun.altitude < 12 && frame.sun.altitude > -4;
+        const night = frame.sun.altitude < -4;
         const storm = weather === "overcast" || weather === "rainstorm" || weather === "light_rain";
         cloud.traverse((child) => {
           if (!(child instanceof THREE.Mesh)) return;
@@ -182,20 +243,18 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   };
 }
 
-export function skyPalette(timeOfDay: number, weather: WeatherState, cover: number) {
-  const hour = timeOfDay;
-  const night = hour < 5.5 || hour > 19.5;
-  const dawn = hour >= 5.5 && hour < 8;
-  const dusk = hour >= 17 && hour <= 19.5;
-  let top = night ? "#07101f" : dawn || dusk ? "#6d88b5" : "#6ea8d8";
-  let bottom = night ? "#152033" : dawn ? "#f0b48a" : dusk ? "#e89a78" : "#d7e6f2";
+export function skyPalette(sunAltitude: number, weather: WeatherState, cover: number) {
+  const night = sunAltitude < -6;
+  const twilight = sunAltitude < 6;
+  let top = night ? "#02040a" : twilight ? "#24344e" : "#6ea8d8";
+  let bottom = night ? "#070b14" : sunAltitude < 2 ? "#c45a32" : twilight ? "#d7a07a" : "#d7e6f2";
   if (cover > 0.6) {
-    top = night ? "#101826" : "#8ea0b0";
-    bottom = night ? "#1a2430" : "#c5d0d8";
+    top = night ? "#070b12" : "#6d7c8a";
+    bottom = night ? "#10161e" : "#b7c2ca";
   }
   if (weather === "misty_fog") {
     top = "#9aafc0";
     bottom = "#d5dee4";
   }
-  return { top, bottom, night, dawn, dusk };
+  return { top, bottom, night, dawn: sunAltitude > -2 && sunAltitude < 8, dusk: sunAltitude > -2 && sunAltitude < 8 };
 }
