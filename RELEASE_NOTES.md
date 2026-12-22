@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.18 — 2026-12-22
+
+World switching and deletion stay with the owner, and visitor sessions can no longer move the shared builder pose.
+
+### Summary
+v0.5.18 keeps the horizon ocean fix and tightens who can manage saved worlds or the shared player pose.
+
 ## v0.5.17 — 2026-12-22
 
 The sky is a smooth day, sunset, and night gradient again, with smaller distant clouds and softer rain.

@@ -45,6 +45,7 @@ const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const params = new URLSearchParams(location.search);
 const invite = params.get("invite") ?? "";
 let role = "builder";
+let owner = false;
 const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
 
 const renderer = new THREE.WebGLRenderer({
@@ -1167,43 +1168,45 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
     info.textContent = `${world.preset} · ${world.objectCount} objects · ${new Date(world.updatedAt).toLocaleString()}`;
     const actions = document.createElement("div");
     actions.className = "world-actions";
-    const open = document.createElement("button");
-    open.type = "button";
-    open.textContent = "Open";
-    open.onclick = async (event) => {
-      event.stopPropagation();
-      await api("/api/worlds/open", { id: world.id });
-      await enterActiveWorld();
-      ($("world-manager") as HTMLDialogElement).close();
-    };
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.textContent = "Rename";
-    rename.onclick = async (event) => {
-      event.stopPropagation();
-      const name = prompt("Rename world", world.name);
-      if (!name) return;
-      await api("/api/worlds/rename", { id: world.id, name });
-      await openWorldManager();
-    };
-    const dup = document.createElement("button");
-    dup.type = "button";
-    dup.textContent = "Duplicate";
-    dup.onclick = async (event) => {
-      event.stopPropagation();
-      await api("/api/worlds/duplicate", { id: world.id });
-      await openWorldManager();
-    };
-    const del = document.createElement("button");
-    del.type = "button";
-    del.textContent = "Delete";
-    del.onclick = async (event) => {
-      event.stopPropagation();
-      if (!confirm(`Delete ${world.name}?`)) return;
-      await api("/api/worlds/delete", { id: world.id });
-      await openWorldManager();
-    };
-    actions.append(open, rename, dup, del);
+    if (owner) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open";
+      open.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/open", { id: world.id });
+        await enterActiveWorld();
+        ($("world-manager") as HTMLDialogElement).close();
+      };
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.textContent = "Rename";
+      rename.onclick = async (event) => {
+        event.stopPropagation();
+        const name = prompt("Rename world", world.name);
+        if (!name) return;
+        await api("/api/worlds/rename", { id: world.id, name });
+        await openWorldManager();
+      };
+      const dup = document.createElement("button");
+      dup.type = "button";
+      dup.textContent = "Duplicate";
+      dup.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/duplicate", { id: world.id });
+        await openWorldManager();
+      };
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Delete";
+      del.onclick = async (event) => {
+        event.stopPropagation();
+        if (!confirm(`Delete ${world.name}?`)) return;
+        await api("/api/worlds/delete", { id: world.id });
+        await openWorldManager();
+      };
+      actions.append(open, rename, dup, del);
+    }
     meta.append(title, info, actions);
     card.append(meta);
     card.onclick = async () => {
@@ -1216,6 +1219,10 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
 }
 
 async function closeWorld() {
+  if (!owner) {
+    await openWorldManager();
+    return;
+  }
   await api("/api/worlds/close", { thumbnail: captureThumb() });
   await openWorldManager();
 }
@@ -1225,7 +1232,11 @@ async function boot() {
   $("mcp-url").textContent = `${location.origin}/mcp`;
   const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
   role = session.role;
+  owner = session.owner === true;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
+  ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
+  ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
+  ($("new-world-form") as HTMLFormElement).hidden = !owner;
   const version = await api("/api/version");
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");
@@ -1256,17 +1267,19 @@ async function boot() {
   const tokenWrap = $("mcp-token-wrap");
   copy.hidden = session.owner !== true;
   tokenWrap.hidden = session.owner !== true;
-  if (session.owner) {
-    try {
-      const payload = await api("/api/mcp-token");
-      tokenField.value = payload.token ?? "";
-    } catch {
-      $("mcp-copy-status").textContent = "Could not load MCP token";
-    }
-  }
+  tokenField.value = "";
+  tokenField.placeholder = session.owner ? "Hidden until copied" : "";
+  tokenField.readOnly = true;
   if (session.owner) await renderGrants();
   copy.onclick = async () => {
-    const value = tokenField.value;
+    let value = "";
+    try {
+      const payload = await api("/api/mcp-token");
+      value = payload.token ?? "";
+    } catch {
+      $("mcp-copy-status").textContent = "Could not load MCP token";
+      return;
+    }
     if (!value) {
       $("mcp-copy-status").textContent = "No MCP token set";
       return;
@@ -1388,6 +1401,7 @@ function bindUi() {
   $("btn-close-world").onclick = () => closeWorld();
   $("new-world-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (!owner) return;
     const name = ($("new-world-name") as HTMLInputElement).value;
     const preset = ($("new-world-preset") as HTMLSelectElement).value;
     await api("/api/worlds", { name, preset });
@@ -1700,6 +1714,7 @@ const xrSystem = createXrSystem({
     await api("/api/redo", {});
   },
   cycleWorld: async () => {
+    if (!owner) return;
     const data = await api("/api/worlds");
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
