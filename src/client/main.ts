@@ -1261,40 +1261,10 @@ async function boot() {
   const notes = await api("/api/release-notes");
   $("notes-body").textContent = notes.markdown;
   const mcp = await api("/api/mcp-info");
-  $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
-  const copy = $("btn-copy-mcp") as HTMLButtonElement;
-  const tokenField = $("mcp-token-field") as HTMLInputElement;
-  const tokenWrap = $("mcp-token-wrap");
-  copy.hidden = session.owner !== true;
-  tokenWrap.hidden = session.owner !== true;
-  tokenField.value = "";
-  tokenField.placeholder = session.owner ? "Hidden until copied" : "";
-  tokenField.readOnly = true;
+  $("mcp-auth-state").textContent = mcp.auth === "bearer"
+    ? "The MCP bearer token is configured server-side in app secrets and is never sent to the browser."
+    : "Local/dev mode: MCP is open on this origin.";
   if (session.owner) await renderGrants();
-  copy.onclick = async () => {
-    let value = "";
-    try {
-      const payload = await api("/api/mcp-token");
-      value = payload.token ?? "";
-    } catch {
-      $("mcp-copy-status").textContent = "Could not load MCP token";
-      return;
-    }
-    if (!value) {
-      $("mcp-copy-status").textContent = "No MCP token set";
-      return;
-    }
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-      else throw new Error("clipboard unavailable");
-    } catch {
-      tokenField.focus();
-      tokenField.select();
-      document.execCommand("copy");
-    }
-    $("mcp-copy-status").textContent = "Copied!";
-    copy.textContent = "Copied!";
-  };
   connectSocket();
   bindMoveRing();
   bindInteractBar();

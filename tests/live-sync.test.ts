@@ -56,7 +56,7 @@ describe("live sync", () => {
       await waitFor(`http://127.0.0.1:${portA}/api/health`);
       await waitFor(`http://127.0.0.1:${portB}/api/health`);
       const health = await fetch(`http://127.0.0.1:${portA}/api/health`).then((res) => res.json()) as Record<string, unknown>;
-      expect(health).toEqual({ ok: true, version: "0.5.18" });
+      expect(health).toEqual({ ok: true, version: "0.5.19" });
 
       const session = await fetch(`http://127.0.0.1:${portA}/api/session`);
       const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0];

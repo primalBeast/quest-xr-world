@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.18**
+Current version: **0.5.19**
 
 ## What you get
 
@@ -33,7 +33,7 @@ npm start
 
 1. Open **Connect MCP** in the app and copy the `/mcp` URL.
 2. Point a Streamable HTTP MCP client at that URL.
-3. If `MCP_BEARER_TOKEN` is set in app secrets, send `Authorization: Bearer <token>`.
+3. If `MCP_BEARER_TOKEN` is set in app secrets, send `Authorization: Bearer <token>`. The app never displays or returns that secret.
 4. Call `tools/list`, then tools such as `add_object`, `set_environment`, or `capture_viewpoint`.
 
 Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. The published app uses Postgres so placed objects stay put after restarts.

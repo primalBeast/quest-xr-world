@@ -767,16 +767,6 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { revoked });
     return true;
   }
-  if (url.pathname === "/api/mcp-token" && req.method === "GET") {
-    const identity = await getIdentity(req);
-    const session = readSession(req);
-    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
-      json(res, 403, { error: "owner only" });
-      return true;
-    }
-    json(res, 200, { token: mcpToken() });
-    return true;
-  }
   if (url.pathname === "/api/mcp-info" && req.method === "GET") {
     json(res, 200, {
       endpoint: "/mcp",

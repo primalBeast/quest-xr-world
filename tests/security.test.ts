@@ -81,7 +81,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.18");
+    expect(health.version).toBe("0.5.19");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -100,6 +100,19 @@ describe("live server locks", () => {
     const ownerSession = await fetch(`http://127.0.0.1:${port}/api/session`);
     const ownerCookie = (ownerSession.headers.get("set-cookie") ?? "").split(";")[0];
     expect(ownerCookie.startsWith("qxr_session=")).toBe(true);
+    const tokenGone = await fetch(`http://127.0.0.1:${port}/api/mcp-token`, { headers: { cookie: ownerCookie } });
+    expect(tokenGone.status).toBe(404);
+    const tokenGoneBody = await tokenGone.text();
+    expect(tokenGoneBody).not.toContain("test-mcp-token");
+    const publicBodies = await Promise.all([
+      fetch(`http://127.0.0.1:${port}/api/mcp-info`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/version`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/session`, { headers: { cookie: ownerCookie } }).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/release-notes`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/`).then((res) => res.text()),
+    ]);
+    for (const body of publicBodies) expect(body).not.toContain("test-mcp-token");
     const invite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: ownerCookie },
