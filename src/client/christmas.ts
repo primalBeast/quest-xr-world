@@ -58,11 +58,14 @@ function cottage(x: number, z: number, y: number, rot: number): THREE.Group {
   group.position.set(x, y, z);
   group.rotation.y = rot;
   group.traverse((child) => {
-    if (child instanceof THREE.Mesh) {
-      child.castShadow = true;
-      child.receiveShadow = true;
-    }
+    if (!(child instanceof THREE.Mesh)) return;
+    const tiny = child.geometry.type === "ConeGeometry" || child.geometry.type === "TorusGeometry";
+    child.castShadow = !tiny && child !== door;
+    child.receiveShadow = true;
+    child.matrixAutoUpdate = false;
+    child.updateMatrix();
   });
+  group.matrixAutoUpdate = true;
   return group;
 }
 
@@ -141,7 +144,10 @@ function heroTree(x: number, z: number, y: number): THREE.Group {
   group.add(star);
   group.position.set(x, y, z);
   group.traverse((child) => {
-    if (child instanceof THREE.Mesh) child.castShadow = true;
+    if (!(child instanceof THREE.Mesh)) return;
+    child.castShadow = child.geometry.type !== "SphereGeometry" && child.geometry.type !== "OctahedronGeometry";
+    child.matrixAutoUpdate = false;
+    child.updateMatrix();
   });
   return group;
 }
@@ -236,14 +242,22 @@ export function buildChristmasVillage(
   return { group, snow, flames, smoke, lights };
 }
 
-export function updateChristmas(world: ChristmasWorld, time: number, dt: number): void {
+export function updateChristmas(world: ChristmasWorld, time: number, dt: number, playerX = 0, playerZ = 0, presenting = false): void {
+  const near = Math.hypot(playerX - 6, playerZ - 158) < 70;
+  world.group.visible = true;
+  world.snow.visible = near;
+  for (const light of world.lights) light.visible = near && !presenting;
+  if (!near) return;
   world.flames.forEach((flame, index) => {
+    flame.matrixAutoUpdate = true;
     flame.scale.y = 0.85 + Math.sin(time * 9 + index) * 0.18;
     flame.rotation.y += dt * 1.4;
   });
-  world.lights.forEach((light, index) => {
-    light.intensity = 2.1 + Math.sin(time * 11 + index) * 0.5;
-  });
+  if (!presenting) {
+    world.lights.forEach((light, index) => {
+      light.intensity = 2.1 + Math.sin(time * 11 + index) * 0.5;
+    });
+  }
   for (const puff of world.smoke) {
     const pos = puff.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {

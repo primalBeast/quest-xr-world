@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.16 — 2026-12-22
+
+Quest VR stays smoother by cutting stereo shadow cost, per-frame sky math, and controller raycast work.
+
+### Summary
+v0.5.16 keeps the grounded Quest controls and day/night world, and tunes the headset renderer so walking and teleporting hitch less.
+
 ## v0.5.15 — 2026-12-22
 
 Quest VR stays on the ground, walks the right way, and can teleport.

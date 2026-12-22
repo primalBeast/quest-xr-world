@@ -1,0 +1,68 @@
+export const XR_FOVEATION = 1;
+export const XR_FRAMEBUFFER_SCALE = 0.85;
+export const XR_SHADOW_MAP_SIZE = 1024;
+export const DESKTOP_SHADOW_MAP_SIZE = 2048;
+export const XR_SHADOW_SPAN = 32;
+export const DESKTOP_SHADOW_SPAN = 65;
+export const ATMOSPHERE_INTERVAL_MS = 200;
+export const HUD_INTERVAL_MS = 400;
+export const XR_RAY_RANGE = 14;
+export const DEBRIS_SLEEP_SPEED = 0.08;
+export const DEBRIS_SLEEP_SECONDS = 0.4;
+
+export type ShadowKind = "terrain" | "structure" | "foliage" | "decor" | "particle" | "cloud" | "debris";
+
+export interface XrQuality {
+  presenting: boolean;
+  foveation: number;
+  framebufferScale: number;
+  shadowMapSize: number;
+  shadowSpan: number;
+  softShadows: boolean;
+  pixelRatio: number;
+}
+
+export function due(now: number, last: number, intervalMs: number): boolean {
+  return now - last >= intervalMs;
+}
+
+export function xrQuality(presenting: boolean, desktopPixelRatio = 1.75): XrQuality {
+  if (presenting) {
+    return {
+      presenting: true,
+      foveation: XR_FOVEATION,
+      framebufferScale: XR_FRAMEBUFFER_SCALE,
+      shadowMapSize: XR_SHADOW_MAP_SIZE,
+      shadowSpan: XR_SHADOW_SPAN,
+      softShadows: false,
+      pixelRatio: 1,
+    };
+  }
+  return {
+    presenting: false,
+    foveation: 0,
+    framebufferScale: XR_FRAMEBUFFER_SCALE,
+    shadowMapSize: DESKTOP_SHADOW_MAP_SIZE,
+    shadowSpan: DESKTOP_SHADOW_SPAN,
+    softShadows: true,
+    pixelRatio: desktopPixelRatio,
+  };
+}
+
+export function shouldCastShadow(kind: ShadowKind, presenting: boolean): boolean {
+  if (kind === "particle" || kind === "cloud" || kind === "decor" || kind === "debris" || kind === "terrain") return false;
+  if (presenting && kind === "foliage") return false;
+  return kind === "structure" || kind === "foliage";
+}
+
+export function bodyAsleep(speed: number, settledFor: number): boolean {
+  return speed < DEBRIS_SLEEP_SPEED && settledFor >= DEBRIS_SLEEP_SECONDS;
+}
+
+export function withinRayRange(distance: number, range = XR_RAY_RANGE): boolean {
+  return distance <= range;
+}
+
+export function quantizeHour(timeOfDay: number, stepsPerHour = 120): number {
+  return Math.round(timeOfDay * stepsPerHour) / stepsPerHour;
+}

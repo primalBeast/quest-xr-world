@@ -29,6 +29,13 @@ import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, st
 import { bodyDirection } from "../shared/ephemeris.ts";
 import { createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
+import {
+  ATMOSPHERE_INTERVAL_MS,
+  XR_FRAMEBUFFER_SCALE,
+  due,
+  shouldCastShadow,
+  xrQuality,
+} from "../shared/xrPerf.ts";
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
@@ -44,10 +51,12 @@ const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: !mobile,
   alpha: false,
-  preserveDrawingBuffer: true,
+  preserveDrawingBuffer: false,
   powerPreference: "high-performance",
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75));
+const desktopPixelRatio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75);
+renderer.setPixelRatio(desktopPixelRatio);
+renderer.xr.setFramebufferScaleFactor(XR_FRAMEBUFFER_SCALE);
 renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -64,12 +73,14 @@ renderer.xr.addEventListener("sessionstart", () => {
   xrRig.position.set(player.x - origin.x, groundY(player.x, player.z), player.z - origin.z);
   xrRig.rotation.set(0, player.yaw, 0);
   avatar.visible = false;
+  applyXrPresentation(true);
 });
 renderer.xr.addEventListener("sessionend", () => {
   xrRig.position.set(0, 0, 0);
   xrRig.rotation.set(0, 0, 0);
   standOnGround();
   avatar.visible = rig.mode === "third";
+  applyXrPresentation(false);
 });
 
 const xrRig = new THREE.Group();
@@ -85,7 +96,8 @@ const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
 sun.castShadow = true;
-const shadowSpan = 65;
+let shadowSpan = 65;
+let shadowMapSize = 2048;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.near = 8;
 sun.shadow.camera.far = 320;
@@ -135,9 +147,11 @@ scene.environment = envRT.texture;
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
-const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 80, 80), waterMaterial);
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
+ocean.matrixAutoUpdate = false;
 ocean.rotation.x = -Math.PI / 2;
-ocean.receiveShadow = true;
+ocean.receiveShadow = false;
+ocean.castShadow = false;
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
 scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
@@ -233,6 +247,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
+  mesh.updateMatrix();
   if (object.props.open) {
     const leaf = mesh.getObjectByName("door-leaf");
     if (leaf) leaf.rotation.y = -1.2;
@@ -282,7 +297,10 @@ function hotSyncObjects(next: WorldState) {
       continue;
     }
     const mesh = makeObjectMesh(object);
-    if (mesh) objectGroup.add(mesh);
+    if (mesh) {
+      freezeStatic(mesh);
+      objectGroup.add(mesh);
+    }
   }
 }
 
@@ -304,7 +322,43 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   adoptServerAtmosphere();
   applyEnvironment();
   fillTemplates();
-  drawMap();
+  if (!renderer.xr.isPresenting) drawMap();
+}
+
+function freezeStatic(root: THREE.Object3D) {
+  root.traverse((child) => {
+    if (child.userData.anim || child.name === "rowboat" || child.name === "door-leaf") return;
+    child.matrixAutoUpdate = false;
+    child.updateMatrix();
+  });
+}
+
+function applyShadowQuality(presenting: boolean) {
+  for (const child of vegGroup.children) {
+    if (!(child instanceof THREE.InstancedMesh)) continue;
+    child.castShadow = shouldCastShadow(child.userData.foliage === true ? "foliage" : child.userData.structure === true ? "structure" : "decor", presenting);
+  }
+}
+
+function applyXrPresentation(presenting: boolean) {
+  const quality = xrQuality(presenting, desktopPixelRatio);
+  renderer.setPixelRatio(quality.pixelRatio);
+  renderer.xr.setFoveation(quality.foveation);
+  renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  shadowMapSize = quality.shadowMapSize;
+  shadowSpan = quality.shadowSpan;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  sun.shadow.camera.left = -shadowSpan;
+  sun.shadow.camera.right = shadowSpan;
+  sun.shadow.camera.top = shadowSpan;
+  sun.shadow.camera.bottom = -shadowSpan;
+  sun.shadow.camera.updateProjectionMatrix();
+  applyShadowQuality(presenting);
+  applyEnvironment();
 }
 
 function applyEnvironment(lightning = 0) {
@@ -314,7 +368,7 @@ function applyEnvironment(lightning = 0) {
   const sourceAlt = useMoon ? snap.moonAltitude : snap.sunAltitude;
   const sourceAz = useMoon ? snap.moonAzimuth : snap.sunAzimuth;
   const toward = bodyDirection(Math.max(sourceAlt, 6), sourceAz);
-  const texel = (shadowSpan * 2) / 2048;
+  const texel = (shadowSpan * 2) / shadowMapSize;
   const sx = Math.round((player.x - origin.x) / texel) * texel;
   const sz = Math.round((player.z - origin.z) / texel) * texel;
   sun.target.position.set(sx, 0, sz);
@@ -337,10 +391,13 @@ function applyEnvironment(lightning = 0) {
   top.uniforms.top.value.set(palette.top);
   top.uniforms.bottom.value.set(palette.bottom);
   (scene.fog as THREE.FogExp2).color.set(palette.bottom);
-  const badge = document.getElementById("sky-badge");
-  if (badge) {
-    const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
-    badge.textContent = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
+  if (!renderer.xr.isPresenting) {
+    const badge = document.getElementById("sky-badge");
+    if (badge) {
+      const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
+      const text = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
+      if (badge.textContent !== text) badge.textContent = text;
+    }
   }
 }
 
@@ -383,7 +440,10 @@ function rebuildObjects() {
   objectGroup.clear();
   for (const object of state.objects) {
     const mesh = makeObjectMesh(object);
-    if (mesh) objectGroup.add(mesh);
+    if (mesh) {
+      freezeStatic(mesh);
+      objectGroup.add(mesh);
+    }
   }
 }
 
@@ -392,7 +452,10 @@ function rebuildWater() {
   const allPoints: Vec3[] = [];
   for (const path of waterPaths) {
     const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), streamMaterial);
-    ribbon.receiveShadow = true;
+    ribbon.receiveShadow = false;
+    ribbon.castShadow = false;
+    ribbon.matrixAutoUpdate = false;
+    ribbon.updateMatrix();
     waterGroup.add(ribbon);
     allPoints.push(...path.points);
     if (path.basin) {
@@ -425,6 +488,8 @@ function refreshChunks(force = false) {
       const mesh = new THREE.Mesh(geometry, terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
@@ -485,8 +550,13 @@ function rebuildVegetation() {
         const local = child.matrixWorld.clone().premultiply(dummy.matrix);
         mesh.setMatrixAt(index, local);
       });
-      mesh.castShadow = true;
+      const foliage = child.name === "foliage";
+      mesh.userData.foliage = foliage;
+      mesh.userData.structure = !foliage;
+      mesh.castShadow = shouldCastShadow(foliage ? "foliage" : "structure", renderer.xr.isPresenting);
       mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       mesh.instanceMatrix.needsUpdate = true;
       vegGroup.add(mesh);
     });
@@ -660,6 +730,10 @@ function rebuildGroundDetail() {
     matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
     mesh.castShadow = false;
     mesh.receiveShadow = true;
+    mesh.userData.foliage = false;
+    mesh.userData.structure = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     vegGroup.add(mesh);
   };
   addInstances(tufts, new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 }));
@@ -987,6 +1061,9 @@ function captureThumb(): string {
   renderer.render(scene, camera);
   return canvas.toDataURL("image/jpeg", 0.55);
 }
+
+let lastAtmosphereAt = 0;
+let lastLightning = 0;
 
 async function renderGrants() {
   const list = $("grant-list");
@@ -1472,7 +1549,10 @@ function tickMove(dt: number) {
   else if (keys.has("Space")) player.y += speed;
   else if (keys.has("ShiftLeft")) player.y -= speed;
   maybeShiftOrigin();
-  $("status-pos").textContent = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+  if (!renderer.xr.isPresenting) {
+    const pos = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+    if ($("status-pos").textContent !== pos) $("status-pos").textContent = pos;
+  }
 }
 
 addEventListener("keydown", (event) => {
@@ -1567,6 +1647,17 @@ const xrSystem = createXrSystem({
     return object?.props.grabbable === true || object?.templateId === "crate" || object?.templateId === "granite-rock";
   },
   interactRoots: () => [christmasGroup, vegGroup],
+  raycastGround: (ox, oy, oz, dx, dy, dz) => {
+    for (let step = 1; step <= 48; step += 1) {
+      const dist = step * 0.45;
+      const x = ox + dx * dist;
+      const y = oy + dy * dist;
+      const z = oz + dz * dist;
+      const ground = groundY(x + origin.x, z + origin.z);
+      if (y <= ground + 0.08) return { x, y: ground, z, distance: dist };
+    }
+    return null;
+  },
   localFloor: () => xrLocalFloor,
   playInteract: async (id) => {
     const object = state?.objects.find((item) => item.id === id);
@@ -1885,16 +1976,26 @@ renderer.setAnimationLoop((time) => {
   waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
   waterMaterial.uniforms.uSunDir.value.copy(sun.position).normalize();
   const boat = objectGroup.getObjectByName("rowboat");
-  if (boat) boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
+  if (boat) {
+    boat.matrixAutoUpdate = true;
+    boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
+  }
   const cam = camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
   const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z);
-  applyEnvironment(skyNow.lightning);
+  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02;
+  if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
+    applyEnvironment(skyNow.lightning);
+    lastAtmosphereAt = time;
+    lastLightning = skyNow.lightning;
+  } else if (skyNow.lightning > 0) {
+    renderer.toneMappingExposure = atmosphereSnapshot(atmosphere).exposure + skyNow.lightning * 0.35;
+  }
   setTreeWind(clock * skyNow.wind);
-  if (christmasWorld) updateChristmas(christmasWorld, clock, dt);
-  animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
+  if (christmasWorld) updateChristmas(christmasWorld, clock, dt, player.x, player.z, renderer.xr.isPresenting);
+  if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
   debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
     const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
@@ -1902,7 +2003,10 @@ renderer.setAnimationLoop((time) => {
   });
   if (heldId) {
     const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
-    if (held) held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
+    if (held) {
+      held.matrixAutoUpdate = true;
+      held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
+    }
   }
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
@@ -1911,7 +2015,7 @@ renderer.setAnimationLoop((time) => {
   mapTimer += dt;
   poseTimer += dt;
   if (stick.x || stick.y) sendPose();
-  if (mapTimer > 0.35 && mode === "building") {
+  if (!renderer.xr.isPresenting && mapTimer > 0.35 && mode === "building") {
     drawMap();
     mapTimer = 0;
   }

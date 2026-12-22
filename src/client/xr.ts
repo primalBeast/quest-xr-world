@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, faceButtonAction, groundedRigY, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
+import { withinRayRange } from "../shared/xrPerf.ts";
 
 type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
 type Mode = "building" | "playing";
@@ -43,6 +44,7 @@ export interface XrContext {
   restoreWorld: () => Promise<void>;
   isGrabbable: (objectId: string) => boolean;
   interactRoots: () => THREE.Object3D[];
+  raycastGround: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => { x: number; y: number; z: number; distance: number } | null;
   localFloor: () => boolean;
   moveSelected: (position: { x: number; y: number; z: number }, yaw?: number) => Promise<void>;
   duplicateSelected: () => Promise<void>;
@@ -109,8 +111,11 @@ export function createXrSystem(ctx: XrContext) {
   menu.name = "vr-tool-menu";
   ctx.scene.add(menu);
 
+  const teleportPositions = new Float32Array(26 * 3);
+  const teleportGeometry = new THREE.BufferGeometry();
+  teleportGeometry.setAttribute("position", new THREE.BufferAttribute(teleportPositions, 3));
   const teleportLine = new THREE.Line(
-    new THREE.BufferGeometry(),
+    teleportGeometry,
     new THREE.LineBasicMaterial({ color: 0x8fe0c2 }),
   );
   const teleportRing = new THREE.Mesh(
@@ -126,6 +131,18 @@ export function createXrSystem(ctx: XrContext) {
   let snapArmed = true;
   let teleportTarget: THREE.Vector3 | null = null;
   let hoverButton: string | null = null;
+  let lastHoverDrawn: string | null = null;
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  const scratchForward = new THREE.Vector3();
+  const scratchFoot = new THREE.Vector3();
+  const scratchPos = new THREE.Vector3();
+  const scratchDir = new THREE.Vector3();
+  const scratchQuat = new THREE.Quaternion();
+  const teleportHit = new THREE.Vector3();
+  const rayTargets: THREE.Object3D[] = [];
+  const groundHit = { object: null as THREE.Object3D | null, point: new THREE.Vector3(), distance: 0 };
   const highlight = new THREE.BoxHelper(new THREE.Object3D(), 0x8fe0c2);
   highlight.visible = false;
   ctx.scene.add(highlight);
@@ -212,17 +229,38 @@ export function createXrSystem(ctx: XrContext) {
     void actuator?.pulse?.(0.35, 30);
   }
 
+  function collectRayTargets(origin: THREE.Vector3) {
+    rayTargets.length = 0;
+    const consider = (object: THREE.Object3D) => {
+      const dx = object.position.x - origin.x;
+      const dz = object.position.z - origin.z;
+      if (!withinRayRange(Math.hypot(dx, dz) + 2)) return;
+      rayTargets.push(object);
+    };
+    for (const child of ctx.objectGroup.children) consider(child);
+    for (const root of ctx.interactRoots()) {
+      for (const child of root.children) rayTargets.push(child);
+    }
+    return rayTargets;
+  }
+
   function raycast(controller: THREE.Object3D) {
-    const raycaster = new THREE.Raycaster();
-    const origin = new THREE.Vector3();
-    const direction = new THREE.Vector3(0, 0, -1);
     ctx.xrRig.updateMatrixWorld(true);
     controller.updateMatrixWorld(true);
-    origin.setFromMatrixPosition(controller.matrixWorld);
-    direction.set(0, 0, -1).transformDirection(controller.matrixWorld);
+    rayOrigin.setFromMatrixPosition(controller.matrixWorld);
+    rayDir.set(0, 0, -1).transformDirection(controller.matrixWorld);
+    raycaster.set(rayOrigin, rayDir);
     const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
-    const hits = raycaster.intersectObjects([...ctx.interactRoots(), ...ctx.objectGroup.children, ...ctx.terrainGroup.children], true);
-    return { menuHit: menuHits[0] ?? null, hit: hits[0] ?? null, origin, direction };
+    const hits = raycaster.intersectObjects(collectRayTargets(rayOrigin), true);
+    const objectHit = hits[0] ?? null;
+    const ground = ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
+    let hit: { object: THREE.Object3D | null; point: THREE.Vector3; distance: number } | null = objectHit;
+    if (ground && (!hit || ground.distance < hit.distance)) {
+      groundHit.point.set(ground.x, ground.y, ground.z);
+      groundHit.distance = ground.distance;
+      hit = groundHit;
+    }
+    return { menuHit: menuHits[0] ?? null, hit, origin: rayOrigin, direction: rayDir };
   }
 
   function objectIdFrom(object: THREE.Object3D | null): string | null {
@@ -241,11 +279,11 @@ export function createXrSystem(ctx: XrContext) {
     }
     if (!hit) return;
     const origin = ctx.getOrigin();
-    const point = hit.point.clone();
+    const point = hit.point;
     const id = objectIdFrom(hit.object);
     if (id) {
-      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(state.controller.getWorldQuaternion(new THREE.Quaternion()));
-      await ctx.applyForce(id, "punch", 16, { x: dir.x, y: dir.y, z: dir.z });
+      scratchDir.set(0, 0, -1).applyQuaternion(state.controller.getWorldQuaternion(scratchQuat));
+      await ctx.applyForce(id, "punch", 16, { x: scratchDir.x, y: scratchDir.y, z: scratchDir.z });
       return;
     }
     landOn(point.x, point.z);
@@ -284,8 +322,9 @@ export function createXrSystem(ctx: XrContext) {
     const id = state.grabId;
     state.grabId = null;
     const speed = state.velocity.length();
-    const dir = state.velocity.lengthSq() > 0.01 ? state.velocity.clone().normalize() : new THREE.Vector3(0, 0.2, -1);
-    await ctx.applyForce(id, "throw", Math.max(12, speed * 8), { x: dir.x, y: Math.max(0.15, dir.y), z: dir.z });
+    if (state.velocity.lengthSq() > 0.01) scratchDir.copy(state.velocity).normalize();
+    else scratchDir.set(0, 0.2, -1);
+    await ctx.applyForce(id, "throw", Math.max(12, speed * 8), { x: scratchDir.x, y: Math.max(0.15, scratchDir.y), z: scratchDir.z });
   }
 
   function buttonAt(uv?: THREE.Vector2): string | null {
@@ -366,30 +405,35 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   function updateTeleport(controller: THREE.Object3D) {
-    const origin = new THREE.Vector3();
-    const velocity = new THREE.Vector3(0, 0, -6);
     ctx.xrRig.updateMatrixWorld(true);
     controller.updateMatrixWorld(true);
-    origin.setFromMatrixPosition(controller.matrixWorld);
-    velocity.set(0, 0, -6).transformDirection(controller.matrixWorld);
-    const points: THREE.Vector3[] = [];
-    const pos = origin.clone();
+    rayOrigin.setFromMatrixPosition(controller.matrixWorld);
+    scratchDir.set(0, 0, -6).transformDirection(controller.matrixWorld);
+    scratchPos.copy(rayOrigin);
     teleportTarget = null;
+    let count = 0;
     for (let i = 0; i < 24; i++) {
-      points.push(pos.clone());
-      velocity.y -= 0.35;
-      pos.add(velocity.clone().multiplyScalar(0.08));
-      const worldX = pos.x + ctx.getOrigin().x;
-      const worldZ = pos.z + ctx.getOrigin().z;
-      if (pos.y <= ctx.groundY(worldX, worldZ)) {
-        pos.y = ctx.groundY(worldX, worldZ);
-        points.push(pos.clone());
-        teleportTarget = pos.clone();
+      teleportPositions[count * 3] = scratchPos.x;
+      teleportPositions[count * 3 + 1] = scratchPos.y;
+      teleportPositions[count * 3 + 2] = scratchPos.z;
+      count += 1;
+      scratchDir.y -= 0.35;
+      scratchPos.addScaledVector(scratchDir, 0.08);
+      const worldX = scratchPos.x + ctx.getOrigin().x;
+      const worldZ = scratchPos.z + ctx.getOrigin().z;
+      if (scratchPos.y <= ctx.groundY(worldX, worldZ)) {
+        scratchPos.y = ctx.groundY(worldX, worldZ);
+        teleportPositions[count * 3] = scratchPos.x;
+        teleportPositions[count * 3 + 1] = scratchPos.y;
+        teleportPositions[count * 3 + 2] = scratchPos.z;
+        count += 1;
+        teleportHit.copy(scratchPos);
+        teleportTarget = teleportHit;
         break;
       }
     }
-    teleportLine.geometry.dispose();
-    teleportLine.geometry = new THREE.BufferGeometry().setFromPoints(points);
+    teleportGeometry.setDrawRange(0, count);
+    teleportGeometry.attributes.position.needsUpdate = true;
     teleportLine.visible = true;
     if (teleportTarget) {
       teleportRing.position.copy(teleportTarget);
@@ -431,11 +475,10 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   function headForward() {
-    const forward = new THREE.Vector3();
-    ctx.camera.getWorldDirection(forward);
-    forward.y = 0;
-    if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
-    return forward.normalize();
+    ctx.camera.getWorldDirection(scratchForward);
+    scratchForward.y = 0;
+    if (scratchForward.lengthSq() < 1e-6) scratchForward.set(0, 0, -1);
+    return scratchForward.normalize();
   }
 
   function landOn(sceneX: number, sceneZ: number) {
@@ -572,8 +615,9 @@ export function createXrSystem(ctx: XrContext) {
     const origin = ctx.getOrigin();
     ctx.xrRig.updateMatrixWorld(true);
     const head = headsetLocal();
-    const foot = new THREE.Vector3(head.x, 0, head.z);
-    ctx.xrRig.localToWorld(foot);
+    scratchFoot.set(head.x, 0, head.z);
+    ctx.xrRig.localToWorld(scratchFoot);
+    const foot = scratchFoot;
     const worldX = foot.x + origin.x;
     const worldZ = foot.z + origin.z;
     const ground = ctx.groundY(worldX, worldZ);
@@ -586,11 +630,14 @@ export function createXrSystem(ctx: XrContext) {
       const grip = controllers[0].grip;
       grip.getWorldPosition(menu.position);
       menu.position.y += 0.08;
-      menu.quaternion.copy(grip.getWorldQuaternion(new THREE.Quaternion()));
+      menu.quaternion.copy(grip.getWorldQuaternion(scratchQuat));
       menu.rotateY(Math.PI);
       const hover = raycast(controllers[1].controller).menuHit;
       hoverButton = hover ? buttonAt(hover.uv) : null;
-      drawMenu();
+      if (hoverButton !== lastHoverDrawn) {
+        lastHoverDrawn = hoverButton;
+        drawMenu();
+      }
     }
 
     controllers.forEach((state, index) => {
@@ -609,12 +656,11 @@ export function createXrSystem(ctx: XrContext) {
       if (state.selecting && (ctx.getTool() === "raise" || ctx.getTool() === "lower" || ctx.getTool() === "smooth")) {
         void handleTrigger(state, true);
       }
-      const nowPos = new THREE.Vector3();
-      state.controller.getWorldPosition(nowPos);
-      if (state.lastPos.lengthSq() > 0 && dt > 0) state.velocity.copy(nowPos).sub(state.lastPos).multiplyScalar(1 / dt);
-      state.lastPos.copy(nowPos);
+      state.controller.getWorldPosition(scratchPos);
+      if (state.lastPos.lengthSq() > 0 && dt > 0) state.velocity.copy(scratchPos).sub(state.lastPos).multiplyScalar(1 / dt);
+      state.lastPos.copy(scratchPos);
       if (state.velocity.length() > 2.4) {
-        const punch = raycast(state.controller).hit;
+        const punch = hit;
         const punchId = punch && punch.distance < 1.1 ? objectIdFrom(punch.object) : null;
         if (punchId && performance.now() - state.lastToolAt > 280) {
           state.lastToolAt = performance.now();
@@ -624,12 +670,11 @@ export function createXrSystem(ctx: XrContext) {
       if (state.grabId) {
         const object = ctx.objectGroup.children.find((child) => child.userData.objectId === state.grabId);
         if (object) {
-          const pos = new THREE.Vector3();
-          const dir = new THREE.Vector3(0, 0, -1);
-          state.controller.getWorldPosition(pos);
-          dir.applyQuaternion(state.controller.getWorldQuaternion(new THREE.Quaternion()));
-          pos.add(dir.multiplyScalar(state.grabDistance));
-          object.position.copy(pos);
+          object.matrixAutoUpdate = true;
+          state.controller.getWorldPosition(scratchPos);
+          scratchDir.set(0, 0, -1).applyQuaternion(state.controller.getWorldQuaternion(scratchQuat));
+          scratchPos.addScaledVector(scratchDir, state.grabDistance);
+          object.position.copy(scratchPos);
         }
       }
       void index;

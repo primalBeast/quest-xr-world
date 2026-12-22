@@ -2,11 +2,11 @@ import * as THREE from "three";
 import {
   blendedCover,
   skyFrame,
-  starVisibility,
   type AtmosphereState,
   type WeatherState,
 } from "../shared/atmosphere.ts";
 import { bodyDirection } from "../shared/ephemeris.ts";
+import { quantizeHour } from "../shared/xrPerf.ts";
 
 export interface SkyRig {
   group: THREE.Group;
@@ -109,26 +109,46 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 2.8, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false, sizeAttenuation: false }));
   group.add(stars);
 
-  const clouds: THREE.Group[] = [];
-  for (let i = 0; i < 22; i++) {
-    const cloud = new THREE.Group();
-    const puffs = 4 + (i % 3);
-    for (let p = 0; p < puffs; p++) {
-      const puff = new THREE.Mesh(
-        new THREE.SphereGeometry(14 + (p % 3) * 5, 8, 6),
-        new THREE.MeshBasicMaterial({ color: "#f4f7fb", transparent: true, opacity: 0.82, depthWrite: false, fog: false }),
-      );
-      puff.position.set((p - 2) * 8, (p % 2) * 2, (p % 3) * 3);
-      puff.scale.set(1.6, 0.7, 1.1);
-      puff.renderOrder = 2;
-      puff.frustumCulled = false;
-      cloud.add(puff);
+  const cloudCount = 22;
+  const puffsPerCloud = 6;
+  const cloudMat = new THREE.MeshBasicMaterial({ color: "#f4f7fb", transparent: true, opacity: 0.82, depthWrite: false, fog: false });
+  const clouds = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), cloudMat, cloudCount * puffsPerCloud);
+  clouds.frustumCulled = false;
+  clouds.castShadow = false;
+  clouds.receiveShadow = false;
+  clouds.renderOrder = 2;
+  clouds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const cloudState = Array.from({ length: cloudCount }, (_, i) => {
+    const angle = (i / cloudCount) * Math.PI * 2;
+    return {
+      x: Math.cos(angle) * (70 + (i % 4) * 18),
+      y: 36 + (i % 4) * 6,
+      z: Math.sin(angle) * (70 + (i % 3) * 16),
+      puffs: 4 + (i % 3),
+    };
+  });
+  const puffDummy = new THREE.Object3D();
+  const writeClouds = (active: number) => {
+    let index = 0;
+    for (let i = 0; i < cloudCount; i++) {
+      const cloud = cloudState[i];
+      for (let p = 0; p < puffsPerCloud; p++) {
+        if (i < active && p < cloud.puffs) {
+          puffDummy.position.set(cloud.x + (p - 2) * 8, cloud.y + (p % 2) * 2, cloud.z + (p % 3) * 3);
+          puffDummy.scale.set((14 + (p % 3) * 5) * 1.6, (14 + (p % 3) * 5) * 0.7, (14 + (p % 3) * 5) * 1.1);
+        } else {
+          puffDummy.position.set(0, -999, 0);
+          puffDummy.scale.setScalar(0.001);
+        }
+        puffDummy.updateMatrix();
+        clouds.setMatrixAt(index, puffDummy.matrix);
+        index += 1;
+      }
     }
-    const angle = (i / 22) * Math.PI * 2;
-    cloud.position.set(Math.cos(angle) * (70 + (i % 4) * 18), 36 + (i % 4) * 6, Math.sin(angle) * (70 + (i % 3) * 16));
-    clouds.push(cloud);
-    group.add(cloud);
-  }
+    clouds.instanceMatrix.needsUpdate = true;
+  };
+  writeClouds(cloudCount);
+  group.add(clouds);
 
   const rainCount = 700;
   const rainPos = new Float32Array(rainCount * 6);
@@ -160,18 +180,28 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
 
   let nextFlash = 16;
   let flash = 0;
+  const sunPos = new THREE.Vector3();
+  const moonPos = new THREE.Vector3();
+  const moonSun = new THREE.Vector3();
+  let cachedHour = Number.NaN;
+  let cachedFrame = skyFrame(0);
 
   return {
     group,
     update(state, dt, time, playerX, playerY, playerZ) {
       group.position.set(playerX, playerY, playerZ);
       const cover = blendedCover(state);
-      const frame = skyFrame(state.timeOfDay);
-      const place = (altitude: number, azimuth: number, distance: number) => {
+      const hour = quantizeHour(state.timeOfDay);
+      if (hour !== cachedHour) {
+        cachedHour = hour;
+        cachedFrame = skyFrame(hour);
+      }
+      const frame = cachedFrame;
+      const place = (altitude: number, azimuth: number, distance: number, target: THREE.Vector3) => {
         const dir = bodyDirection(altitude, azimuth);
-        return new THREE.Vector3(dir.x, dir.y, dir.z).multiplyScalar(distance);
+        target.set(dir.x, dir.y, dir.z).multiplyScalar(distance);
       };
-      const sunPos = place(frame.sun.altitude, frame.sun.azimuth, 260);
+      place(frame.sun.altitude, frame.sun.azimuth, 260, sunPos);
       sun.position.copy(sunPos);
       corona.position.copy(sunPos);
       sun.visible = frame.sun.altitude > -3;
@@ -180,56 +210,59 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       sunMat.uniforms.uHorizon.value = horizon;
       coronaMat.uniforms.uColor.value.set(horizon < 0.45 ? "#ff7a32" : "#ffe0a4");
       coronaMat.uniforms.uCover.value = cover;
-      const moonPos = place(frame.moon.altitude, frame.moon.azimuth, 240);
+      place(frame.moon.altitude, frame.moon.azimuth, 240, moonPos);
       moon.position.copy(moonPos);
       halo.position.copy(moonPos);
       moon.visible = frame.moon.altitude > -2;
       halo.visible = moon.visible;
-      moonMat.uniforms.uSun.value.copy(sunPos.clone().sub(moonPos).normalize());
-      const starsOn = starVisibility(state.timeOfDay, cover);
+      moonMat.uniforms.uSun.value.copy(moonSun.copy(sunPos).sub(moonPos).normalize());
+      const nightStars = 1 - Math.max(0, Math.min(1, (frame.sun.altitude + 6) / 10));
+      const starsOn = nightStars * (1 - cover * 0.82);
       (stars.material as THREE.PointsMaterial).opacity = starsOn * (0.75 + Math.sin(time * 2.2) * 0.08);
 
       const weather = state.blend < 0.5 ? state.weather : state.targetWeather;
       const active = Math.round(6 + cover * 16);
-      clouds.forEach((cloud, index) => {
-        cloud.visible = index < active;
-        cloud.position.x += dt * (4 + cover * 8);
-        if (cloud.position.x > 320) cloud.position.x = -320;
-        const dusk = frame.sun.altitude < 12 && frame.sun.altitude > -4;
-        const night = frame.sun.altitude < -4;
-        const storm = weather === "overcast" || weather === "rainstorm" || weather === "light_rain";
-        cloud.traverse((child) => {
-          if (!(child instanceof THREE.Mesh)) return;
-          const mat = child.material as THREE.MeshBasicMaterial;
-          mat.opacity = 0.5 + cover * 0.4;
-          if (storm) mat.color.set("#8d97a3");
-          else if (night) mat.color.set("#9aadc0");
-          else if (dusk) mat.color.set("#f0b39a");
-          else mat.color.set("#f7fbff");
-        });
-      });
+      for (const cloud of cloudState) {
+        cloud.x += dt * (4 + cover * 8);
+        if (cloud.x > 320) cloud.x = -320;
+      }
+      writeClouds(active);
+      const dusk = frame.sun.altitude < 12 && frame.sun.altitude > -4;
+      const night = frame.sun.altitude < -4;
+      const storm = weather === "overcast" || weather === "rainstorm" || weather === "light_rain";
+      cloudMat.opacity = 0.5 + cover * 0.4;
+      if (storm) cloudMat.color.set("#8d97a3");
+      else if (night) cloudMat.color.set("#9aadc0");
+      else if (dusk) cloudMat.color.set("#f0b39a");
+      else cloudMat.color.set("#f7fbff");
 
       const raining = weather === "light_rain" || weather === "rainstorm";
       const snowing = weather === "snow_flurry";
+      rain.visible = raining;
+      snow.visible = snowing;
       (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.7 : 0.4) * Math.max(state.blend, 0.35) : 0;
       (snow.material as THREE.PointsMaterial).opacity = snowing ? 0.8 : 0;
-      const rainAttr = rain.geometry.attributes.position;
-      for (let i = 0; i < rainCount; i++) {
-        let y = rainAttr.getY(i * 2) - dt * (weather === "rainstorm" ? 28 : 18);
-        if (y < 0) y = 22;
-        const x = rainAttr.getX(i * 2) + dt * 3;
-        rainAttr.setXYZ(i * 2, x, y, rainAttr.getZ(i * 2));
-        rainAttr.setXYZ(i * 2 + 1, x + 0.2, y - 0.8, rainAttr.getZ(i * 2));
+      if (raining) {
+        const rainAttr = rain.geometry.attributes.position;
+        for (let i = 0; i < rainCount; i++) {
+          let y = rainAttr.getY(i * 2) - dt * (weather === "rainstorm" ? 28 : 18);
+          if (y < 0) y = 22;
+          const x = rainAttr.getX(i * 2) + dt * 3;
+          rainAttr.setXYZ(i * 2, x, y, rainAttr.getZ(i * 2));
+          rainAttr.setXYZ(i * 2 + 1, x + 0.2, y - 0.8, rainAttr.getZ(i * 2));
+        }
+        rainAttr.needsUpdate = true;
       }
-      rainAttr.needsUpdate = true;
-      const snowAttr = snow.geometry.attributes.position;
-      for (let i = 0; i < snowCount; i++) {
-        let y = snowAttr.getY(i) - dt * 2.2;
-        if (y < 0) y = 20;
-        snowAttr.setY(i, y);
-        snowAttr.setX(i, snowAttr.getX(i) + Math.sin(time + i) * dt * 0.6);
+      if (snowing) {
+        const snowAttr = snow.geometry.attributes.position;
+        for (let i = 0; i < snowCount; i++) {
+          let y = snowAttr.getY(i) - dt * 2.2;
+          if (y < 0) y = 20;
+          snowAttr.setY(i, y);
+          snowAttr.setX(i, snowAttr.getX(i) + Math.sin(time + i) * dt * 0.6);
+        }
+        snowAttr.needsUpdate = true;
       }
-      snowAttr.needsUpdate = true;
 
       nextFlash -= dt;
       if (weather === "rainstorm" && nextFlash <= 0) {
