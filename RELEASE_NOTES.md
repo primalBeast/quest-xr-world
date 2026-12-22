@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.17 — 2026-12-22
+
+The sky is a smooth day, sunset, and night gradient again, with smaller distant clouds and softer rain.
+
+### Summary
+v0.5.17 puts the ocean back on the horizon. A frozen transform had stood the sea up as a vertical sheet, which painted half the sky and drew moving wave bands across it.
+
 ## v0.5.16 — 2026-12-22
 
 Quest VR stays smoother by cutting stereo shadow cost, per-frame sky math, and controller raycast work.

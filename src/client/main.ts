@@ -115,18 +115,21 @@ let atmosphere: AtmosphereState = createAtmosphere();
 let seenAtmosphereEpoch = 0;
 let atmosphereReady = false;
 const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(700, 24, 16),
+  new THREE.SphereGeometry(700, 48, 32),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
       top: { value: new THREE.Color("#6f9ec8") },
-      bottom: { value: new THREE.Color("#f0c89a") },
+      bottom: { value: new THREE.Color("#d7e6f2") },
+      horizon: { value: new THREE.Color("#e7f1f8") },
+      horizonStrength: { value: 0.28 },
     },
-    vertexShader: `precision highp float; varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `precision highp float; varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
+    vertexShader: `precision highp float; varying vec3 vView; void main(){ vec4 viewPos = modelViewMatrix * vec4(position, 1.0); vView = viewPos.xyz; gl_Position = projectionMatrix * viewPos; }`,
+    fragmentShader: `precision highp float; varying vec3 vView; uniform vec3 top; uniform vec3 bottom; uniform vec3 horizon; uniform float horizonStrength; void main(){ vec3 viewDir = normalize(vView); vec3 dir = normalize(vec3(dot(viewDir, vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])), dot(viewDir, vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])), dot(viewDir, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])))); float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0); vec3 color = mix(bottom, top, smoothstep(0.42, 0.92, h)); float band = pow(1.0 - abs(dir.y), 3.4); color = mix(color, horizon, band * horizonStrength); gl_FragColor = vec4(color, 1.0); }`,
   }),
 );
+sky.frustumCulled = false;
 scene.add(sky);
 
 const maps = makeSurfaceMaps();
@@ -148,8 +151,9 @@ const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
-ocean.matrixAutoUpdate = false;
 ocean.rotation.x = -Math.PI / 2;
+ocean.updateMatrix();
+ocean.matrixAutoUpdate = false;
 ocean.receiveShadow = false;
 ocean.castShadow = false;
 const vegGroup = new THREE.Group();
@@ -310,6 +314,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
+  ocean.updateMatrix();
   const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
   rebuildObjects();
   syncDestruction(previous, next);
@@ -390,7 +395,9 @@ function applyEnvironment(lightning = 0) {
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
   top.uniforms.bottom.value.set(palette.bottom);
-  (scene.fog as THREE.FogExp2).color.set(palette.bottom);
+  top.uniforms.horizon.value.set(palette.horizon);
+  top.uniforms.horizonStrength.value = palette.horizonStrength;
+  (scene.fog as THREE.FogExp2).color.set(palette.horizon);
   if (!renderer.xr.isPresenting) {
     const badge = document.getElementById("sky-badge");
     if (badge) {
@@ -745,6 +752,7 @@ function maybeShiftOrigin() {
   if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
   origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
   ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
+  ocean.updateMatrix();
   refreshChunks(true);
   rebuildObjects();
   rebuildWater();
@@ -1971,6 +1979,7 @@ renderer.setAnimationLoop((time) => {
   tickMove(dt);
   xrSystem.update(dt);
   updateCamera();
+  sky.position.copy(camera.getWorldPosition(sky.position));
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
   waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
