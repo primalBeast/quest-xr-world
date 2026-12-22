@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
+import { buttonPressed, faceButtonAction, groundedRigY, snapTurn, stickAxes } from "../shared/xrControls.ts";
 
 type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
 type Mode = "building" | "playing";
@@ -38,6 +39,11 @@ export interface XrContext {
   setSelectedId: (id: string | null) => void;
   applyTool: (point: THREE.Vector3, held: boolean) => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
+  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "throw", force: number, direction: { x: number; y: number; z: number }) => Promise<void>;
+  restoreWorld: () => Promise<void>;
+  isGrabbable: (objectId: string) => boolean;
+  interactRoots: () => THREE.Object3D[];
+  localFloor: () => boolean;
   moveSelected: (position: { x: number; y: number; z: number }, yaw?: number) => Promise<void>;
   duplicateSelected: () => Promise<void>;
   deleteSelected: () => Promise<void>;
@@ -58,6 +64,9 @@ interface ControllerState {
   grabId: string | null;
   grabDistance: number;
   lastToolAt: number;
+  handedness: "left" | "right" | "none";
+  lastPos: THREE.Vector3;
+  velocity: THREE.Vector3;
 }
 
 const MENU_BUTTONS = [
@@ -113,7 +122,7 @@ export function createXrSystem(ctx: XrContext) {
   teleportRing.visible = false;
   ctx.scene.add(teleportLine, teleportRing);
 
-  let menuOpen = true;
+  let menuOpen = false;
   let snapArmed = true;
   let teleportTarget: THREE.Vector3 | null = null;
   let hoverButton: string | null = null;
@@ -126,6 +135,12 @@ export function createXrSystem(ctx: XrContext) {
     const grip = ctx.renderer.xr.getControllerGrip(i);
     const hand = ctx.renderer.xr.getHand(i);
     grip.add(factory.createControllerModel(grip));
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 0.12),
+      new THREE.MeshStandardMaterial({ color: i === 0 ? "#d7efe6" : "#f3e2b8", roughness: 0.45 }),
+    );
+    body.position.z = -0.04;
+    grip.add(body);
     const ray = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -4)]),
       new THREE.LineBasicMaterial({ color: i === 0 ? 0x8fe0c2 : 0xf0c27a }),
@@ -150,7 +165,17 @@ export function createXrSystem(ctx: XrContext) {
       grabId: null,
       grabDistance: 2.4,
       lastToolAt: 0,
+      handedness: i === 0 ? "left" : "right",
+      lastPos: new THREE.Vector3(),
+      velocity: new THREE.Vector3(),
     };
+    controller.addEventListener("connected", (event) => {
+      const data = (event as unknown as { data?: { handedness?: string } }).data;
+      if (data?.handedness === "left" || data?.handedness === "right") state.handedness = data.handedness;
+    });
+    controller.addEventListener("disconnected", () => {
+      state.handedness = "none";
+    });
     controllers.push(state);
     const onSelectStart = () => {
       state.selecting = true;
@@ -161,6 +186,8 @@ export function createXrSystem(ctx: XrContext) {
       state.selecting = false;
       if (i === 1 && teleportTarget && ctx.getLoco() === "teleport") {
         const player = ctx.getPlayer();
+        ctx.xrRig.position.x = teleportTarget.x;
+        ctx.xrRig.position.z = teleportTarget.z;
         ctx.setPlayer({
           x: teleportTarget.x + ctx.getOrigin().x,
           z: teleportTarget.z + ctx.getOrigin().z,
@@ -198,7 +225,7 @@ export function createXrSystem(ctx: XrContext) {
     direction.applyQuaternion(controller.getWorldQuaternion(new THREE.Quaternion()));
     raycaster.set(origin, direction);
     const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
-    const hits = raycaster.intersectObjects([...ctx.objectGroup.children, ...ctx.terrainGroup.children], true);
+    const hits = raycaster.intersectObjects([...ctx.interactRoots(), ...ctx.objectGroup.children, ...ctx.terrainGroup.children], true);
     return { menuHit: menuHits[0] ?? null, hit: hits[0] ?? null, origin, direction };
   }
 
@@ -219,11 +246,20 @@ export function createXrSystem(ctx: XrContext) {
     if (!hit) return;
     const origin = ctx.getOrigin();
     const point = hit.point.clone();
-    if (ctx.getMode() === "playing") {
-      const id = objectIdFrom(hit.object);
-      if (id) await ctx.playInteract(id);
+    const id = objectIdFrom(hit.object);
+    if (id) {
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(state.controller.getWorldQuaternion(new THREE.Quaternion()));
+      await ctx.applyForce(id, "punch", 16, { x: dir.x, y: dir.y, z: dir.z });
       return;
     }
+    ctx.xrRig.position.x = point.x;
+    ctx.xrRig.position.z = point.z;
+    ctx.setPlayer({
+      x: point.x + origin.x,
+      z: point.z + origin.z,
+      y: ctx.groundY(point.x + origin.x, point.z + origin.z),
+    });
+    return;
     if (ctx.getTool() === "select") {
       ctx.setSelectedId(objectIdFrom(hit.object));
       return;
@@ -239,27 +275,22 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   function beginGrab(state: ControllerState) {
-    if (ctx.getMode() !== "building" || !ctx.canWrite()) return;
+    if (!ctx.canWrite()) return;
     const { hit } = raycast(state.controller);
-    const id = objectIdFrom(hit?.object ?? null) ?? ctx.selectedId();
-    if (!id) return;
+    const id = objectIdFrom(hit?.object ?? null);
+    if (!id || !ctx.isGrabbable(id)) return;
     state.grabId = id;
     ctx.setSelectedId(id);
-    state.grabDistance = hit ? hit.distance : 2.4;
+    state.grabDistance = hit ? Math.min(hit.distance, 2.2) : 1.2;
   }
 
   async function endGrab(state: ControllerState) {
     if (!state.grabId) return;
     const id = state.grabId;
     state.grabId = null;
-    const object = ctx.objectGroup.children.find((child) => child.userData.objectId === id);
-    if (!object) return;
-    const origin = ctx.getOrigin();
-    await ctx.moveSelected({
-      x: object.position.x + origin.x,
-      y: object.position.y,
-      z: object.position.z + origin.z,
-    });
+    const speed = state.velocity.length();
+    const dir = state.velocity.lengthSq() > 0.01 ? state.velocity.clone().normalize() : new THREE.Vector3(0, 0.2, -1);
+    await ctx.applyForce(id, "throw", Math.max(12, speed * 8), { x: dir.x, y: Math.max(0.15, dir.y), z: dir.z });
   }
 
   function buttonAt(uv?: THREE.Vector2): string | null {
@@ -326,10 +357,17 @@ export function createXrSystem(ctx: XrContext) {
     menuTexture.needsUpdate = true;
   }
 
-  function gamepad(index: number): Gamepad | null {
+  function sourceFor(hand: "left" | "right"): XRInputSource | null {
     const session = ctx.renderer.xr.getSession();
-    const source = session?.inputSources?.[index];
-    return source?.gamepad ?? null;
+    return [...(session?.inputSources ?? [])].find((source) => source.handedness === hand) ?? null;
+  }
+
+  function gamepad(hand: "left" | "right"): Gamepad | null {
+    return sourceFor(hand)?.gamepad ?? null;
+  }
+
+  function controllerFor(hand: "left" | "right"): ControllerState {
+    return controllers.find((item) => item.handedness === hand) ?? controllers[hand === "left" ? 0 : 1];
   }
 
   function updateTeleport(controller: THREE.Object3D) {
@@ -363,10 +401,49 @@ export function createXrSystem(ctx: XrContext) {
     }
   }
 
+  let jumpOffset = 0;
+  let jumpVel = 0;
+  let hintUntil = 0;
+  let yHeldAt = 0;
+  const hint = makeHint();
+  ctx.xrRig.add(hint);
+
+  function makeHint() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 160;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "rgba(12,16,22,0.78)";
+    g.fillRect(0, 0, 512, 160);
+    g.fillStyle = "#f4f7fb";
+    g.font = "28px sans-serif";
+    g.fillText("Left stick walk · Right stick turn", 24, 52);
+    g.fillText("Trigger teleport · Grip grab", 24, 96);
+    g.fillText("A jump  B blast  X fire  Y island", 24, 136);
+    const texture = new THREE.CanvasTexture(canvas);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+    sprite.scale.set(0.42, 0.13, 1);
+    sprite.position.set(-0.18, 1.15, -0.45);
+    sprite.visible = false;
+    return sprite;
+  }
+
+  function headPose() {
+    const cam = ctx.renderer.xr.getCamera();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    cam.getWorldPosition(pos);
+    cam.getWorldQuaternion(quat);
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
+    return { pos, yaw: Math.atan2(-forward.x, -forward.z) };
+  }
+
   function update(dt: number) {
     const presenting = ctx.renderer.xr.isPresenting;
     menu.visible = presenting && menuOpen;
+    hint.visible = presenting && performance.now() < hintUntil;
     if (!presenting) {
+      hintUntil = 0;
       controllers.forEach((item) => {
         item.reticle.visible = false;
       });
@@ -374,75 +451,120 @@ export function createXrSystem(ctx: XrContext) {
       teleportRing.visible = false;
       return;
     }
+    if (hintUntil === 0) hintUntil = performance.now() + 8000;
 
-    const left = gamepad(0);
-    const right = gamepad(1);
+    const leftPad = gamepad("left");
+    const rightPad = gamepad("right");
     const player = ctx.getPlayer();
-    const headYaw = ctx.camera.rotation.y + player.yaw;
-    if (left) {
-      const x = left.axes[2] ?? left.axes[0] ?? 0;
-      const y = left.axes[3] ?? left.axes[1] ?? 0;
-      if (Math.hypot(x, y) > 0.18) {
-        const speed = (ctx.isBuildingFly() ? 8 : 4.2) * dt;
-        const yaw = headYaw;
-        ctx.setPlayer({
-          x: player.x + (-Math.sin(yaw) * -y + Math.cos(yaw) * x) * speed,
-          z: player.z + (-Math.cos(yaw) * -y - Math.sin(yaw) * x) * speed,
-        });
+    const head = headPose();
+    if (leftPad) {
+      const stick = stickAxes(leftPad.axes);
+      if (buttonPressed(leftPad.buttons, 3) && !menu.userData.stickMenu) {
+        menuOpen = !menuOpen;
+        menu.userData.stickMenu = true;
+      }
+      if (!buttonPressed(leftPad.buttons, 3)) menu.userData.stickMenu = false;
+      if (stick.x || stick.y) {
+        const speed = 4.2 * dt;
+        const yaw = head.yaw;
+        ctx.xrRig.position.x += (-Math.sin(yaw) * -stick.y + Math.cos(yaw) * stick.x) * speed;
+        ctx.xrRig.position.z += (-Math.cos(yaw) * -stick.y - Math.sin(yaw) * stick.x) * speed;
         ctx.setVignette(ctx.comfortVignette());
       } else {
         ctx.setVignette(false);
       }
-      if (left.buttons[4]?.pressed || left.buttons[5]?.pressed) {
-        if (!menu.userData.toggled) {
-          menuOpen = !menuOpen;
-          menu.userData.toggled = true;
-        }
-      } else {
-        menu.userData.toggled = false;
-      }
     }
 
-    const moved = ctx.getPlayer();
-    if (!ctx.isBuildingFly() || ctx.getMode() === "playing") {
-      ctx.setPlayer({ y: ctx.groundY(moved.x, moved.z) });
-    } else if (left?.buttons[3]?.pressed) {
-      ctx.setPlayer({ y: moved.y + 2.4 * dt });
-    }
-
-    if (right) {
-      const x = right.axes[2] ?? right.axes[0] ?? 0;
-      const y = right.axes[3] ?? right.axes[1] ?? 0;
-      if (ctx.getTurnMode() === "snap") {
-        if (Math.abs(x) > 0.7 && snapArmed) {
-          ctx.setPlayer({ yaw: moved.yaw + (x > 0 ? -Math.PI / 6 : Math.PI / 6) });
-          snapArmed = false;
-        }
-        if (Math.abs(x) < 0.3) snapArmed = true;
-      } else if (Math.abs(x) > 0.18) {
-        ctx.setPlayer({ yaw: moved.yaw - x * 1.8 * dt });
+    if (rightPad) {
+      const stick = stickAxes(rightPad.axes);
+      const turn = snapTurn(stick.x, snapArmed);
+      snapArmed = turn.armed;
+      if (turn.yawDelta) {
+        ctx.setPlayer({ yaw: ctx.getPlayer().yaw + turn.yawDelta });
+        ctx.xrRig.rotation.y = ctx.getPlayer().yaw;
       }
-      const grabbing = controllers[1].grabId;
-      if (grabbing && Math.abs(y) > 0.2) {
-        controllers[1].grabDistance = THREE.MathUtils.clamp(controllers[1].grabDistance - y * dt * 2.2, 0.6, 8);
-      }
-      if (grabbing && (right.buttons[4]?.pressed || right.buttons[5]?.pressed)) {
-        const object = ctx.objectGroup.children.find((child) => child.userData.objectId === grabbing);
-        if (object) object.rotation.y += (right.buttons[4]?.pressed ? 1 : -1) * dt * 1.6;
-      }
-      const teleportHeld = y < -0.55 || ctx.getLoco() === "teleport" && right.buttons[1]?.pressed;
-      if (teleportHeld && !grabbing) updateTeleport(controllers[1].controller);
-      else {
+      const rightController = controllerFor("right");
+      const teleportHeld = stick.y < -0.55;
+      if (teleportHeld && !rightController.grabId) updateTeleport(rightController.controller);
+      else if (!teleportHeld) {
         teleportLine.visible = false;
         teleportRing.visible = false;
-        if (!teleportHeld) teleportTarget = null;
+        if (stick.y > -0.2 && teleportTarget) {
+          const origin = ctx.getOrigin();
+          ctx.xrRig.position.x = teleportTarget.x;
+          ctx.xrRig.position.z = teleportTarget.z;
+          ctx.setPlayer({
+            x: teleportTarget.x + origin.x,
+            z: teleportTarget.z + origin.z,
+            y: ctx.groundY(teleportTarget.x + origin.x, teleportTarget.z + origin.z),
+          });
+          teleportTarget = null;
+        }
       }
     }
 
+    const actionRight = faceButtonAction("right", rightPad?.buttons);
+    const actionLeft = faceButtonAction("left", leftPad?.buttons);
+    if (actionRight === "jump" && jumpOffset <= 0.01) jumpVel = 4.6;
+    if (actionRight === "blast" && !menu.userData.blast) {
+      menu.userData.blast = true;
+      const hit = raycast(controllerFor("right").controller).hit;
+      const origin = ctx.getOrigin();
+      const id = hit ? objectIdFrom(hit.object) : null;
+      if (id) void ctx.applyForce(id, "blast", 42, { x: 0, y: 0.4, z: -1 });
+      else if (hit) {
+        const x = hit.point.x + origin.x;
+        const z = hit.point.z + origin.z;
+        for (const child of ctx.objectGroup.children) {
+          const oid = child.userData.objectId as string | undefined;
+          if (oid && Math.hypot(child.position.x - hit.point.x, child.position.z - hit.point.z) < 4) {
+            void ctx.applyForce(oid, "blast", 28, { x: child.position.x - hit.point.x, y: 0.3, z: child.position.z - hit.point.z });
+          }
+        }
+        void x;
+        void z;
+      }
+    }
+    if (actionRight !== "blast") menu.userData.blast = false;
+    if (actionLeft === "ignite" && !menu.userData.ignite) {
+      menu.userData.ignite = true;
+      const id = objectIdFrom(raycast(controllerFor("left").controller).hit?.object ?? null);
+      if (id) void ctx.applyForce(id, "heat", 22, { x: 0, y: 0.2, z: -1 });
+    }
+    if (actionLeft !== "ignite") menu.userData.ignite = false;
+    if (actionLeft === "island") {
+      if (!yHeldAt) yHeldAt = performance.now();
+      if (performance.now() - yHeldAt > 900 && !menu.userData.restored) {
+        menu.userData.restored = true;
+        void ctx.restoreWorld();
+      }
+    } else if (yHeldAt) {
+      if (performance.now() - yHeldAt < 900) {
+        const here = ctx.getPlayer();
+        const christmas = here.z > 120;
+        const next = christmas ? { x: 0, z: 62 } : { x: 6, z: 146 };
+        const origin = ctx.getOrigin();
+        ctx.xrRig.position.x = next.x - origin.x;
+        ctx.xrRig.position.z = next.z - origin.z;
+        ctx.setPlayer(next);
+      }
+      yHeldAt = 0;
+      menu.userData.restored = false;
+    }
+
+    jumpVel -= 9.81 * dt;
+    jumpOffset = Math.max(0, jumpOffset + jumpVel * dt);
+    if (jumpOffset === 0) jumpVel = 0;
+
     const origin = ctx.getOrigin();
-    const placed = ctx.getPlayer();
-    ctx.xrRig.position.set(placed.x - origin.x, placed.y, placed.z - origin.z);
-    ctx.xrRig.rotation.set(0, placed.yaw, 0);
+    ctx.xrRig.updateMatrixWorld(true);
+    const grounded = headPose();
+    const worldX = grounded.pos.x + origin.x;
+    const worldZ = grounded.pos.z + origin.z;
+    const ground = ctx.groundY(worldX, worldZ);
+    ctx.xrRig.position.y = groundedRigY(ground, jumpOffset, ctx.localFloor());
+    ctx.xrRig.rotation.y = ctx.getPlayer().yaw;
+    ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
 
     if (menu.visible) {
       const grip = controllers[0].grip;
@@ -458,6 +580,10 @@ export function createXrSystem(ctx: XrContext) {
     controllers.forEach((state, index) => {
       const { hit } = raycast(state.controller);
       state.reticle.visible = Boolean(hit);
+      const rayLength = hit ? Math.max(0.2, hit.distance) : 6;
+      const rayPos = state.ray.geometry.getAttribute("position");
+      rayPos.setXYZ(1, 0, 0, -rayLength);
+      rayPos.needsUpdate = true;
       if (hit) {
         state.reticle.position.copy(hit.point);
         state.reticle.position.y += 0.03;
@@ -466,6 +592,18 @@ export function createXrSystem(ctx: XrContext) {
       }
       if (state.selecting && (ctx.getTool() === "raise" || ctx.getTool() === "lower" || ctx.getTool() === "smooth")) {
         void handleTrigger(state, true);
+      }
+      const nowPos = new THREE.Vector3();
+      state.controller.getWorldPosition(nowPos);
+      if (state.lastPos.lengthSq() > 0 && dt > 0) state.velocity.copy(nowPos).sub(state.lastPos).multiplyScalar(1 / dt);
+      state.lastPos.copy(nowPos);
+      if (state.velocity.length() > 2.4) {
+        const punch = raycast(state.controller).hit;
+        const punchId = punch && punch.distance < 1.1 ? objectIdFrom(punch.object) : null;
+        if (punchId && performance.now() - state.lastToolAt > 280) {
+          state.lastToolAt = performance.now();
+          void ctx.applyForce(punchId, "punch", 18, { x: state.velocity.x, y: state.velocity.y, z: state.velocity.z });
+        }
       }
       if (state.grabId) {
         const object = ctx.objectGroup.children.find((child) => child.userData.objectId === state.grabId);

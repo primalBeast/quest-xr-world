@@ -55,8 +55,22 @@ renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType("local-floor");
+renderer.xr.addEventListener("sessionstart", () => {
+  standOnGround();
+  xrRig.position.set(player.x - origin.x, groundY(player.x, player.z), player.z - origin.z);
+  xrRig.rotation.set(0, player.yaw, 0);
+  avatar.visible = false;
+});
+renderer.xr.addEventListener("sessionend", () => {
+  xrRig.position.set(0, 0, 0);
+  xrRig.rotation.set(0, 0, 0);
+  standOnGround();
+  avatar.visible = rig.mode === "third";
+});
 
 const xrRig = new THREE.Group();
+let xrLocalFloor = true;
 const scene = new THREE.Scene();
 scene.add(xrRig);
 scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
@@ -704,8 +718,7 @@ function updateCamera() {
   avatar.position.set(player.x - origin.x, player.y, player.z - origin.z);
   avatar.rotation.y = player.yaw;
   if (renderer.xr.isPresenting) {
-    xrRig.position.set(player.x - origin.x, player.y, player.z - origin.z);
-    xrRig.rotation.set(0, player.yaw, 0);
+    avatar.visible = false;
     return;
   }
   xrRig.position.set(0, 0, 0);
@@ -1253,7 +1266,15 @@ function bindUi() {
   $("btn-vr").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
     const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
-    await renderer.xr.setSession(session);
+    xrLocalFloor = true;
+    renderer.xr.setReferenceSpaceType("local-floor");
+    try {
+      await renderer.xr.setSession(session);
+    } catch {
+      xrLocalFloor = false;
+      renderer.xr.setReferenceSpaceType("local");
+      await renderer.xr.setSession(session);
+    }
   };
   $("btn-ar").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
@@ -1444,7 +1465,7 @@ function tickMove(dt: number) {
   }
   avatar.userData.moving = Boolean(forward || strafe || glide);
   avatar.userData.speed = Math.hypot(forward, strafe) * (speed / Math.max(dt, 0.001));
-  if (loco !== "fly" || mode === "playing") standOnGround();
+  if (!renderer.xr.isPresenting && (loco !== "fly" || mode === "playing")) standOnGround();
   else if (keys.has("Space")) player.y += speed;
   else if (keys.has("ShiftLeft")) player.y -= speed;
   maybeShiftOrigin();
@@ -1531,6 +1552,19 @@ const xrSystem = createXrSystem({
       await api("/api/water", { x, z, flow: 1 });
     }
   },
+  applyForce: (id, kind, force) => applyInteract(id, kind, force),
+  restoreWorld: async () => {
+    if (role === "visitor") return;
+    await api("/api/physics/restore", {});
+    const world = await api("/api/world");
+    applyState(world, world.waterPaths, true);
+  },
+  isGrabbable: (id) => {
+    const object = state?.objects.find((item) => item.id === id);
+    return object?.props.grabbable === true || object?.templateId === "crate" || object?.templateId === "granite-rock";
+  },
+  interactRoots: () => [christmasGroup, vegGroup],
+  localFloor: () => xrLocalFloor,
   playInteract: async (id) => {
     const object = state?.objects.find((item) => item.id === id);
     if (!object) return;
@@ -1849,7 +1883,7 @@ renderer.setAnimationLoop((time) => {
   waterMaterial.uniforms.uSunDir.value.copy(sun.position).normalize();
   const boat = objectGroup.getObjectByName("rowboat");
   if (boat) boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
-  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  const cam = camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);

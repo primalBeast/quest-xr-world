@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.13 — 2026-12-22
+
+Quest 3 VR now starts on the terrain with working controllers.
+
+### Summary
+v0.5.13 grounds the headset on the island in VR and wires both Quest controllers for walking, turning, teleport, grab, throw, and physics actions.
+
 ## v0.5.12 — 2026-12-22
 
 A 48-minute day with real sun and moon positions and darker nights.
