@@ -59,3 +59,9 @@ Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close Wo
 ## Visitor links
 
 Use **Share visitor link** for a read-only session. Add `?role=cobuilder` for a co-builder.
+
+## Island highlights
+
+Starter Island features a rugged alpine mountain with exposed rock above the tree line, a snowy summit and snow-filled gullies. Christmas Island features a decorated snow-dusted fir, a harnessed reindeer, Holly and Pip, Rowan the toymaker, and four animated stone hearths with flames, coals, smoke and sparks. The new reindeer and first two elves also appear beside the original figures on the main island.
+
+The [rebuild specification](APP_SPEC.md) describes the current implementation; [release notes](RELEASE_NOTES.md) record its version history.
