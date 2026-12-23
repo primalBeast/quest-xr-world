@@ -56,7 +56,7 @@ describe("live sync", () => {
       await waitFor(`http://127.0.0.1:${portA}/api/health`);
       await waitFor(`http://127.0.0.1:${portB}/api/health`);
       const health = await fetch(`http://127.0.0.1:${portA}/api/health`).then((res) => res.json()) as Record<string, unknown>;
-      expect(health).toEqual({ ok: true, version: "0.5.24" });
+      expect(health).toEqual({ ok: true, version: "0.5.25" });
 
       const session = await fetch(`http://127.0.0.1:${portA}/api/session`);
       const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0];
@@ -80,7 +80,15 @@ describe("live sync", () => {
       const remote = await fetch(`http://127.0.0.1:${portA}/api/world`).then((res) => res.json()) as { objects: Array<{ name: string }> };
       expect(remote.objects.some((object) => object.name === "Front Sphere")).toBe(true);
       const revision = await fetch(`http://127.0.0.1:${portA}/api/world/revision`);
+      expect(revision.status).toBe(200);
       expect(revision.headers.get("cache-control")).toContain("no-store");
+      const revisionBody = await revision.json() as { revision?: number; objectCount?: number };
+      expect(revisionBody.revision).toBeGreaterThan(0);
+      const alias = await fetch(`http://127.0.0.1:${portA}/api/revision`);
+      expect(alias.status).toBe(200);
+      expect(alias.headers.get("cache-control")).toContain("no-store");
+      const worldRes = await fetch(`http://127.0.0.1:${portA}/api/world`);
+      expect(worldRes.headers.get("cache-control")).toContain("no-store");
     } finally {
       a.kill("SIGTERM");
       b.kill("SIGTERM");
