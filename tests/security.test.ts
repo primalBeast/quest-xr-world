@@ -81,7 +81,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.21");
+    expect(health.version).toBe("0.5.22");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",

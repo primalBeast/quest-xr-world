@@ -161,21 +161,35 @@ export class WorldLibrary {
     };
   }
 
-  importCatalog(catalog: { activeId: string; worlds: Array<{ id: string; name: string; preset: WorldPresetId; updatedAt: string; thumbnail: string | null; payload: string }> }): void {
+  importCatalog(catalog: { activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): void {
+    const worlds = Array.isArray(catalog.worlds) ? catalog.worlds : [];
+    if (!worlds.length) throw new Error("catalog has no worlds");
     this.db.prepare("delete from saved_worlds").run();
-    for (const world of catalog.worlds) {
+    let imported = 0;
+    for (const world of worlds) {
+      if (!world?.id) continue;
+      const payload = typeof world.payload === "string" ? world.payload : JSON.stringify(world.payload ?? {});
+      try {
+        JSON.parse(payload);
+      } catch (error) {
+        console.error("[hydrate] skipped catalog world with invalid payload", world.id, error);
+        continue;
+      }
       this.db.prepare("insert into saved_worlds(id, name, preset, updated_at, thumbnail, payload) values (?, ?, ?, ?, ?, ?)").run(
         world.id,
-        world.name,
-        world.preset,
-        world.updatedAt,
-        world.thumbnail,
-        world.payload,
+        world.name || "Starter Island",
+        world.preset || "starter-island",
+        world.updatedAt || nowIso(),
+        world.thumbnail ?? null,
+        payload,
       );
+      imported += 1;
     }
-    this.activeId = catalog.activeId;
-    this.setMeta("activeWorldId", catalog.activeId);
-    const row = this.row(this.activeId);
+    if (!imported) throw new Error("catalog worlds could not be imported");
+    const activeId = catalog.activeId && this.row(catalog.activeId) ? catalog.activeId : (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
+    this.activeId = activeId;
+    this.setMeta("activeWorldId", activeId);
+    const row = this.row(activeId);
     if (row) this.world.restoreFromState(JSON.parse(row.payload) as WorldState);
     this.world.repairStarterIsland();
   }

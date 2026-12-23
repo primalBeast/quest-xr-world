@@ -1,5 +1,17 @@
 # Release Notes
 
+## v0.5.22 — 2026-12-23
+
+Server hydrate accepts existing saved worlds and no longer fails health checks on legacy catalog or pose data.
+
+### Summary
+v0.5.22 restores startup when production already has v0.5.20 worlds, including catalogs with older payload shapes.
+
+### Startup
+- Hydrate keeps the saved world when the catalog or main blob can be read
+- Missing object lists, object payloads, and older pose records fall back instead of crashing
+- Health returns ok after hydrate, and MCP can start again
+
 ## v0.5.21 — 2026-12-23
 
 Live MCP spawns, pose tracking, and controller rebinds stay on one stable world, and newly spawned objects beam in.

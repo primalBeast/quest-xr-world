@@ -364,6 +364,7 @@ export class WorldEngine {
     }
     this.ensureChristmasDecor();
     for (const object of this.objects.values()) {
+      if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
     }
     this.persistAll();
@@ -405,14 +406,14 @@ export class WorldEngine {
 
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
-    this.environment = state.environment;
-    this.biomeRules = state.biomeRules;
-    this.templates = new Map(state.templates.map((item) => [item.id, item]));
-    this.objects = new Map(state.objects.map((item) => [item.id, item]));
-    this.landmarks = new Map(state.landmarks.map((item) => [item.id, item]));
-    this.waterSources = new Map(state.waterSources.map((item) => [item.id, item]));
-    this.terrain = new Map(state.terrainChunks.map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
-    this.buildRequests = new Map(state.buildRequests.map((item) => [item.id, item]));
+    this.environment = state.environment ?? defaultEnvironment();
+    this.biomeRules = state.biomeRules ?? defaultBiomeRules();
+    this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
+    this.objects = new Map((state.objects ?? []).map((item) => [item.id, item]));
+    this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
+    this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
+    this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
+    this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
 
