@@ -1,0 +1,955 @@
+# Quest 3 XR World — Rebuild Specification
+
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.26**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+
+This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
+
+---
+
+## 0. How to use this prompt
+
+Build the complete app from this specification. Do not ship a skeleton, a placeholder UI, or a voxel prototype.
+
+Hard rules for the rebuild:
+
+- Visual bar: realistic PBR, continuous heightfield terrain, stitched chunk normals, natural materials. No blocky, voxel, or cartoon styling.
+- UI bar: frosted spatial glass, readable type, complete HUD. Never a bare canvas with unstyled buttons.
+- World coordinates persist in `schemaVersion` 1 storage. Never reshuffle placed `(x, y, z)` values.
+- The default world id is the stable string `starter-island`. Cold starts reopen that world. Do not mint a random world id on restart.
+- `MCP_BEARER_TOKEN` stays on the server. No browser endpoint, HTML, or client bundle may return it.
+- Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
+- Invite use counts increase only after a verified identity receives the invited role.
+- HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.26`.
+
+Acceptance of the rebuild is the checklist in section 16.
+
+---
+
+## 1. Product vision and aesthetic bar
+
+**Quest 3 XR World** is a live, co-built 3D island that Bradley can open on desktop, phone, or Meta Quest 3, and that an AI can edit through MCP while he is inside it.
+
+The experience must feel finished:
+
+- A lush starter island is visible around spawn on first load, including land, water, trees, cabin, dock, and a Christmas village within teleport range.
+- Desktop and mobile start in **Building Mode**, **third-person**, with the interactive **Island Jump Map expanded**.
+- Quest 3 VR grounds the player on the terrain, shows real controller models, and supports walk, snap turn, parabolic teleport, grab, and a left-hand menu that faces the eyes.
+- New MCP spawns appear live, without a reload, and materialize with a Star Trek transporter beam-in.
+- Nights are dark and starry. Sun and moon follow the real sky for London, Ontario, on the date the world is played.
+- Every placed object is high detail and participates in physics, grabbing, fire, debris, and restore.
+
+Hosted app name: `quest-xr-world`. Public URL shape: `https://quest-xr-world.apps.grok.bot`.
+
+---
+
+## 2. Tech stack, repo layout, build, and deploy
+
+### Stack
+
+| Piece | Requirement |
+| --- | --- |
+| Language | TypeScript, ES2022, strict |
+| 3D | Three.js `^0.187.0`, WebXR |
+| Bundler | Vite `^8.4.4`, output `dist/`, sourcemaps, target `es2022` |
+| Server | Node `>=20`, `tsx`, `node:http` |
+| Local DB | `better-sqlite3` at `data/world.sqlite` (override with `WORLD_SQLITE_PATH`) |
+| Published DB | Postgres via `DATABASE_URL` (also accept `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`) |
+| Dev Postgres fallback | `@electric-sql/pglite` and `pg` |
+| Realtime | `ws` WebSocket at `/ws` |
+| Tests | Vitest, plus Playwright for browser checks |
+| Hosting | Grok Build published app. `cursor-app.json` declares `{ "database": "postgres" }` |
+
+Serverless entrypoints must not statically import Vite, `better-sqlite3`, `ws`, or PGlite at module load. Those load only on the local Node server.
+
+### Layout
+
+```
+APP_SPEC.md
+README.md
+RELEASE_NOTES.md
+AGENTS.md
+package.json
+index.html
+vercel.json
+cursor-app.json
+migrations/001_init.sql
+api/gateway.ts
+api/mcp.ts
+api/revision.ts
+api/world/revision.ts
+api/world/sync.ts
+api/[...path].ts
+src/shared/version.ts
+src/shared/schema.ts
+src/shared/terrain.ts
+src/shared/water.ts
+src/shared/atmosphere.ts
+src/shared/ephemeris.ts
+src/shared/physics.ts
+src/shared/templates.ts
+src/shared/composite.ts
+src/shared/xrControls.ts
+src/shared/xrPerf.ts
+src/shared/vrControllerConfig.ts
+src/client/main.ts
+src/client/xr.ts
+src/client/sky.ts
+src/client/terrainMesh.ts
+src/client/trees.ts
+src/client/textures.ts
+src/client/avatar.ts
+src/client/props.ts
+src/client/christmas.ts
+src/client/composite.ts
+src/client/transporter.ts
+src/client/debris.ts
+src/client/sceneSync.ts
+src/client/worldPreview.ts
+src/client/audio.ts
+src/client/waterMaterial.ts
+src/client/styles.css
+src/server/index.ts
+src/server/runtime.ts
+src/server/world.ts
+src/server/library.ts
+src/server/mcp.ts
+src/server/auth.ts
+src/server/pg.ts
+src/server/store.ts
+src/server/sqlite.ts
+src/server/vrControllers.ts
+cursor/identity.ts
+cursor/identity.dev.ts
+tests/
+scripts/
+```
+
+### Scripts
+
+- `npm run dev` — `NODE_ENV=development tsx src/server/index.ts` on port `3000`
+- `npm run build` — `vite build && node scripts/migrate.mjs`
+- `npm start` / `npm run preview` — production server
+- `npm test` — `vitest run`
+- `npm run typecheck` — `tsc --noEmit -p tsconfig.json`
+
+### Version constants
+
+```ts
+APP_NAME = "Quest 3 XR World"
+APP_VERSION = "0.5.26"
+SCHEMA_VERSION = 1
+```
+
+The in-app badge reads `/api/version`. HTML may include the current version as fallback text.
+
+### Vercel / serverless routing
+
+`vercel.json` rewrites:
+
+- `/mcp` → `/api/mcp`
+- `/api/world/revision` → `/api/revision`
+- `/api/world/sync` → `/api/revision`
+
+Also ship concrete files `api/revision.ts`, `api/world/revision.ts`, and `api/world/sync.ts` so nested paths resolve on the hosted runtime. `/api/health` must answer even when hydrate fails, with `{ ok: false, version, phase, name }` and HTTP 503.
+
+### Environment
+
+Read these from the environment. Never hardcode secrets.
+
+| Variable | Use |
+| --- | --- |
+| `MCP_BEARER_TOKEN` | MCP bearer. If unset, `/mcp` returns 503 |
+| `OWNER_SUB` | Published owner identity `sub` |
+| `DATABASE_URL` and Postgres aliases | Published persistence |
+| `CURSOR_APP_ID` | Marks a published app; forces Postgres; sets Secure cookies |
+| `WORLD_SQLITE_PATH` | Local SQLite path |
+| `PORT` / `HOST` | Default `3000` / `0.0.0.0` |
+| `NODE_ENV` | `development` enables Vite middleware. Unset is production static serving |
+
+Local unpublished identity uses the simulated viewer in `cursor/identity.dev.ts` (`sub: "user:dev"`). A published app trusts only the signed identity header.
+
+---
+
+## 3. Visual system and UI
+
+### Aesthetic
+
+Frosted spatial glass over the live 3D scene:
+
+- `--glass: rgba(12, 16, 22, 0.58)`
+- `--accent: #8fe0c2`
+- Panels, top bar, status bar, dialogs, and the jump map use `backdrop-filter: blur(20px) saturate(160%)` and shadow `0 18px 50px rgba(0, 0, 0, 0.28)`
+- Interact bar, move ring, and sky badge use lighter glass (`blur(16px)` / `blur(14px)`)
+- Font: Inter
+
+### Shell (`index.html`)
+
+Full-screen `#scene` canvas. Overlays:
+
+- `#interact-bar`: Strike, Grab, Throw, Blast, Slash, Ignite, Reset Island. Default action `punch` (Strike).
+- `#move-ring` / `#move-knob`: virtual thumbstick, 116×116 px (96 px on narrow screens).
+- `#sky-badge`: icon, clock, weather. Placeholder text may exist in HTML; the client replaces it from the live atmosphere.
+- `#vignette`: comfort vignette, hidden until enabled.
+- Top bar: brand **Quest XR**, version badge, Building/Playing toggle, camera toggle, Worlds, Close World, Map, Tools, Enter VR, MR, Mute, MCP, Notes.
+- `#map-card`: Island Jump Map with Satellite / Terrain / Street, canvas `640×420`, zoom, center, coordinates.
+- `#build-panel`: Select, Place, Raise, Lower, Smooth, Paint, Water, Speak; template and paint selects; Duplicate, Delete, Grid Snap, Ground, Undo, Redo, Snapshot; point-and-speak queue.
+- `#play-hud`, `#camera-panel`, `#comfort-panel`, `#status-bar`.
+- Dialogs: World Manager with gallery and a live 3D preview canvas `420×280`; MCP popover; release notes.
+
+### Startup defaults
+
+On boot, after session, version, and world load:
+
+1. Mode is **Building**.
+2. Camera is **third person**. Force `mode: "third"` even if saved prefs say otherwise. Show the clothed avatar. Camera toggle label becomes **3rd Person**.
+3. Open the jump map and leave `#map-card` expanded (`map-open`, collapse control `aria-expanded="true"`). Default map view `satellite`, scale `0.65`, pan `{ x: 0, z: 0 }`.
+4. Place the player on landmark `spawn` (or the first landmark), `standOnGround()`, yaw `Math.PI`, pitch `-0.12`.
+5. Third-person rig defaults: `azimuth 0.35`, `elevation 0.28`, `shoulder 0.55`, `distance 4.2`. Before prefs apply, use distance `5.6` on mobile and `4.6` on desktop.
+6. Eye height above ground for desktop cameras: `1.62` m.
+7. Connect WebSocket, start the 1-second world poll, load VR controller config.
+
+On viewports `max-width: 800px`, collapse build, comfort, and camera panels. Keep the jump map expanded while the map is open.
+
+Playing Mode hides the build panel and jump map and shows the play HUD.
+
+Visitors see a read-only world: Worlds and write tools stay unavailable.
+
+### Camera panel ranges
+
+Azimuth `-3.14…3.14`, elevation `-0.2…1.2`, shoulder `-1.5…1.5`, distance `1.5…12`. Persist via `/api/prefs`. Mouse wheel changes third-person distance inside that clamp.
+
+### Comfort panel
+
+- Comfort vignette checkbox, default off. In VR, show the vignette while a move stick is active and the box is checked.
+- Turn: Smooth or Snap. Desktop default smooth.
+- Locomotion: Smooth walk, Teleport arc, Free-fly. Desktop default smooth walk.
+- VR thumbsticks follow the VR controller config, not these desktop selects.
+
+---
+
+## 4. Default world, terrain, grounding, and map
+
+### Stable world identity
+
+- `STARTER_WORLD_ID = "starter-island"`.
+- If the saved-world catalog is empty, create exactly one world with that id, name **Starter Island**, preset `starter-island`.
+- Restarts, serverless cold starts, and hydrate fallbacks reopen `starter-island` or the stored `activeWorldId`. Never call a random id generator for the default world.
+- `world.worldId` on the starter world is `starter-island`.
+- Max saved worlds: `24`.
+
+### Biome defaults
+
+```
+seed: 1337
+treeLine: 26
+snowLine: 38
+amplitude: 62
+waterLevel: 1.15
+preset: "starter-island"
+```
+
+Other presets use seed `2000 + preset.length * 17`.
+
+Biomes: `water`, `sand`, `grass`, `forest`, `alpine`, `snow`, `asphalt`, `rock`.
+
+Paint kinds: `grass`, `rock`, `snow`, `sand`, `asphalt`.
+
+### Terrain math and streaming
+
+- `CHUNK_SIZE = 32`, `CHUNK_RES = 32`.
+- Height is a continuous function `sampleHeight(x, z, biomeRules, terrainDeltas)`.
+- Starter island uses `islandHeight`: island mask, meadow, alpine peak, beach, plus islets near `(210, -160)`, `(-240, 190)`, and `(180, 230)`.
+- Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`.
+- Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks, 24 within 4 chunks, otherwise 12.
+- Load chunks in a radius of ±4 around the player. Vegetation ±3 chunks, 10 samples per chunk. Ground detail ±2 chunks, 16 samples per chunk.
+- Floating origin: when `|player - origin| >= 256`, snap origin to chunk-rounded coordinates and keep meshes in `world - origin`.
+- Ocean: `PlaneGeometry(2400, 2400, 48, 48)` lying flat at `y = waterLevel`. The ocean stays horizontal. A vertical ocean sheet is a defect.
+- Grass: procedural 512×512 albedo and 256×256 bump, repeat 28×28. Terrain shader mixes rock, snow, and sand by slope.
+- Trees: procedural oak and pine with bark, roots, branching, leaf or needle cards, and wind sway. Instanced forest plus placed tree objects. Oak when the site is not snowy and the hash exceeds `0.62`; otherwise pine.
+- Water sources flow downhill into ribbons and basins.
+
+### Starter island contents
+
+Spawn search: scan `z` from 52 to 68 and `x` from -20 to 6, step 2. Keep the last point whose height is between `waterLevel + 2.5` and `waterLevel + 7`. Fallback `(-10, height, 58)`. Landmark id `spawn`, name **Island Overlook**.
+
+Seeded objects, grounded with `sampleHeight`:
+
+- Shore Cabin at `(-2, 46)`, door, porch lantern, porch switch
+- Supply Crate near spawn
+- Shore Rock at `(8, 74)`
+- Shore Dock at `(0, 84)`, y at least `waterLevel + 0.2`
+- Cove Rowboat crate at `(4, waterLevel + 0.15, 92)`
+- Scattered starter oak and pine trees
+- Spring water source at `(18, -6)`, flow `1.2`
+
+Landmarks: `spawn`, `cabin`, `dock`, `overlook` (Alpine Peak), `christmas`.
+
+### Christmas village
+
+On preset `starter-island` only:
+
+- Center `{ x: 6, z: 158, radius: 36 }`, snowy ground, reachable from the starter shore by Quest teleport. The default teleport arc reaches 52 m, so the crossing can take more than one hop.
+- Village Christmas tree, five cottages, four fire pits, lights, snow particles.
+- Stable object ids: `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
+
+### Grounding invariant
+
+```
+groundY(x, z) = max(meshHeightAt(x, z), waterLevel)
+player.y = groundY(player.x, player.z)   // standOnGround
+```
+
+`meshHeightAt` bilinear-samples the rendered chunk and falls back to `sampleHeight`. The player, avatar, peers, spawned props, and VR rig all use this height. The character stands on the terrain or water surface, never buried and never left at y = 0 under the island.
+
+### Jump map
+
+The expanded jump map shows landmass, water, downhill water paths, landmarks, and the player marker. Click teleports. Views: Satellite, Terrain, Street. Zoom and Center controls. On high-DPR phones the map must draw land and water, not a solid blue canvas.
+
+### Multi-world manager
+
+Owner-only library actions: create, open, close, rename, duplicate, delete. Close World saves a screenshot thumbnail and returns to the manager.
+
+World cards show name, preset, updated time, object count, and thumbnail. Selecting a card shows an interactive 3D preview of that saved world without switching the live session until Open.
+
+Thumbnails are `data:image/(jpeg|png|webp);base64,...`, stored up to 180,000 characters.
+
+Presets offered at create time: Starter Island, Archipelago, Alpine Valley, Calm Ocean.
+
+MCP mirrors list/create/open/close/delete. Rename and duplicate are HTTP owner actions.
+
+Hydration must tolerate legacy catalogs and worlds missing arrays. A bad saved payload falls back to a usable starter world. Startup must not crash.
+
+---
+
+## 5. Sky, astronomy, and weather
+
+### Day length
+
+```
+DAY_SECONDS = 2880
+HOURS_PER_SECOND = 24 / 2880
+```
+
+One in-world hour is 2 real minutes. A full day is 48 real minutes.
+
+On each fresh atmosphere, `timeOfDay = random() * 24` and weather is a weighted random pick. Do not always start at 10:30 Clear.
+
+### Observer and celestial placement
+
+Sun and moon use the real date and this observer:
+
+```
+London, Ontario
+lat 42.9849
+lon -81.2453
+timeZone America/Toronto
+```
+
+`skyFrame(timeOfDay)` returns sun and moon altitude, azimuth, and moon phase. Place the sun disc at distance 260 and the moon at 240. Sun visible when altitude `> -3`. Moon visible when altitude `> -2`. Moon shows a textured disc and phase terminator. Sun is a glowing disc. Directional light follows the sun. Desktop shadows use `PCFSoftShadowMap`.
+
+### Night, stars, clouds, weather
+
+- Nights are darker and atmospheric, with a visible star field: 800 points, radius 520. Star opacity follows night darkness and cloud cover.
+- Clouds: 22 clouds, 6 puffs each, drifting.
+- Weather states: `clear`, `partly_cloudy`, `overcast`, `misty_fog`, `light_rain`, `rainstorm`, `snow_flurry`. Legacy names `fog`, `rain`, and `snow` normalize into those states.
+- Start weights: clear 0.22, partly cloudy 0.24, overcast 0.14, misty fog 0.10, light rain 0.12, rainstorm 0.08, snow flurry 0.10.
+- Transitions only move to adjacent states. Blend lasts `45 + random()*30` seconds. Time between changes is `180 + random()*180` seconds.
+- Rain: 700 segments. Snow: 500 points. Storm lightning every `12 + random()*13` seconds.
+- Fog density and sky palette follow time of day and weather.
+- HUD sky badge (desktop/mobile, not while presenting XR): moon/sunrise/sun icon, `HH:MM`, weather label.
+- Server environment stores `timeOfDay`, `sunElevation`, `weather`, `skyPreset`, `atmosphereEpoch`. Clients adopt a newer server epoch so MCP weather changes apply live.
+- Default stored environment before the live clock runs: `timeOfDay 10.5`, `sunElevation 48`, `weather clear`, `skyPreset alpine-morning`.
+
+MCP: `get_atmosphere`, `set_atmosphere`, `set_environment`.
+
+---
+
+## 6. Meta Quest 3 WebXR and controllers
+
+### Session
+
+- Enter VR: `immersive-vr`, optional features `local-floor`, `bounded-floor`, `hand-tracking`.
+- Enter MR: `immersive-ar`, optional features `local-floor`, `anchors`. Passthrough hides the sky and clears to transparent. Ending the session restores the sky.
+- Reference space starts as `local-floor`. If session start fails, fall back to `local` and remember that floor mode is off.
+- `renderer.xr.enabled = true`. Framebuffer scale `0.85`.
+- Scene graph: `xrRig` parents the camera, controllers, grips, and hands.
+
+### Grounding
+
+On session start, stand the player on the ground, zero the camera local pose, and place `xrRig` at the player's world position relative to the floating origin, yawed to `player.yaw`.
+
+Every VR frame:
+
+1. Read the XR camera local position.
+2. Convert the foot point under the headset with `xrRig.localToWorld`.
+3. Sample `groundY` at that world XZ plus the floating origin.
+4. Set rig Y with `groundedRigY`.
+
+```
+groundedRigY(terrainHeight, jumpOffset, localFloor, cameraLocalY):
+  eye = localFloor ? 0 : 1.6
+  desktopLift = cameraLocalY > 3 ? cameraLocalY : 0
+  return terrainHeight + eye + max(0, jumpOffset) - desktopLift
+```
+
+With `local-floor`, the rig Y equals terrain height. The headset's own floor-relative height supplies eye level. The player stands on the terrain: not under the mesh, not in the sky.
+
+Jump uses gravity `9.81`. Fly up sets vertical speed `3.2`. Reset ground clears the jump and lands.
+
+Teleport landing places the rig so the headset, not the rig origin, arrives on the target XZ, then grounds Y.
+
+### Controllers
+
+Render official Quest controller models from `XRControllerModelFactory` on each grip. Do not add rectangular prism or box meshes that cover the controllers.
+
+Each controller has a laser line to 6 m: left `0x7dffd2`, right `0xffe08a`, opacity 0.85, depth test off. A ground/object reticle is a ring `0.08–0.12`. Selection highlight color `0x8fe0c2`.
+
+Gamepad indices:
+
+| Input | Index |
+| --- | --- |
+| trigger | 0 |
+| squeeze | 1 |
+| thumbstick press | 3 |
+| A / X | 4 |
+| B / Y | 5 |
+
+Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. Deadzone `0.15`.
+
+Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= ground + 0.08`.
+
+Trigger selects. Squeeze grabs. Grab distance caps at 2.2 m (default reach 2.4). Throw when release speed squared `> 0.01`, force `max(12, speed * 8)`. A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Haptics pulse `0.35` for 30 ms.
+
+Hand tracking is optional. Pinch/select on a hand uses the same select path as the trigger. Controller gameplay does not depend on hand meshes.
+
+### Locomotion
+
+Default left thumbstick: move. Default right thumbstick: snap turn.
+
+Left stick moves in the direction pushed, relative to headset gaze, and is not inverted:
+
+```
+moveForward = -stickY
+moveRight = stickX
+right = (-forward.z, forward.x)
+delta = forward * moveForward + right * moveRight
+```
+
+Forward is the headset look vector flattened to XZ. Default speed `4.2` m/s. `invertMoveY` defaults false.
+
+Snap turn: engage when `|axis| > 0.7`, re-arm when `|axis| < 0.3`, default `30` degrees. Stick right turns right (`yawDelta` negative when `axisX > 0`). Smooth turn default `1.8` rad/s when that binding is selected.
+
+Show an in-VR instruction overlay for 8 seconds:
+
+- Left stick walk · Right stick turn
+- Hold A to aim teleport, release to go
+- Trigger interact · Y opens menu
+
+### Right A parabolic teleport
+
+Default binding: right `a_button` (`buttons[4]`) = `teleport`. Left A is unused.
+
+Hold A to draw a parabolic arc. Tilting the controller up sends the landing point farther. Release A to travel to the landing ring on the ground.
+
+Arc:
+
+- 64 points, step `dt = 0.045`, gravity `11.5`
+- `tilt = clamp((pitchY + 0.35) / 1.05, 0, 1)`
+- launch speed = `7 + (max(16, maxDistance * 0.62) - 7) * tilt`
+- default max distance `52` m, allowed range `8…60`
+- stop at ground or max distance
+- arc color `0x8fe0c2`, landing ring `0xf0c27a`
+
+### Left Y floating menu
+
+Default binding: left `y_button` (`buttons[5]`) = `toggle_menu`.
+
+The menu is a `0.30 × 0.28` plane with a `1024 × 980` canvas. While visible it is parented to the world `scene`, positioned at the left grip world position plus `0.12` m on Y. It displays the live app version.
+
+Every frame, the menu front face (`+Z`) points at the headset eyes:
+
+1. Read `xrCam = renderer.xr.getCamera()`.
+2. Copy `xrCam.position` (local to the rig).
+3. Convert with `xrRig.localToWorld`.
+4. Direction = eye − menu position.
+5. `yaw = atan2(dx, dz)`, `pitch = -atan2(dy, hypot(dx, dz))`.
+6. Apply rotation order `YXZ`.
+
+WebXR `ArrayCamera` from `renderer.xr.getCamera()` has `parent === null`. Never call `updateMatrixWorld(true)` or `getWorldDirection()` on that camera. Those calls rebuild `matrixWorld` from local pose only, drop the rig transform, and aim the menu or the look vector at the wrong place. The same rule applies to pose forward: rotate `(0, 0, -1)` by `xrCam.quaternion`, then by `xrRig.quaternion`.
+
+Selection:
+
+- Right-controller laser ray hits the menu, or the right controller pokes it.
+- Hover draws a gold cursor sphere radius `0.012`.
+- Right trigger activates the hovered item.
+- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds.
+- Footer lists the live binding summary.
+
+The menu must face the eyes when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
+
+### Live VR controller rebinding
+
+Actions: `teleport`, `move`, `snap_turn`, `smooth_turn`, `interact_select`, `destroy_impulse`, `toggle_menu`, `fly_up`, `fly_down`, `reset_ground`, `none`.
+
+Default left: trigger and squeeze `interact_select`, X `reset_ground`, Y `toggle_menu`, stick `move`.
+
+Default right: trigger and squeeze `interact_select`, A `teleport`, B `destroy_impulse`, stick `snap_turn`.
+
+Thumbstick presses default to `none`.
+
+Settings defaults and clamps:
+
+| Setting | Default | Clamp |
+| --- | --- | --- |
+| moveSpeed | 4.2 | 0.5–12 |
+| turnSpeed | 1.8 | 0.2–4 |
+| snapTurnDegrees | 30 | 10–90 |
+| teleportMaxDistance | 52 | 8–60 |
+| invertMoveY | false | boolean |
+| invertTurnX | false | boolean |
+
+A/B exist only on the right hand. X/Y exist only on the left hand. Thumbsticks accept only move, snap turn, smooth turn, or none.
+
+Persist config in SQLite `world_meta` key `vrControllerConfig` and Postgres `world_blob` id `vr-controllers`.
+
+MCP tools, applied immediately in VR with no reload:
+
+- `get_vr_controller_config`
+- `list_vr_controller_actions`
+- `set_vr_controller_binding`
+- `update_vr_controller_config`
+- `reset_vr_controller_config`
+
+Clients learn the new config from `GET /api/vr-controller-config`, the 1-second revision poll (`vrControllerConfig`, `vrControllerUpdatedAt`), WebSocket `hello`, and WebSocket message `vr-controller-config`.
+
+Default right B applies a destructive impulse to the aimed object.
+
+---
+
+## 7. Desktop, mobile, avatar, presence, audio
+
+### Desktop and mobile controls
+
+- WASD / arrows move. Speed `10 * dt` in building or fly, otherwise `6 * dt`.
+- Drag to look. Q/E turn: smooth `1.6 * dt` rad/s, or snap 30 degrees.
+- Double-click, or double-tap within 320 ms and 28 px, glides to the ground hit over 300 ms and shows a ground ripple.
+- Virtual move ring feeds the same stick used for walking.
+- Space / Shift fly vertically in building fly mode.
+
+### Avatar
+
+Third-person local avatar is a realistic clothed person about 1.78 m tall: skin, hair, face, fleece jacket, denim, backpack, hiking boots, idle and walk cycles. Hide the local avatar while presenting XR. Peers use the same character with a per-client accent and a name pill at y = 2.05. Interpolate peer motion over 800 ms and stand them on `groundY`.
+
+### Presence
+
+Each browser keeps a `clientId` in `sessionStorage` key `qxr-client`. Pose posts include `clientId`, device label (`Quest 3`, `iPad`, `iPhone`, or `Desktop`), and accent. Presence rows expire after 25 seconds. Revision responses include peers except the caller's own `clientId`. Status bar shows how many people are here.
+
+### Audio
+
+Spatial audio master gain `0.18`. Wind noise lowpassed at 420 Hz. Water bandpassed at 900 Hz near flow. Interaction pings. Listener follows the player. Mute toggles master gain to 0.
+
+### Playing Mode interactions
+
+Doors, switches, lanterns, and crates respond in Playing Mode. Builder tools stay in Building Mode.
+
+---
+
+## 8. Objects, composites, transporter, physics
+
+### Templates
+
+Built-in templates, each with LOD tiers, PBR roughness/metalness, and category:
+
+| id | Role |
+| --- | --- |
+| `pine-tree` | Layered pine, LOD distances 48 / 140 / 420 |
+| `oak-tree` | Branching oak, LOD distances 48 / 140 |
+| `cabin` | Timber cabin |
+| `granite-rock` | Rock |
+| `lantern` | Light |
+| `dock` | Dock |
+| `crate` | Grabbable crate |
+| `door` | Interactive door |
+| `switch` | Interactive switch |
+| `custom_composite` | Multi-part procedural object |
+
+Object meshes choose LOD 0 under 48 m, LOD 1 under 140 m, otherwise LOD 2. Trees use the procedural oak/pine builders at close range.
+
+`register_or_upgrade_template` upgrades a template in place and keeps instance coordinates.
+
+### Custom composites
+
+`custom_composite` parts, 1 to 80:
+
+- shapes: `box`, `sphere`, `cylinder`, `cone`, `torus`, `capsule`, `dodecahedron`, `octahedron`, `plane`
+- `pos` components `-40…40`, `rot` within `±4π`, `scale` `0.05…20`
+- color `#RRGGBB`
+- optional roughness, metalness, emissive, opacity
+- optional animation: `bob`, `wing_flap`, `spin`, `sway`, `pulse`, `breathe`
+
+MCP `spawn_composite_object` builds these objects at `x, z`. `spawn_in_front_of_player` uses supplied `parts`, or the built-in dragon recipe when `type` is omitted or `dragon`. Default spawn distance is 5.5 m, clamped to 1–40. The object faces the player unless `facePlayer` is false. A request such as “add a dragon in front of me” places that composite from the live pose.
+
+### Transporter phase-in
+
+When a new object appears after the world is ready, play a 1400 ms transporter materialization:
+
+- additive cyan/gold energy column, color `0x8fe7ff` then `0xf0c27a` after halfway
+- 28 orbiting motes
+- original materials become transparent, opacity about `0.08`, emissive `#7fe7ff`, then blend back to the saved material state
+
+Do not replay the effect for objects that were already in the scene.
+
+### Unified physics and destruction
+
+Every world object, including composites, cottages, trees, rocks, and Christmas decor, receives a physics body:
+
+- materials: wood, stone, metal, glass, organic, snow
+- HP: building 86, tree 42, stone 64, metal 36, otherwise 22
+- mass: building 48, tree 28, stone 22, otherwise 8
+- flammable if wood or organic
+- grabbable if not a building or tree and mass `<= 24`
+
+Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crush`.
+
+Client interact forces: Strike 14, Slash 22, Ignite 18, Blast 48.
+
+Destruction spawns debris (8 or 10 pieces). Client debris cap 180. Debris sleep below speed `0.08` for `0.4` s. Debris faster than 4 can crush neighbors. Destroyed trees chain within radius 6; other objects within 3.2. Vegetation hits use ids `veg:x,z` and a destroyed-vegetation set.
+
+Heat can set `burning` and show a flame. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
+
+Decor marked `props.decor` and destroyed objects are omitted from the solid mesh pass as appropriate, while debris remains visible.
+
+Limits: 4000 objects, 128 templates, 64 water sources, 200 landmarks, 256 terrain chunks, 200 build requests, 30 snapshots, 40 undo steps.
+
+Sculpt radius clamp `0.5…24`, amount `0.05…8`. Default sculpt radius 6. MCP sculpt amount default 1.5. HTTP sculpt amount default 1.4. Paint radius default 5.
+
+Coordinates must be finite and within `±100000`. Object scale max 50. Composite spawn scale clamp `0.1…8`.
+
+---
+
+## 9. Live pose, spawn-in-front, and zero-reload sync
+
+### Unsigned Quest pose
+
+`POST /api/pose` accepts a public Quest browser that has not signed in. If no session cookie exists, create a visitor session and continue. Body max 2048 bytes. Rate limit: one write per 200 ms per session id or client id. Reject non-finite coordinates or any axis with absolute value `>= 100000`.
+
+Stored pose fields: `worldId`, `x`, `y`, `z`, `yaw`, `fx`, `fz`, `mode`, `updatedAt`.
+
+`mode` is `vr` while presenting, otherwise `playing` or `building`.
+
+While presenting, forward is:
+
+```
+local = rotate (0, 0, -1) by xrCam.quaternion
+world = rotate local by xrRig.quaternion
+(fx, fz) = normalize (world.x, world.z)
+```
+
+Do not use `camera.getWorldDirection()` for this VR forward vector.
+
+A fresh VR pose (younger than 15 seconds) is kept when a later desktop/`building` pose arrives. Desktop tabs must not overwrite the live headset pose.
+
+Pose is stored under key `active` in SQLite `world_meta.playerPose` or Postgres `player_pose`.
+
+Client posts pose at least every 350 ms, and also sends pose on the WebSocket when connected. If pose returns 401, refresh `/api/session` and retry once.
+
+`get_player_pose` returns `connected: true` when the newest pose is younger than 15 seconds, including an unsigned Quest VR pose. `spawn_in_front_of_player` uses that pose, default distance 5.5 m, clamp 1–40, along `(fx, fz)`. If nobody is connected, fall back to the spawn landmark.
+
+### Live world sync
+
+The client polls every 1000 ms:
+
+1. `GET /api/world/revision?clientId=...`
+2. If that fails, `GET /api/revision?clientId=...`
+3. If revision, `updatedAt`, or `activeWorldId` changed, `GET /api/world` and hot-apply the state.
+
+Revision JSON includes `revision`, `updatedAt`, `objectCount`, `activeWorldId`, `peers`, `vrControllerUpdatedAt`, and `vrControllerConfig`.
+
+These responses, `/api/world`, and `index.html` use `Cache-Control: no-store, no-cache, must-revalidate`. Quest Browser refresh must load the latest build. A 404 on the revision route is a release blocker: spawned objects would not appear until reload.
+
+Hot sync adds and removes objects by id and updates moved objects without resetting player position or the XR session. New objects play the transporter effect. If the active world id changes, rebuild the scene.
+
+WebSocket `/ws` remains the fast path when the host supports it. Message types: `hello`, `world`, `presence`, `pose`, `teleport`, `capture`, `capture-result`, `vr-controller-config`. Max payload 8192. At most 30 messages per second per client. If the socket drops, status shows Polling and reconnect backs off from 1 s to 8 s. Polling continues even while the socket is up.
+
+Warm serverless instances must refresh world state when the stored revision or blob timestamp changed, so an MCP spawn on another instance becomes visible on the next poll.
+
+---
+
+## 10. MCP server
+
+Transport: Streamable HTTP at `/mcp` and `/api/mcp`.
+
+- `POST` JSON-RPC: `initialize`, `tools/list`, `tools/call`, `ping`
+- Notifications return 202
+- Protocol versions: `2025-03-26`, `2025-06-18`, `2025-11-25`. Default `2025-03-26`
+- `GET` may open an SSE stream
+- Auth: `Authorization: Bearer <MCP_BEARER_TOKEN>`, compared with `timingSafeEqual`
+- Missing configured token: 503. Wrong or missing bearer: 401
+- After a successful mutating tool call, persist and broadcast
+
+If a tool call includes `worldId`, open that world first, except for `open_world` and `delete_world`.
+
+There is no `/api/mcp-token` route. The MCP panel shows the `/mcp` URL and explains that the bearer token is configured as an app secret. It never displays the token.
+
+### Tool inventory
+
+**Meta**
+
+- `get_version` — name, version, schemaVersion, revision
+
+**World management**
+
+- `list_worlds`
+- `create_world` — required `name`; optional `preset`, default `starter-island`
+- `open_world` — required `worldId`
+- `close_world`
+- `delete_world`
+
+**Player pose and live spawn**
+
+- `get_player_pose`
+- `spawn_in_front_of_player` — optional name, distance, facePlayer, yOffset, scale, type, parts
+- `spawn_composite_object` — required `x`, `z`, `parts`
+
+**Objects**
+
+- `list_objects` — optional `templateId`
+- `add_object` — required `templateId`, `position`
+- `update_object` — required `id`, `patch`
+- `move_object` — required `id`, `position`
+- `delete_object` — required `id`
+- `list_world_objects`, `update_world_object`, `remove_world_object` — legacy aliases over the same object store
+- `list_asset_templates`
+- `register_or_upgrade_template` — required `template`
+- `get_world_state` — full state plus water paths
+
+**Terrain and water**
+
+- `sculpt_terrain` — required `x`, `z`, `mode` (`raise` | `lower` | `smooth`)
+- `paint_terrain` — required `x`, `z`, `paint`
+- `set_biome_rules`
+- `add_water_source` — required `x`, `z`; flow default 1
+
+**Sky and weather**
+
+- `get_atmosphere`
+- `set_atmosphere` — `timeOfDay` 0–24 and/or weather
+- `set_environment` — time, sun elevation, weather, sky preset
+
+**Landmarks and teleport**
+
+- `list_landmarks`
+- `add_landmark` — required `name`, `position`
+- `teleport_user` — `position` or `landmarkId`
+
+**Build requests**
+
+- `get_pending_build_requests`
+- `resolve_build_request` — required `id`, `resolution`; status `resolved` or `rejected`
+
+**Physics**
+
+- `apply_physical_force` — required `objectId`, `force`, `kind`
+- `restore_destroyed_objects`
+
+**Snapshots and history**
+
+- `create_snapshot` — required `name`
+- `list_snapshots`
+- `restore_snapshot` — required `id`
+- `undo`
+- `redo`
+
+**VR controllers**
+
+- `get_vr_controller_config`
+- `list_vr_controller_actions`
+- `set_vr_controller_binding` — required `hand`, `input`, `action`
+- `update_vr_controller_config`
+- `reset_vr_controller_config`
+
+**Inspect**
+
+- `capture_viewpoint` — required `position`; optional lookAt, yaw, pitch, requestRender
+
+The live tool list is exactly these 45 names.
+
+---
+
+## 11. HTTP API
+
+JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. POST bodies read through the shared body reader are capped at 2,000,000 bytes, except pose at 2048 bytes.
+
+| Method | Path | Who | Behavior |
+| --- | --- | --- | --- |
+| GET | `/api/health` | public | `{ ok, version }` or 503 with phase |
+| GET | `/api/version` | public | version, schemaVersion, revision, persistError |
+| GET | `/api/world` | public | world state; visitors omit build requests |
+| GET | `/api/world/revision`, `/api/world/sync`, `/api/revision` | public | revision poll payload |
+| GET | `/api/presence` | public | peers |
+| GET | `/api/session` | public | sets `qxr_session`; optional `invite` |
+| POST | `/api/pose` | public, including unsigned Quest | live pose and presence |
+| GET | `/api/prefs` | public | camera rig for the current identity or `local` |
+| POST | `/api/prefs` | writer | save camera rig |
+| GET | `/api/mcp-info` | public | endpoint, transport, auth mode, tool names |
+| GET | `/api/release-notes` | public | markdown |
+| GET | `/api/vr-controller-config` | public | current VR config |
+| GET | `/api/worlds` | writer | catalog |
+| GET | `/api/worlds/preview` | writer | saved world preview state |
+| GET | `/api/worlds/:id/updates` | public | incremental revision |
+| GET | `/api/snapshots` | signed-in | snapshot list |
+| POST | `/api/objects`, `/update`, `/move`, `/delete` | writer | object edits |
+| POST | `/api/environment` | writer | environment |
+| POST | `/api/terrain/sculpt`, `/api/terrain/paint`, `/api/water` | writer | terrain |
+| POST | `/api/build-requests` | writer | point-and-speak, text max 500 |
+| POST | `/api/snapshots`, `/api/snapshots/restore` | writer | snapshots |
+| POST | `/api/undo`, `/api/redo` | writer | history |
+| POST | `/api/landmarks` | writer | landmarks |
+| POST | `/api/physics/force`, `/api/physics/restore` | writer | physics |
+| POST | `/api/worlds/thumbnail` | writer | thumbnail |
+| POST | `/api/worlds`, `/open`, `/close`, `/rename`, `/duplicate`, `/delete` | owner | library |
+| GET/POST/DELETE | `/api/invites` | owner | mint, list, revoke |
+| GET/DELETE | `/api/grants` | owner | list or revoke a role grant |
+| POST/GET | `/mcp`, `/api/mcp` | bearer | MCP |
+
+Writer means a verified identity whose session role is `builder` or `cobuilder`, or a valid MCP bearer. Visitors are read-only for world mutation.
+
+Owner means verified identity, `OWNER_SUB` match on a published app, and a builder session. The MCP bearer may also perform owner server actions. Local unpublished development treats simulated `user:dev` as owner.
+
+### Sessions and invites
+
+Cookie `qxr_session`: base64url JSON plus HMAC-SHA256, `HttpOnly; SameSite=Lax; Path=/`, plus `Secure` when published. TTL 12 hours. In-memory session cap 200.
+
+Published cookie secret: 32 random bytes stored in `world_blob` id `cookie`. Local unpublished secret may be a development fallback. Do not reuse `MCP_BEARER_TOKEN` as the cookie secret.
+
+Roles: `builder`, `cobuilder`, `visitor`.
+
+Invite tokens look like `invite_` plus 16 random bytes of hex. Lifetime 7 days. `maxUses` 25.
+
+`GET /api/session?invite=`:
+
+1. Read identity.
+2. Only a verified identity, or the local simulated development viewer, may redeem.
+3. Peek the invite without incrementing uses.
+4. Resolve and assign the role, then create the session.
+5. Increment the invite use count only after that assignment succeeds.
+6. An unsigned caller receives a visitor session and does not consume the invite.
+
+Owner share links can mint visitor or cobuilder invites. A random first visitor never becomes owner.
+
+---
+
+## 12. Persistence
+
+`schemaVersion` is 1. Object coordinates are world-space and durable.
+
+### SQLite tables
+
+`world_meta`, `asset_templates`, `world_objects`, `landmarks`, `water_sources`, `terrain_chunks`, `snapshots`, `undo_log`, `redo_log`, `build_requests`, `user_prefs`, `saved_worlds`.
+
+### Postgres
+
+`migrations/001_init.sql` creates the core world tables. Runtime also ensures:
+
+- `world_blob` ids: `main`, `access`, `catalog`, `cookie`, `vr-controllers`
+- `player_pose`
+- `player_presence`
+
+Published hosting must use Postgres. The app filesystem is ephemeral.
+
+Hydrate order: restore `main`, then `access`, then `catalog`. If catalog import fails, synthesize a catalog from `main` or `starter-island`. If hydrate cannot restore a world, migrate a fresh starter island and persist it. Then repair the starter island preset, Christmas decor, physics props, and VR config.
+
+Before world reads and MCP calls, refresh from storage when another instance saved a newer revision.
+
+Undo stores full state JSON, max 40. Redo clears on a new mutation. Snapshot restore records undo and bumps revision.
+
+Text fields strip control characters and `<>`.
+
+Postgres TLS for non-local hosts uses `rejectUnauthorized: true`.
+
+---
+
+## 13. Performance
+
+Quest 3 presentation settings:
+
+| Setting | VR | Desktop |
+| --- | --- | --- |
+| pixel ratio | 1 | `min(devicePixelRatio, 1.75)`, mobile cap 1.25 |
+| foveation | 1 | n/a |
+| framebuffer scale | 0.85 | n/a |
+| shadow map | 1024 | 2048 |
+| shadow span | 32 | 65 |
+| shadow type | PCF | PCFSoft |
+
+Camera: FOV 68, near 0.12, far 1200.
+
+Atmosphere and sky update on a 200 ms cadence in the XR path helpers. Foliage does not cast shadows while presenting. Terrain, particles, clouds, decor, and debris do not cast shadows.
+
+Keep the VR frame loop allocation-light. Reuse scratch vectors. Sleep settled debris.
+
+---
+
+## 14. Security invariants
+
+These are product requirements:
+
+- `MCP_BEARER_TOKEN` is read only from the environment and compared in constant time. It is absent from HTML, client JS, `/api/mcp-info`, `/api/health`, `/api/version`, `/api/session`, and release notes. `/api/mcp-token` does not exist.
+- World writes require a writer session or the MCP bearer.
+- Library create/open/close/rename/duplicate/delete, invite minting, and grant changes are owner-only.
+- Co-builders cannot mint invites, delete worlds, or call owner library actions.
+- Invite consumption happens only after verified identity and successful role assignment.
+- Unsigned Quest pose reporting stays enabled, rate-limited, size-limited, and unable to let a desktop pose replace a fresh VR pose.
+- Sculpt, paint, coordinates, template ids, and labels are validated and clamped.
+- Session cookies are HttpOnly and signed with a secret that is not the MCP token.
+- Published database connections verify TLS certificates.
+
+---
+
+## 15. Tests the rebuild must keep green
+
+Run `npx tsc --noEmit -p tsconfig.json`, `npm test`, and `npm run build`.
+
+Required coverage:
+
+- Owner cannot be claimed by a random visitor. MCP rejects missing or wrong bearer tokens. Public responses never contain the bearer token.
+- Unsigned invite visits do not increment uses. A verified redeem grants the role and increments once.
+- Unsigned VR pose is accepted. A fresh VR pose survives a later desktop pose. `get_player_pose` reports connected.
+- `/api/world/revision` and `/api/revision` return 200 with no-store cache headers.
+- Starter world id stays `starter-island` across reopen. Objects survive SQLite restart.
+- Hydrate accepts legacy catalogs and empty stores. `/api/health` reports the current version.
+- VR helpers: `local-floor` rig height, stick direction, snap turn, teleport arc grows with upward pitch, menu faces the eyes when the rig is far from the origin, headset forward ignores a detached camera world matrix.
+- VR controller MCP rebinding persists and is visible on the revision poll.
+- Atmosphere day length and weather tools. Physics force, chain destruction, and restore.
+- Production build serves hashed `/assets/` and does not serve the Vite client.
+- Presence lists other clients and hides the caller.
+
+---
+
+## 16. Acceptance criteria
+
+The rebuild is complete only when all of the following are true:
+
+1. First load shows a finished glass HUD and a visible starter island around the player, in third person, Building Mode, jump map expanded.
+2. The saved default world id remains `starter-island` after process restart.
+3. The player and Quest headset stand on terrain at spawn and after teleport.
+4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights.
+5. Quest controllers appear as controller models, with no covering boxes.
+6. Left stick walks in the pushed direction relative to gaze. Right stick snap-turns. Hold right A to aim a farther arc by tilting up; release to land on the ground.
+7. Left Y opens a scene-parented menu that shows the live version, faces the eyes from any island pose, and is clickable with the right laser and trigger.
+8. MCP VR rebinding changes controls in the headset without reload.
+9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
+10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
+11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
+12. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+14. The MCP bearer token never appears in the browser.
+15. Invite uses increase only after a signed-in visitor receives the invited role.
+16. Typecheck, tests, and production build pass.
+
+---
+
+## 17. Out of scope for this specification file
+
+This file is the rebuild prompt for the product as of `0.5.26`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
