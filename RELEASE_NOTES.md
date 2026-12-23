@@ -1,5 +1,23 @@
 # Release Notes
 
+## v0.5.21 — 2026-12-23
+
+Live MCP spawns, pose tracking, and controller rebinds stay on one stable world, and newly spawned objects beam in.
+
+### Summary
+v0.5.21 keeps the same world and player pose across server restarts, keeps VR sessions synced without a reload, and makes the left-hand menu face the headset and respond to the right-controller laser.
+
+### Live world
+- The default Starter Island keeps the stable id `starter-island` instead of a new random id on each cold start
+- Player pose heartbeats stay in durable storage, and `get_player_pose` reports connected for 15 seconds
+- The client reconnects live sync with backoff and keeps polling so new objects and controller changes appear in VR without a reload
+- Visitor sessions still cannot overwrite the shared builder pose
+
+### VR
+- Newly spawned objects materialize with a short transporter beam
+- The Y-button menu faces the headset every frame
+- The right-controller laser highlights menu buttons, and the trigger selects them
+
 ## v0.5.20 — 2026-12-22
 
 Quest VR uses the right A button for parabolic teleport, shows the controllers without box overlays, and faces the left-hand menu toward the player.

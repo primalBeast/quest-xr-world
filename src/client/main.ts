@@ -20,6 +20,7 @@ import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMe
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
+import { beginTransporter, tickTransporters } from "./transporter.ts";
 import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControllerConfig } from "../shared/vrControllerConfig.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
@@ -76,6 +77,7 @@ renderer.xr.addEventListener("sessionstart", () => {
   xrRig.rotation.set(0, player.yaw, 0);
   avatar.visible = false;
   applyXrPresentation(true);
+  sendPose(true);
 });
 renderer.xr.addEventListener("sessionend", () => {
   xrRig.position.set(0, 0, 0);
@@ -174,6 +176,7 @@ scene.add(peerGroup);
 
 const audio = new SpatialAudio();
 const raycaster = new THREE.Raycaster();
+const scratchLook = new THREE.Vector3();
 const pointer = new THREE.Vector2();
 const keys = new Set<string>();
 
@@ -197,6 +200,9 @@ let mapScale = 0.65;
 let mapDrawTries = 0;
 let socket: WebSocket | null = null;
 let loco: "smooth" | "teleport" | "fly" = "smooth";
+let worldReady = false;
+let socketRetryMs = 1000;
+let socketRetryTimer = 0;
 let vrControllerConfig: VrControllerConfig = defaultVrControllerConfig();
 let turnMode: "smooth" | "snap" = "smooth";
 const userKey = localStorage.getItem("qxr-user") ?? `user_${Math.random().toString(36).slice(2, 8)}`;
@@ -281,12 +287,10 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
     flame.position.y = 1.2;
     mesh.add(flame);
   }
-  if (object.templateId === "custom_composite" && !knownObjects.has(object.id)) {
-    mesh.userData.popUntil = performance.now() + 300;
-    mesh.userData.baseScale = object.scale.x;
-  }
+  const isNew = !knownObjects.has(object.id);
   knownObjects.add(object.id);
   placeMesh(object, mesh);
+  if (worldReady && isNew) beginTransporter(mesh, scene);
   return mesh;
 }
 
@@ -319,7 +323,13 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
   const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
-  rebuildObjects();
+  if (hot && previous && previous.worldId === next.worldId) hotSyncObjects(next);
+  else {
+    worldReady = false;
+    knownObjects.clear();
+    rebuildObjects();
+  }
+  worldReady = true;
   syncDestruction(previous, next);
   if (!hot || terrainChanged) {
     rebuildWater();
@@ -1037,15 +1047,19 @@ async function interactPlay(event: PointerEvent) {
 }
 
 function connectSocket() {
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
   socket.onopen = () => {
+    socketRetryMs = 1000;
     setStatus("Live sync");
     sendPose(true);
   };
   socket.onclose = () => {
     setStatus("Polling");
-    setTimeout(connectSocket, 4000);
+    window.clearTimeout(socketRetryTimer);
+    socketRetryTimer = window.setTimeout(connectSocket, socketRetryMs);
+    socketRetryMs = Math.min(8000, socketRetryMs * 2);
   };
   socket.onerror = () => {
     setStatus("Polling");
@@ -1277,10 +1291,10 @@ async function boot() {
   connectSocket();
   bindMoveRing();
   bindInteractBar();
-  setInterval(async () => {
+  const pollWorld = async () => {
     try {
       const revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
-      const changed = !state || revision.revision !== state.revision || revision.updatedAt !== lastWorldStamp;
+      const changed = !state || revision.revision !== state.revision || revision.updatedAt !== lastWorldStamp || revision.activeWorldId !== state.worldId;
       lastWorldStamp = revision.updatedAt;
       if (changed) {
         const world = await api("/api/world");
@@ -1292,7 +1306,13 @@ async function boot() {
     } catch {
       // polling keeps the open scene current when sockets are unavailable
     }
-  }, 800);
+  };
+  setInterval(() => {
+    const socketDown = !socket || socket.readyState !== WebSocket.OPEN;
+    if (socketDown || renderer.xr.isPresenting) void pollWorld();
+    else void pollWorld();
+  }, 1000);
+  void pollWorld();
 }
 
 function setPanelCollapsed(id: string, collapsed: boolean) {
@@ -1855,8 +1875,13 @@ const stick = { x: 0, y: 0 };
 
 function sendPose(force = false) {
   if (!force && poseTimer < 0.35) return;
-  const fx = -Math.sin(player.yaw);
-  const fz = -Math.cos(player.yaw);
+  let fx = -Math.sin(player.yaw);
+  let fz = -Math.cos(player.yaw);
+  if (renderer.xr.isPresenting) {
+    renderer.xr.getCamera().getWorldDirection(scratchLook);
+    fx = scratchLook.x;
+    fz = scratchLook.z;
+  }
   const length = Math.hypot(fx, fz) || 1;
   const payload = {
     type: "pose",
@@ -2022,6 +2047,7 @@ renderer.setAnimationLoop((time) => {
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
   }
+  tickTransporters(performance.now(), scene);
   renderer.render(scene, cam);
   mapTimer += dt;
   poseTimer += dt;
