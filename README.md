@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.10**
+Current version: **0.5.26**
 
 ## What you get
 
@@ -33,7 +33,7 @@ npm start
 
 1. Open **Connect MCP** in the app and copy the `/mcp` URL.
 2. Point a Streamable HTTP MCP client at that URL.
-3. If `MCP_BEARER_TOKEN` is set in app secrets, send `Authorization: Bearer <token>`.
+3. If `MCP_BEARER_TOKEN` is set in app secrets, send `Authorization: Bearer <token>`. The app never displays or returns that secret.
 4. Call `tools/list`, then tools such as `add_object`, `set_environment`, or `capture_viewpoint`.
 
 Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. The published app uses Postgres so placed objects stay put after restarts.
@@ -43,11 +43,13 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Desktop: WASD move, drag to look, wheel to change third-person distance
 - Building Mode: jump map click to teleport, tools for place / sculpt / paint / water / point-and-speak
 - Quest 3: Enter VR or MR Passthrough from the top bar
-- Quest 3 left thumbstick: smooth move along headset facing; click for fly height in Building Mode
-- Quest 3 right thumbstick: snap or smooth turn; push forward to aim a teleport arc and release to travel
-- Quest 3 trigger: use the left-wrist tool menu or apply the active build tool at the laser hit; in Playing Mode, interact with doors, switches, lanterns, and crates
-- Quest 3 grip: grab and move the aimed object; right stick adjusts distance, A/B rotate, release saves the new position
-- Quest 3 X/Y: show or hide the left-wrist tool menu
+- Quest 3 left thumbstick: smooth move along headset facing
+- Quest 3 right thumbstick: snap turn
+- Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
+- Quest 3 trigger: interact with the aimed object or the left-controller menu
+- Quest 3 grip: grab and throw a grabbable object
+- Quest 3 Y: show or hide the left-controller menu, which faces the headset and lists the live bindings
+- MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger
 
 ## Worlds

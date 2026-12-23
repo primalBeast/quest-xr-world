@@ -22,10 +22,15 @@ async function waitFor(url: string): Promise<void> {
   throw new Error(`server did not start: ${url}`);
 }
 
+async function sessionCookie(): Promise<string> {
+  const session = await fetch(`http://127.0.0.1:${port}/api/session`);
+  return (session.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
 async function postPose(clientId: string, x: number, z: number) {
   const res = await fetch(`http://127.0.0.1:${port}/api/pose`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", cookie: await sessionCookie() },
     body: JSON.stringify({ clientId, name: clientId, device: "Desktop", x, y: 4, z, yaw: 0, fx: 0, fz: 1, mode: "playing" }),
   });
   expect(res.status).toBe(200);

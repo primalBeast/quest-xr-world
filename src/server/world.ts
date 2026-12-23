@@ -364,6 +364,7 @@ export class WorldEngine {
     }
     this.ensureChristmasDecor();
     for (const object of this.objects.values()) {
+      if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
     }
     this.persistAll();
@@ -405,14 +406,14 @@ export class WorldEngine {
 
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
-    this.environment = state.environment;
-    this.biomeRules = state.biomeRules;
-    this.templates = new Map(state.templates.map((item) => [item.id, item]));
-    this.objects = new Map(state.objects.map((item) => [item.id, item]));
-    this.landmarks = new Map(state.landmarks.map((item) => [item.id, item]));
-    this.waterSources = new Map(state.waterSources.map((item) => [item.id, item]));
-    this.terrain = new Map(state.terrainChunks.map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
-    this.buildRequests = new Map(state.buildRequests.map((item) => [item.id, item]));
+    this.environment = state.environment ?? defaultEnvironment();
+    this.biomeRules = state.biomeRules ?? defaultBiomeRules();
+    this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
+    this.objects = new Map((state.objects ?? []).map((item) => [item.id, item]));
+    this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
+    this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
+    this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
+    this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
 
@@ -616,7 +617,11 @@ export class WorldEngine {
 
   setEnvironment(patch: Partial<EnvironmentState>): EnvironmentState {
     return this.mutate(() => {
-      this.environment = { ...this.environment, ...patch };
+      this.environment = {
+        ...this.environment,
+        ...patch,
+        atmosphereEpoch: (this.environment.atmosphereEpoch ?? 0) + 1,
+      };
       return this.environment;
     });
   }
@@ -883,7 +888,7 @@ export class WorldEngine {
     }
   }
 
-  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+  peekInvite(token: string): "visitor" | "cobuilder" | null {
     this.loadInvites();
     const record = this.invites.get(token);
     if (!record) return null;
@@ -892,9 +897,17 @@ export class WorldEngine {
       this.saveInvites();
       return null;
     }
+    return record.role;
+  }
+
+  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+    const role = this.peekInvite(token);
+    if (!role) return null;
+    const record = this.invites.get(token);
+    if (!record) return null;
     record.uses += 1;
     this.saveInvites();
-    return record.role;
+    return role;
   }
 
   savePrefs(userKey: string, rig: CameraRig): CameraRig {

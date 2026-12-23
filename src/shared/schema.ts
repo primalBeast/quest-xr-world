@@ -3,7 +3,7 @@ import { SCHEMA_VERSION } from "./version.ts";
 export type Vec3 = { x: number; y: number; z: number };
 export type Quat = { x: number; y: number; z: number; w: number };
 
-export type Weather = "clear" | "fog" | "rain" | "snow";
+export type Weather = "clear" | "fog" | "rain" | "snow" | "partly_cloudy" | "overcast" | "misty_fog" | "light_rain" | "rainstorm" | "snow_flurry";
 export type PaintKind = "grass" | "rock" | "snow" | "sand" | "asphalt";
 export type TemplateCategory = "tree" | "building" | "rock" | "lantern" | "prop" | "gltf";
 export type PrimitiveKind =
@@ -62,6 +62,7 @@ export interface EnvironmentState {
   sunElevation: number;
   weather: Weather;
   skyPreset: string;
+  atmosphereEpoch?: number;
 }
 
 export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean";

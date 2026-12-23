@@ -3,6 +3,8 @@ import type { AssetTemplate, PaintKind, Vec3, WorldObject } from "../shared/sche
 import type { WorldEngine } from "./world.ts";
 import type { WorldLibrary } from "./library.ts";
 import type { ForceKind as ForceInputKind } from "../shared/physics.ts";
+import { atmosphereSnapshot, normalizeWeather, sunElevation } from "../shared/atmosphere.ts";
+import type { Weather } from "../shared/schema.ts";
 
 export interface McpTool {
   name: string;
@@ -65,6 +67,18 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Create or upgrade a reusable asset template. Every instance updates in place and keeps its coordinates.",
     inputSchema: { type: "object", properties: { template: { type: "object" } }, required: ["template"] },
   },
+  { name: "get_atmosphere", description: "Return the current time of day, weather, sun, moon, and star visibility.", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "set_atmosphere",
+    description: "Set the time of day from 0 to 24 and/or the weather state.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        timeOfDay: { type: "number" },
+        weather: { type: "string", enum: ["clear", "partly_cloudy", "overcast", "misty_fog", "light_rain", "rainstorm", "snow_flurry", "fog", "rain", "snow"] },
+      },
+    },
+  },
   {
     name: "set_environment",
     description: "Set time of day, sun elevation, weather, and sky preset.",
@@ -73,7 +87,7 @@ export const MCP_TOOLS: McpTool[] = [
       properties: {
         timeOfDay: { type: "number" },
         sunElevation: { type: "number" },
-        weather: { type: "string", enum: ["clear", "fog", "rain", "snow"] },
+        weather: { type: "string", enum: ["clear", "fog", "rain", "snow", "partly_cloudy", "overcast", "misty_fog", "light_rain", "rainstorm", "snow_flurry"] },
         skyPreset: { type: "string" },
       },
     },
@@ -165,6 +179,47 @@ export const MCP_TOOLS: McpTool[] = [
   },
   { name: "restore_destroyed_objects", description: "Restore every damaged or destroyed world object.", inputSchema: { type: "object", properties: {} } },
   {
+    name: "get_vr_controller_config",
+    description: "Return the active left and right VR controller bindings, tunable settings, and available actions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_vr_controller_actions",
+    description: "List supported VR controller inputs, actions, and tunable settings with plain descriptions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "set_vr_controller_binding",
+    description: "Rebind one VR controller input and broadcast the change live to active sessions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        hand: { type: "string", enum: ["left", "right"] },
+        input: { type: "string", enum: ["trigger", "squeeze", "thumbstick_press", "a_button", "b_button", "x_button", "y_button", "thumbstick"] },
+        action: { type: "string", enum: ["teleport", "move", "snap_turn", "smooth_turn", "interact_select", "destroy_impulse", "toggle_menu", "fly_up", "fly_down", "reset_ground", "none"] },
+      },
+      required: ["hand", "input", "action"],
+    },
+  },
+  {
+    name: "update_vr_controller_config",
+    description: "Update multiple VR controller bindings and/or tunable settings and broadcast the change live.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        left: { type: "object" },
+        right: { type: "object" },
+        settings: { type: "object" },
+        bindings: { type: "array" },
+      },
+    },
+  },
+  {
+    name: "reset_vr_controller_config",
+    description: "Reset VR controller bindings and settings to defaults and broadcast the change live.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "capture_viewpoint",
     description: "Inspect the scene from a camera pose. Returns structured metadata and, when a client is connected, a rendered viewport snapshot.",
     inputSchema: {
@@ -198,6 +253,11 @@ export async function callTool(
     getPose?: () => { worldId: string; x: number; y: number; z: number; yaw: number; fx: number; fz: number; connected: boolean } | null;
     spawnInFront?: (args: Record<string, unknown>) => unknown;
     spawnComposite?: (args: Record<string, unknown>) => unknown;
+    getVrConfig?: () => unknown;
+    listVrActions?: () => unknown;
+    setVrBinding?: (hand: unknown, input: unknown, action: unknown) => Promise<unknown> | unknown;
+    updateVrConfig?: (patch: Record<string, unknown>) => Promise<unknown> | unknown;
+    resetVrConfig?: () => Promise<unknown> | unknown;
   },
 ) {
   if (typeof args.worldId === "string" && hooks?.library && args.worldId !== hooks.library.activeId && name !== "open_world" && name !== "delete_world") {
@@ -261,6 +321,27 @@ export async function callTool(
       return textResult({ templates: [...world.templates.values()] });
     case "register_or_upgrade_template":
       return textResult(world.registerOrUpgradeTemplate(args.template as AssetTemplate));
+    case "get_atmosphere": {
+      const weather = normalizeWeather(world.environment.weather);
+      return textResult(atmosphereSnapshot({
+        timeOfDay: world.environment.timeOfDay,
+        weather,
+        targetWeather: weather,
+        blend: 1,
+        blendSeconds: 60,
+        untilChange: 180,
+        epoch: world.environment.atmosphereEpoch ?? 0,
+      }));
+    }
+    case "set_atmosphere": {
+      const patch: { timeOfDay?: number; weather?: Weather; sunElevation?: number } = {};
+      if (typeof args.timeOfDay === "number") {
+        patch.timeOfDay = ((args.timeOfDay % 24) + 24) % 24;
+        patch.sunElevation = sunElevation(patch.timeOfDay);
+      }
+      if (typeof args.weather === "string") patch.weather = normalizeWeather(args.weather);
+      return textResult(world.setEnvironment(patch));
+    }
     case "set_environment":
       return textResult(world.setEnvironment(args));
     case "sculpt_terrain":
@@ -309,6 +390,16 @@ export async function callTool(
       }));
     case "restore_destroyed_objects":
       return textResult(world.restoreDestroyedObjects());
+    case "get_vr_controller_config":
+      return textResult(hooks?.getVrConfig?.() ?? {});
+    case "list_vr_controller_actions":
+      return textResult(hooks?.listVrActions?.() ?? {});
+    case "set_vr_controller_binding":
+      return textResult(await hooks?.setVrBinding?.(args.hand, args.input, args.action));
+    case "update_vr_controller_config":
+      return textResult(await hooks?.updateVrConfig?.(args));
+    case "reset_vr_controller_config":
+      return textResult(await hooks?.resetVrConfig?.());
     case "capture_viewpoint": {
       const summary = world.captureViewpoint({
         position: asVec3(args.position, "position"),

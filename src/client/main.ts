@@ -20,12 +20,25 @@ import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMe
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
+import { beginTransporter, tickTransporters } from "./transporter.ts";
+import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControllerConfig } from "../shared/vrControllerConfig.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import { DebrisField } from "./debris.ts";
 import type { DebrisBody, ForceKind } from "../shared/physics.ts";
+import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
+import { bodyDirection } from "../shared/ephemeris.ts";
+import { headsetWorldForward } from "../shared/xrControls.ts";
+import { createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
+import {
+  ATMOSPHERE_INTERVAL_MS,
+  XR_FRAMEBUFFER_SCALE,
+  due,
+  shouldCastShadow,
+  xrQuality,
+} from "../shared/xrPerf.ts";
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
@@ -35,25 +48,48 @@ const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const params = new URLSearchParams(location.search);
 const invite = params.get("invite") ?? "";
 let role = "builder";
+let owner = false;
 const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: !mobile,
   alpha: false,
-  preserveDrawingBuffer: true,
+  preserveDrawingBuffer: false,
   powerPreference: "high-performance",
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75));
+const desktopPixelRatio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75);
+renderer.setPixelRatio(desktopPixelRatio);
+renderer.xr.setFramebufferScaleFactor(XR_FRAMEBUFFER_SCALE);
 renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = !mobile;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType("local-floor");
+renderer.xr.addEventListener("sessionstart", () => {
+  standOnGround();
+  camera.position.set(0, 0, 0);
+  camera.quaternion.identity();
+  camera.rotation.set(0, 0, 0);
+  xrRig.position.set(player.x - origin.x, groundY(player.x, player.z), player.z - origin.z);
+  xrRig.rotation.set(0, player.yaw, 0);
+  avatar.visible = false;
+  applyXrPresentation(true);
+  sendPose(true);
+});
+renderer.xr.addEventListener("sessionend", () => {
+  xrRig.position.set(0, 0, 0);
+  xrRig.rotation.set(0, 0, 0);
+  standOnGround();
+  avatar.visible = rig.mode === "third";
+  applyXrPresentation(false);
+});
 
 const xrRig = new THREE.Group();
+let xrLocalFloor = true;
 const scene = new THREE.Scene();
 scene.add(xrRig);
 scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
@@ -65,29 +101,40 @@ const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
 sun.castShadow = true;
-sun.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 180;
-sun.shadow.camera.left = -50;
-sun.shadow.camera.right = 50;
-sun.shadow.camera.top = 50;
-sun.shadow.camera.bottom = -50;
-sun.shadow.bias = -0.00025;
+let shadowSpan = 65;
+let shadowMapSize = 2048;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 8;
+sun.shadow.camera.far = 320;
+sun.shadow.camera.left = -shadowSpan;
+sun.shadow.camera.right = shadowSpan;
+sun.shadow.camera.top = shadowSpan;
+sun.shadow.camera.bottom = -shadowSpan;
+sun.shadow.bias = -0.00035;
+sun.shadow.normalBias = 0.035;
 scene.add(sun);
 scene.add(sun.target);
 
+const skyRig = createSkyRig(scene);
+let atmosphere: AtmosphereState = createAtmosphere();
+let seenAtmosphereEpoch = 0;
+let atmosphereReady = false;
 const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(700, 24, 16),
+  new THREE.SphereGeometry(700, 48, 32),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    depthWrite: false,
     uniforms: {
       top: { value: new THREE.Color("#6f9ec8") },
-      bottom: { value: new THREE.Color("#f0c89a") },
+      bottom: { value: new THREE.Color("#d7e6f2") },
+      horizon: { value: new THREE.Color("#e7f1f8") },
+      horizonStrength: { value: 0.28 },
     },
-    vertexShader: `precision highp float; varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `precision highp float; varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
+    vertexShader: `precision highp float; varying vec3 vView; void main(){ vec4 viewPos = modelViewMatrix * vec4(position, 1.0); vView = viewPos.xyz; gl_Position = projectionMatrix * viewPos; }`,
+    fragmentShader: `precision highp float; varying vec3 vView; uniform vec3 top; uniform vec3 bottom; uniform vec3 horizon; uniform float horizonStrength; void main(){ vec3 viewDir = normalize(vView); vec3 dir = normalize(vec3(dot(viewDir, vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])), dot(viewDir, vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])), dot(viewDir, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])))); float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0); vec3 color = mix(bottom, top, smoothstep(0.42, 0.92, h)); float band = pow(1.0 - abs(dir.y), 3.4); color = mix(color, horizon, band * horizonStrength); gl_FragColor = vec4(color, 1.0); }`,
   }),
 );
+sky.frustumCulled = false;
 scene.add(sky);
 
 const maps = makeSurfaceMaps();
@@ -108,9 +155,12 @@ scene.environment = envRT.texture;
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
-const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 80, 80), waterMaterial);
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
 ocean.rotation.x = -Math.PI / 2;
-ocean.receiveShadow = true;
+ocean.updateMatrix();
+ocean.matrixAutoUpdate = false;
+ocean.receiveShadow = false;
+ocean.castShadow = false;
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
 scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
@@ -127,6 +177,7 @@ scene.add(peerGroup);
 
 const audio = new SpatialAudio();
 const raycaster = new THREE.Raycaster();
+const scratchLook = new THREE.Vector3();
 const pointer = new THREE.Vector2();
 const keys = new Set<string>();
 
@@ -150,6 +201,10 @@ let mapScale = 0.65;
 let mapDrawTries = 0;
 let socket: WebSocket | null = null;
 let loco: "smooth" | "teleport" | "fly" = "smooth";
+let worldReady = false;
+let socketRetryMs = 1000;
+let socketRetryTimer = 0;
+let vrControllerConfig: VrControllerConfig = defaultVrControllerConfig();
 let turnMode: "smooth" | "snap" = "smooth";
 const userKey = localStorage.getItem("qxr-user") ?? `user_${Math.random().toString(36).slice(2, 8)}`;
 localStorage.setItem("qxr-user", userKey);
@@ -206,6 +261,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
+  mesh.updateMatrix();
   if (object.props.open) {
     const leaf = mesh.getObjectByName("door-leaf");
     if (leaf) leaf.rotation.y = -1.2;
@@ -232,12 +288,10 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
     flame.position.y = 1.2;
     mesh.add(flame);
   }
-  if (object.templateId === "custom_composite" && !knownObjects.has(object.id)) {
-    mesh.userData.popUntil = performance.now() + 300;
-    mesh.userData.baseScale = object.scale.x;
-  }
+  const isNew = !knownObjects.has(object.id);
   knownObjects.add(object.id);
   placeMesh(object, mesh);
+  if (worldReady && isNew) beginTransporter(mesh, scene);
   return mesh;
 }
 
@@ -255,7 +309,10 @@ function hotSyncObjects(next: WorldState) {
       continue;
     }
     const mesh = makeObjectMesh(object);
-    if (mesh) objectGroup.add(mesh);
+    if (mesh) {
+      freezeStatic(mesh);
+      objectGroup.add(mesh);
+    }
   }
 }
 
@@ -265,8 +322,15 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
+  ocean.updateMatrix();
   const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
-  rebuildObjects();
+  if (hot && previous && previous.worldId === next.worldId) hotSyncObjects(next);
+  else {
+    worldReady = false;
+    knownObjects.clear();
+    rebuildObjects();
+  }
+  worldReady = true;
   syncDestruction(previous, next);
   if (!hot || terrainChanged) {
     rebuildWater();
@@ -274,28 +338,108 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
   }
+  adoptServerAtmosphere();
   applyEnvironment();
   fillTemplates();
-  drawMap();
+  if (!renderer.xr.isPresenting) drawMap();
 }
 
-function applyEnvironment() {
-  if (!state) return;
-  const t = state.environment.timeOfDay / 24;
-  const elev = THREE.MathUtils.degToRad(state.environment.sunElevation);
-  const azim = t * Math.PI * 2;
-  sun.position.set(Math.cos(azim) * 60, Math.sin(elev) * 70 + 8, Math.sin(azim) * 60);
-  sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
-  const weather = state.environment.weather;
-  const fogDensity = weather === "fog" ? 0.028 : weather === "rain" ? 0.014 : weather === "snow" ? 0.012 : 0.0065;
+function freezeStatic(root: THREE.Object3D) {
+  root.traverse((child) => {
+    if (child.userData.anim || child.name === "rowboat" || child.name === "door-leaf") return;
+    child.matrixAutoUpdate = false;
+    child.updateMatrix();
+  });
+}
+
+function applyShadowQuality(presenting: boolean) {
+  for (const child of vegGroup.children) {
+    if (!(child instanceof THREE.InstancedMesh)) continue;
+    child.castShadow = shouldCastShadow(child.userData.foliage === true ? "foliage" : child.userData.structure === true ? "structure" : "decor", presenting);
+  }
+}
+
+function applyXrPresentation(presenting: boolean) {
+  const quality = xrQuality(presenting, desktopPixelRatio);
+  renderer.setPixelRatio(quality.pixelRatio);
+  renderer.xr.setFoveation(quality.foveation);
+  renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  shadowMapSize = quality.shadowMapSize;
+  shadowSpan = quality.shadowSpan;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  sun.shadow.camera.left = -shadowSpan;
+  sun.shadow.camera.right = shadowSpan;
+  sun.shadow.camera.top = shadowSpan;
+  sun.shadow.camera.bottom = -shadowSpan;
+  sun.shadow.camera.updateProjectionMatrix();
+  applyShadowQuality(presenting);
+  applyEnvironment();
+}
+
+function applyEnvironment(lightning = 0) {
+  const snap = atmosphereSnapshot(atmosphere);
+  const weather = normalizeWeather(snap.weather);
+  const useMoon = snap.sunAltitude < 0 && snap.moonAltitude > 0;
+  const sourceAlt = useMoon ? snap.moonAltitude : snap.sunAltitude;
+  const sourceAz = useMoon ? snap.moonAzimuth : snap.sunAzimuth;
+  const toward = bodyDirection(Math.max(sourceAlt, 6), sourceAz);
+  const texel = (shadowSpan * 2) / shadowMapSize;
+  const sx = Math.round((player.x - origin.x) / texel) * texel;
+  const sz = Math.round((player.z - origin.z) / texel) * texel;
+  sun.target.position.set(sx, 0, sz);
+  sun.position.set(sx + toward.x * 140, toward.y * 140, sz + toward.z * 140);
+  sun.shadow.camera.updateProjectionMatrix();
+  const night = snap.sunAltitude <= 0;
+  const weatherDim = 1 - snap.cloudCover * 0.72;
+  sun.castShadow = snap.directional > 0.05 || lightning > 0;
+  sun.intensity = (useMoon ? snap.moonIllumination * Math.max(0, snap.moonAltitude) / 90 : Math.max(0, snap.sunAltitude) / 55) * 2.4 * weatherDim + lightning * 1.4;
+  if (!useMoon && snap.sunAltitude <= 0) sun.intensity = lightning * 1.4;
+  sun.color.set(useMoon ? "#c5d4ea" : snap.sunAltitude < 8 ? "#ff9a4a" : "#fff1d2");
+  const fogDensity = weather === "misty_fog" ? 0.03 : weather === "rainstorm" ? 0.016 : weather === "light_rain" ? 0.012 : weather === "snow_flurry" ? 0.011 : night ? 0.004 : 0.0065;
   (scene.fog as THREE.FogExp2).density = fogDensity;
-  const night = state.environment.timeOfDay < 6 || state.environment.timeOfDay > 19;
-  renderer.toneMappingExposure = night ? 0.62 : 1.05;
-  hemi.intensity = night ? 0.38 : 1.05;
-  sun.intensity = night ? 0.4 : 2.35;
+  renderer.toneMappingExposure = snap.exposure + lightning * 0.35;
+  hemi.intensity = snap.ambient;
+  hemi.color.set(night ? "#1c2740" : "#ffe6c8");
+  hemi.groundColor.set(night ? "#0c1016" : "#4d5c3a");
+  const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
-  top.uniforms.top.value.set(night ? "#0b1730" : weather === "fog" ? "#9aafc0" : "#6ea8d8");
-  top.uniforms.bottom.value.set(night ? "#1a2438" : "#d7e6f2");
+  top.uniforms.top.value.set(palette.top);
+  top.uniforms.bottom.value.set(palette.bottom);
+  top.uniforms.horizon.value.set(palette.horizon);
+  top.uniforms.horizonStrength.value = palette.horizonStrength;
+  (scene.fog as THREE.FogExp2).color.set(palette.horizon);
+  if (!renderer.xr.isPresenting) {
+    const badge = document.getElementById("sky-badge");
+    if (badge) {
+      const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
+      const text = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
+      if (badge.textContent !== text) badge.textContent = text;
+    }
+  }
+}
+
+function adoptServerAtmosphere() {
+  if (!state) return;
+  const epoch = state.environment.atmosphereEpoch ?? 0;
+  if (!atmosphereReady) {
+    atmosphereReady = true;
+    seenAtmosphereEpoch = epoch;
+    return;
+  }
+  if (epoch <= seenAtmosphereEpoch) return;
+  seenAtmosphereEpoch = epoch;
+  atmosphere = {
+    ...atmosphere,
+    timeOfDay: state.environment.timeOfDay,
+    weather: normalizeWeather(state.environment.weather),
+    targetWeather: normalizeWeather(state.environment.weather),
+    blend: 1,
+    epoch,
+  };
 }
 
 function fillTemplates() {
@@ -317,7 +461,10 @@ function rebuildObjects() {
   objectGroup.clear();
   for (const object of state.objects) {
     const mesh = makeObjectMesh(object);
-    if (mesh) objectGroup.add(mesh);
+    if (mesh) {
+      freezeStatic(mesh);
+      objectGroup.add(mesh);
+    }
   }
 }
 
@@ -326,7 +473,10 @@ function rebuildWater() {
   const allPoints: Vec3[] = [];
   for (const path of waterPaths) {
     const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), streamMaterial);
-    ribbon.receiveShadow = true;
+    ribbon.receiveShadow = false;
+    ribbon.castShadow = false;
+    ribbon.matrixAutoUpdate = false;
+    ribbon.updateMatrix();
     waterGroup.add(ribbon);
     allPoints.push(...path.points);
     if (path.basin) {
@@ -359,6 +509,8 @@ function refreshChunks(force = false) {
       const mesh = new THREE.Mesh(geometry, terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
@@ -419,8 +571,13 @@ function rebuildVegetation() {
         const local = child.matrixWorld.clone().premultiply(dummy.matrix);
         mesh.setMatrixAt(index, local);
       });
-      mesh.castShadow = true;
+      const foliage = child.name === "foliage";
+      mesh.userData.foliage = foliage;
+      mesh.userData.structure = !foliage;
+      mesh.castShadow = shouldCastShadow(foliage ? "foliage" : "structure", renderer.xr.isPresenting);
       mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       mesh.instanceMatrix.needsUpdate = true;
       vegGroup.add(mesh);
     });
@@ -594,6 +751,10 @@ function rebuildGroundDetail() {
     matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
     mesh.castShadow = false;
     mesh.receiveShadow = true;
+    mesh.userData.foliage = false;
+    mesh.userData.structure = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     vegGroup.add(mesh);
   };
   addInstances(tufts, new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 }));
@@ -605,6 +766,7 @@ function maybeShiftOrigin() {
   if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
   origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
   ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
+  ocean.updateMatrix();
   refreshChunks(true);
   rebuildObjects();
   rebuildWater();
@@ -655,8 +817,7 @@ function updateCamera() {
   avatar.position.set(player.x - origin.x, player.y, player.z - origin.z);
   avatar.rotation.y = player.yaw;
   if (renderer.xr.isPresenting) {
-    xrRig.position.set(player.x - origin.x, player.y, player.z - origin.z);
-    xrRig.rotation.set(0, player.yaw, 0);
+    avatar.visible = false;
     return;
   }
   xrRig.position.set(0, 0, 0);
@@ -887,15 +1048,19 @@ async function interactPlay(event: PointerEvent) {
 }
 
 function connectSocket() {
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
   socket.onopen = () => {
+    socketRetryMs = 1000;
     setStatus("Live sync");
     sendPose(true);
   };
   socket.onclose = () => {
     setStatus("Polling");
-    setTimeout(connectSocket, 4000);
+    window.clearTimeout(socketRetryTimer);
+    socketRetryTimer = window.setTimeout(connectSocket, socketRetryMs);
+    socketRetryMs = Math.min(8000, socketRetryMs * 2);
   };
   socket.onerror = () => {
     setStatus("Polling");
@@ -907,6 +1072,8 @@ function connectSocket() {
     }
     if (message.type === "world" && message.state) applyState(message.state);
     if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
+    if (message.vrControllerConfig) applyVrControllerConfig(message.vrControllerConfig);
+    if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
     if (message.type === "presence") $("status-presence").textContent = `${message.presence.length} here`;
     if (message.type === "capture") {
       renderer.render(scene, camera);
@@ -922,6 +1089,9 @@ function captureThumb(): string {
   renderer.render(scene, camera);
   return canvas.toDataURL("image/jpeg", 0.55);
 }
+
+let lastAtmosphereAt = 0;
+let lastLightning = 0;
 
 async function renderGrants() {
   const list = $("grant-list");
@@ -1017,43 +1187,45 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
     info.textContent = `${world.preset} · ${world.objectCount} objects · ${new Date(world.updatedAt).toLocaleString()}`;
     const actions = document.createElement("div");
     actions.className = "world-actions";
-    const open = document.createElement("button");
-    open.type = "button";
-    open.textContent = "Open";
-    open.onclick = async (event) => {
-      event.stopPropagation();
-      await api("/api/worlds/open", { id: world.id });
-      await enterActiveWorld();
-      ($("world-manager") as HTMLDialogElement).close();
-    };
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.textContent = "Rename";
-    rename.onclick = async (event) => {
-      event.stopPropagation();
-      const name = prompt("Rename world", world.name);
-      if (!name) return;
-      await api("/api/worlds/rename", { id: world.id, name });
-      await openWorldManager();
-    };
-    const dup = document.createElement("button");
-    dup.type = "button";
-    dup.textContent = "Duplicate";
-    dup.onclick = async (event) => {
-      event.stopPropagation();
-      await api("/api/worlds/duplicate", { id: world.id });
-      await openWorldManager();
-    };
-    const del = document.createElement("button");
-    del.type = "button";
-    del.textContent = "Delete";
-    del.onclick = async (event) => {
-      event.stopPropagation();
-      if (!confirm(`Delete ${world.name}?`)) return;
-      await api("/api/worlds/delete", { id: world.id });
-      await openWorldManager();
-    };
-    actions.append(open, rename, dup, del);
+    if (owner) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open";
+      open.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/open", { id: world.id });
+        await enterActiveWorld();
+        ($("world-manager") as HTMLDialogElement).close();
+      };
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.textContent = "Rename";
+      rename.onclick = async (event) => {
+        event.stopPropagation();
+        const name = prompt("Rename world", world.name);
+        if (!name) return;
+        await api("/api/worlds/rename", { id: world.id, name });
+        await openWorldManager();
+      };
+      const dup = document.createElement("button");
+      dup.type = "button";
+      dup.textContent = "Duplicate";
+      dup.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/duplicate", { id: world.id });
+        await openWorldManager();
+      };
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Delete";
+      del.onclick = async (event) => {
+        event.stopPropagation();
+        if (!confirm(`Delete ${world.name}?`)) return;
+        await api("/api/worlds/delete", { id: world.id });
+        await openWorldManager();
+      };
+      actions.append(open, rename, dup, del);
+    }
     meta.append(title, info, actions);
     card.append(meta);
     card.onclick = async () => {
@@ -1066,6 +1238,10 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
 }
 
 async function closeWorld() {
+  if (!owner) {
+    await openWorldManager();
+    return;
+  }
   await api("/api/worlds/close", { thumbnail: captureThumb() });
   await openWorldManager();
 }
@@ -1075,11 +1251,20 @@ async function boot() {
   $("mcp-url").textContent = `${location.origin}/mcp`;
   const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
   role = session.role;
+  owner = session.owner === true;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
+  ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
+  ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
+  ($("new-world-form") as HTMLFormElement).hidden = !owner;
   const version = await api("/api/version");
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");
   applyState(world, world.waterPaths);
+  try {
+    applyVrControllerConfig(await api("/api/vr-controller-config"));
+  } catch {
+    applyVrControllerConfig(defaultVrControllerConfig());
+  }
   const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
   if (spawn) {
     player.x = spawn.position.x;
@@ -1100,56 +1285,47 @@ async function boot() {
   const notes = await api("/api/release-notes");
   $("notes-body").textContent = notes.markdown;
   const mcp = await api("/api/mcp-info");
-  $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
-  const copy = $("btn-copy-mcp") as HTMLButtonElement;
-  const tokenField = $("mcp-token-field") as HTMLInputElement;
-  const tokenWrap = $("mcp-token-wrap");
-  copy.hidden = session.owner !== true;
-  tokenWrap.hidden = session.owner !== true;
-  if (session.owner) {
-    try {
-      const payload = await api("/api/mcp-token");
-      tokenField.value = payload.token ?? "";
-    } catch {
-      $("mcp-copy-status").textContent = "Could not load MCP token";
-    }
-  }
+  $("mcp-auth-state").textContent = mcp.auth === "bearer"
+    ? "The MCP bearer token is configured server-side in app secrets and is never sent to the browser."
+    : "Local/dev mode: MCP is open on this origin.";
   if (session.owner) await renderGrants();
-  copy.onclick = async () => {
-    const value = tokenField.value;
-    if (!value) {
-      $("mcp-copy-status").textContent = "No MCP token set";
-      return;
-    }
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-      else throw new Error("clipboard unavailable");
-    } catch {
-      tokenField.focus();
-      tokenField.select();
-      document.execCommand("copy");
-    }
-    $("mcp-copy-status").textContent = "Copied!";
-    copy.textContent = "Copied!";
-  };
   connectSocket();
   bindMoveRing();
   bindInteractBar();
-  setInterval(async () => {
+  const pollWorld = async () => {
     try {
-      const revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
-      const changed = !state || revision.revision !== state.revision || revision.updatedAt !== lastWorldStamp;
-      lastWorldStamp = revision.updatedAt;
+      let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
+      try {
+        revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
+      } catch {
+        revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}`);
+      }
+      const changed = !state || revision?.revision !== state.revision || revision?.updatedAt !== lastWorldStamp || revision?.activeWorldId !== state.worldId;
+      lastWorldStamp = revision?.updatedAt ?? lastWorldStamp;
       if (changed) {
         const world = await api("/api/world");
         applyState(world, world.waterPaths, true);
       }
-      applyPeers(revision.peers ?? []);
-      sendPose(true);
+      applyPeers((revision?.peers ?? []) as never[]);
+      if (revision?.vrControllerConfig) applyVrControllerConfig(revision.vrControllerConfig);
     } catch {
-      // polling keeps the open scene current when sockets are unavailable
+      try {
+        const world = await api("/api/world");
+        if (!state || world.revision !== state.revision || world.worldId !== state.worldId) {
+          applyState(world, world.waterPaths, true);
+        }
+      } catch {
+        // polling keeps the open scene current when sockets are unavailable
+      }
     }
-  }, 800);
+    sendPose(true);
+  };
+  setInterval(() => {
+    const socketDown = !socket || socket.readyState !== WebSocket.OPEN;
+    if (socketDown || renderer.xr.isPresenting) void pollWorld();
+    else void pollWorld();
+  }, 1000);
+  void pollWorld();
 }
 
 function setPanelCollapsed(id: string, collapsed: boolean) {
@@ -1204,7 +1380,15 @@ function bindUi() {
   $("btn-vr").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
     const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
-    await renderer.xr.setSession(session);
+    xrLocalFloor = true;
+    renderer.xr.setReferenceSpaceType("local-floor");
+    try {
+      await renderer.xr.setSession(session);
+    } catch {
+      xrLocalFloor = false;
+      renderer.xr.setReferenceSpaceType("local");
+      await renderer.xr.setSession(session);
+    }
   };
   $("btn-ar").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
@@ -1230,6 +1414,7 @@ function bindUi() {
   $("btn-close-world").onclick = () => closeWorld();
   $("new-world-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (!owner) return;
     const name = ($("new-world-name") as HTMLInputElement).value;
     const preset = ($("new-world-preset") as HTMLSelectElement).value;
     await api("/api/worlds", { name, preset });
@@ -1395,11 +1580,14 @@ function tickMove(dt: number) {
   }
   avatar.userData.moving = Boolean(forward || strafe || glide);
   avatar.userData.speed = Math.hypot(forward, strafe) * (speed / Math.max(dt, 0.001));
-  if (loco !== "fly" || mode === "playing") standOnGround();
+  if (!renderer.xr.isPresenting && (loco !== "fly" || mode === "playing")) standOnGround();
   else if (keys.has("Space")) player.y += speed;
   else if (keys.has("ShiftLeft")) player.y -= speed;
   maybeShiftOrigin();
-  $("status-pos").textContent = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+  if (!renderer.xr.isPresenting) {
+    const pos = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+    if ($("status-pos").textContent !== pos) $("status-pos").textContent = pos;
+  }
 }
 
 addEventListener("keydown", (event) => {
@@ -1482,6 +1670,30 @@ const xrSystem = createXrSystem({
       await api("/api/water", { x, z, flow: 1 });
     }
   },
+  applyForce: (id, kind, force) => applyInteract(id, kind, force),
+  restoreWorld: async () => {
+    if (role === "visitor") return;
+    await api("/api/physics/restore", {});
+    const world = await api("/api/world");
+    applyState(world, world.waterPaths, true);
+  },
+  isGrabbable: (id) => {
+    const object = state?.objects.find((item) => item.id === id);
+    return object?.props.grabbable === true || object?.templateId === "crate" || object?.templateId === "granite-rock";
+  },
+  interactRoots: () => [christmasGroup, vegGroup],
+  raycastGround: (ox, oy, oz, dx, dy, dz) => {
+    for (let step = 1; step <= 48; step += 1) {
+      const dist = step * 0.45;
+      const x = ox + dx * dist;
+      const y = oy + dy * dist;
+      const z = oz + dz * dist;
+      const ground = groundY(x + origin.x, z + origin.z);
+      if (y <= ground + 0.08) return { x, y: ground, z, distance: dist };
+    }
+    return null;
+  },
+  localFloor: () => xrLocalFloor,
   playInteract: async (id) => {
     const object = state?.objects.find((item) => item.id === id);
     if (!object) return;
@@ -1515,6 +1727,7 @@ const xrSystem = createXrSystem({
     await api("/api/redo", {});
   },
   cycleWorld: async () => {
+    if (!owner) return;
     const data = await api("/api/worlds");
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
@@ -1528,6 +1741,13 @@ const xrSystem = createXrSystem({
     startSpeech();
   },
 });
+
+function applyVrControllerConfig(raw: unknown) {
+  const next = normalizeVrControllerConfig(raw, vrControllerConfig.updatedAt);
+  if (next.updatedAt === vrControllerConfig.updatedAt && vrControllerConfig.updatedAt !== 0) return;
+  vrControllerConfig = next;
+  xrSystem.setVrConfig(next);
+}
 
 let last = performance.now();
 let mapTimer = 0;
@@ -1668,8 +1888,14 @@ const stick = { x: 0, y: 0 };
 
 function sendPose(force = false) {
   if (!force && poseTimer < 0.35) return;
-  const fx = -Math.sin(player.yaw);
-  const fz = -Math.cos(player.yaw);
+  let fx = -Math.sin(player.yaw);
+  let fz = -Math.cos(player.yaw);
+  if (renderer.xr.isPresenting) {
+    const xrCam = renderer.xr.getCamera();
+    const forward = headsetWorldForward(xrCam.quaternion, xrRig.quaternion);
+    fx = forward.x;
+    fz = forward.z;
+  }
   const length = Math.hypot(fx, fz) || 1;
   const payload = {
     type: "pose",
@@ -1697,6 +1923,15 @@ function sendPose(force = false) {
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
+    }).then(async (res) => {
+      if (res.status !== 401) return;
+      await fetch("/api/session", { credentials: "include" });
+      await fetch("/api/pose", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
     }).catch(() => undefined);
   }
   poseTimer = 0;
@@ -1794,18 +2029,32 @@ renderer.setAnimationLoop((time) => {
   tickMove(dt);
   xrSystem.update(dt);
   updateCamera();
+  sky.position.copy(camera.getWorldPosition(sky.position));
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
   waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
   waterMaterial.uniforms.uSunDir.value.copy(sun.position).normalize();
   const boat = objectGroup.getObjectByName("rowboat");
-  if (boat) boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
-  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  if (boat) {
+    boat.matrixAutoUpdate = true;
+    boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
+  }
+  const cam = camera;
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
-  setTreeWind(clock);
-  if (christmasWorld) updateChristmas(christmasWorld, clock, dt);
-  animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
+  atmosphere = stepAtmosphere(atmosphere, dt);
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z);
+  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02;
+  if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
+    applyEnvironment(skyNow.lightning);
+    lastAtmosphereAt = time;
+    lastLightning = skyNow.lightning;
+  } else if (skyNow.lightning > 0) {
+    renderer.toneMappingExposure = atmosphereSnapshot(atmosphere).exposure + skyNow.lightning * 0.35;
+  }
+  setTreeWind(clock * skyNow.wind);
+  if (christmasWorld) updateChristmas(christmasWorld, clock, dt, player.x, player.z, renderer.xr.isPresenting);
+  if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
   debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
     const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
@@ -1813,16 +2062,20 @@ renderer.setAnimationLoop((time) => {
   });
   if (heldId) {
     const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
-    if (held) held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
+    if (held) {
+      held.matrixAutoUpdate = true;
+      held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
+    }
   }
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
   }
+  tickTransporters(performance.now(), scene);
   renderer.render(scene, cam);
   mapTimer += dt;
   poseTimer += dt;
   if (stick.x || stick.y) sendPose();
-  if (mapTimer > 0.35 && mode === "building") {
+  if (!renderer.xr.isPresenting && mapTimer > 0.35 && mode === "building") {
     drawMap();
     mapTimer = 0;
   }

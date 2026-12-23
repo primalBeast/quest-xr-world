@@ -32,8 +32,6 @@ export function setCookieSecret(secret: string): void {
 }
 
 function cookieSecret(): string {
-  const token = process.env.MCP_BEARER_TOKEN?.trim() ?? "";
-  if (token) return token;
   if (runtimeCookieSecret) return runtimeCookieSecret;
   if (!publishedApp()) return "local-dev-cookie";
   throw new Error("Session secret is not ready");

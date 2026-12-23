@@ -64,13 +64,13 @@ export function createProp(
     );
     chimney.position.set(1.3, 3.3, -0.8);
     chimney.castShadow = true;
-    const windowMat = new THREE.MeshPhysicalMaterial({
+    const windowMat = new THREE.MeshStandardMaterial({
       color: "#9ec7de",
-      roughness: 0.08,
-      metalness: 0.1,
-      transmission: 0.55,
+      roughness: 0.12,
+      metalness: 0.08,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.72,
+      depthWrite: false,
     });
     const winL = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.06), windowMat);
     winL.position.set(-1.1, 1.4, 1.72);
@@ -102,14 +102,14 @@ export function createProp(
     housing.position.y = 1.9;
     const glass = new THREE.Mesh(
       new THREE.SphereGeometry(0.12, 12, 10),
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: "#ffd9a0",
         emissive: "#ffb45a",
         emissiveIntensity: object.props.on === false ? 0.05 : 1.4,
-        roughness: 0.15,
+        roughness: 0.18,
         metalness: 0.05,
-        transmission: 0.4,
         transparent: true,
+        opacity: 0.88,
       }),
     );
     glass.position.y = 1.9;
@@ -194,7 +194,8 @@ export function createProp(
 
   group.traverse((child) => {
     if (child instanceof THREE.Mesh) {
-      child.castShadow = child.castShadow || lod === 0;
+      const tiny = child.geometry.type === "SphereGeometry" && child.scale.x < 0.3;
+      child.castShadow = !tiny && (child.castShadow || lod === 0);
       child.receiveShadow = true;
     }
   });
