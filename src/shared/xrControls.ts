@@ -17,8 +17,9 @@ export function stickAxes(axes: ArrayLike<number> | undefined): Stick {
   return { x: applyDeadzone(x ?? 0), y: applyDeadzone(y ?? 0) };
 }
 
-export function snapTurn(axisX: number, armed: boolean): { yawDelta: number; armed: boolean } {
-  if (Math.abs(axisX) > 0.7 && armed) return { yawDelta: axisX > 0 ? -SNAP_TURN : SNAP_TURN, armed: false };
+export function snapTurn(axisX: number, armed: boolean, degrees = 30): { yawDelta: number; armed: boolean } {
+  const step = (Math.abs(degrees) * Math.PI) / 180;
+  if (Math.abs(axisX) > 0.7 && armed) return { yawDelta: axisX > 0 ? -step : step, armed: false };
   if (Math.abs(axisX) < 0.3) return { yawDelta: 0, armed: true };
   return { yawDelta: 0, armed };
 }
@@ -67,6 +68,36 @@ export function buttonPressed(buttons: ArrayLike<{ pressed?: boolean } | undefin
 }
 
 export type QuestAction = "jump" | "blast" | "spawn" | "island" | null;
+
+export interface Quat {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+
+function rotateByQuat(vx: number, vy: number, vz: number, q: Quat): { x: number; y: number; z: number } {
+  const tx = 2 * (q.y * vz - q.z * vy);
+  const ty = 2 * (q.z * vx - q.x * vz);
+  const tz = 2 * (q.x * vy - q.y * vx);
+  return {
+    x: vx + q.w * tx + (q.y * tz - q.z * ty),
+    y: vy + q.w * ty + (q.z * tx - q.x * tz),
+    z: vz + q.w * tz + (q.x * ty - q.y * tx),
+  };
+}
+
+export function headsetWorldForward(camera: Quat, rig: Quat): { x: number; z: number } {
+  const local = rotateByQuat(0, 0, -1, camera);
+  const world = rotateByQuat(local.x, local.y, local.z, rig);
+  const length = Math.hypot(world.x, world.z) || 1;
+  return { x: world.x / length, z: world.z / length };
+}
+
+export function menuFaceAngles(dx: number, dy: number, dz: number): { yaw: number; pitch: number } {
+  const horiz = Math.hypot(dx, dz) || 1e-4;
+  return { yaw: Math.atan2(dx, dz), pitch: -Math.atan2(dy, horiz) };
+}
 
 export function faceButtonAction(hand: "left" | "right", buttons: ArrayLike<{ pressed?: boolean } | undefined> | undefined): QuestAction {
   if (hand === "right" && buttonPressed(buttons, 4)) return "jump";

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openSqlite } from "../src/server/sqlite.ts";
 import { openWorld } from "../src/server/world.ts";
-import { WorldLibrary } from "../src/server/library.ts";
+import { STARTER_WORLD_ID, WorldLibrary } from "../src/server/library.ts";
 import { callTool, MCP_TOOLS } from "../src/server/mcp.ts";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { biomeAt, canGrowTrees, sampleHeight } from "../src/shared/terrain.ts";
@@ -58,6 +58,11 @@ describe("MCP tools", () => {
       "get_pending_build_requests",
       "resolve_build_request",
       "capture_viewpoint",
+      "get_vr_controller_config",
+      "list_vr_controller_actions",
+      "set_vr_controller_binding",
+      "update_vr_controller_config",
+      "reset_vr_controller_config",
     ]) {
       expect(names).toContain(name);
     }
@@ -253,6 +258,38 @@ describe("object validation", () => {
     expect(world.resolveRole("guest-1", null)).toBe("visitor");
     expect(world.resolveRole("owner-1", null, true, true)).toBe("builder");
     expect(world.resolveRole("intruder", null, false)).toBe("visitor");
+  });
+
+  it("does not spend an invite until it is consumed", () => {
+    const { world } = tempWorld();
+    const invite = world.createInvite("cobuilder");
+    expect(world.peekInvite(invite.token)).toBe("cobuilder");
+    expect(world.listInvites()[0]?.uses).toBe(0);
+    expect(world.consumeInvite(invite.token)).toBe("cobuilder");
+    expect(world.listInvites()[0]?.uses).toBe(1);
+  });
+});
+
+describe("stable starter world", () => {
+  it("reopens the same starter-island id after the store is loaded again", () => {
+    const dir = mkdtempSync(join(tmpdir(), "qxr-stable-"));
+    const path = join(dir, "world.sqlite");
+    const firstDb = openSqlite(path);
+    const firstWorld = openWorld(firstDb);
+    const firstLibrary = new WorldLibrary(firstDb, firstWorld);
+    firstLibrary.migrate();
+    expect(firstLibrary.activeId).toBe(STARTER_WORLD_ID);
+    firstWorld.addObject({ templateId: "crate", name: "Persist Crate", position: { x: 2, y: 3, z: 4 } });
+    firstLibrary.saveActive();
+    firstDb.close();
+
+    const secondDb = openSqlite(path);
+    const secondWorld = openWorld(secondDb);
+    const secondLibrary = new WorldLibrary(secondDb, secondWorld);
+    secondLibrary.migrate();
+    expect(secondLibrary.activeId).toBe(STARTER_WORLD_ID);
+    expect([...secondWorld.objects.values()].some((object) => object.name === "Persist Crate")).toBe(true);
+    secondDb.close();
   });
 });
 

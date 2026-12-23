@@ -1,4 +1,5 @@
 import { celestialForHour, sceneLuminance, type CelestialFrame } from "./ephemeris.ts";
+import { quantizeHour } from "./xrPerf.ts";
 
 export const DAY_SECONDS = 2880;
 export const HOURS_PER_SECOND = 24 / DAY_SECONDS;
@@ -155,9 +156,11 @@ export function weatherLabel(weather: WeatherState): string {
   return weather.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function atmosphereSnapshot(state: AtmosphereState, date = new Date()) {
+let snapshotCache: { key: string; value: ReturnType<typeof buildAtmosphereSnapshot> } | null = null;
+
+function buildAtmosphereSnapshot(state: AtmosphereState, date: Date) {
   const cover = blendedCover(state);
-  const frame = skyFrame(state.timeOfDay, date);
+  const frame = skyFrame(quantizeHour(state.timeOfDay), date);
   const light = sceneLuminance(frame.sun.altitude, frame.moon.altitude, frame.moon.illumination, cover);
   return {
     timeOfDay: state.timeOfDay,
@@ -174,7 +177,7 @@ export function atmosphereSnapshot(state: AtmosphereState, date = new Date()) {
     moonIllumination: frame.moon.illumination,
     moonPhase: frame.moon.phase,
     moonWaxing: frame.moon.waxing,
-    starVisibility: starVisibility(state.timeOfDay, cover, date),
+    starVisibility: starVisibility(quantizeHour(state.timeOfDay), cover, date),
     cloudCover: cover,
     ambient: light.ambient,
     exposure: light.exposure,
@@ -182,4 +185,21 @@ export function atmosphereSnapshot(state: AtmosphereState, date = new Date()) {
     daySeconds: DAY_SECONDS,
     observer: "London, Ontario",
   };
+}
+
+export function atmosphereSnapshot(state: AtmosphereState, date = new Date()) {
+  const key = [
+    quantizeHour(state.timeOfDay),
+    formatClock(state.timeOfDay),
+    state.weather,
+    state.targetWeather,
+    state.blend.toFixed(3),
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+  ].join(":");
+  if (snapshotCache?.key === key) return snapshotCache.value;
+  const value = buildAtmosphereSnapshot(state, date);
+  snapshotCache = { key, value };
+  return value;
 }

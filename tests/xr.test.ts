@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { sampleHeight } from "../src/shared/terrain.ts";
+import * as THREE from "three";
 import {
   faceButtonAction,
   groundedRigY,
+  headsetWorldForward,
+  menuFaceAngles,
   snapTurn,
   stickAxes,
   stickMove,
@@ -29,6 +32,54 @@ describe("xr rig grounding", () => {
     expect(groundedRigY(start, 0.8, true)).toBeCloseTo(start + 0.8, 5);
     expect(groundedRigY(start, 0, true, 12)).toBeCloseTo(start - 12, 5);
     expect(groundedRigY(start, 0, true, 1.6)).toBeCloseTo(start, 5);
+  });
+});
+
+describe("vr menu facing", () => {
+  it("points the menu front face at the headset when the rig is far from the origin", () => {
+    const scene = new THREE.Scene();
+    const xrRig = new THREE.Group();
+    xrRig.position.set(-74, 7.8, 32);
+    xrRig.rotation.y = 1.2;
+    scene.add(xrRig);
+    xrRig.updateMatrixWorld(true);
+
+    const xrCam = new THREE.PerspectiveCamera();
+    xrCam.position.set(0, 1.6, 0);
+    expect(xrCam.parent).toBeNull();
+
+    const eye = xrCam.position.clone();
+    xrRig.localToWorld(eye);
+    expect(eye.distanceTo(new THREE.Vector3(0, 1.6, 0))).toBeGreaterThan(10);
+
+    const menu = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.28));
+    scene.add(menu);
+    menu.position.set(-73.6, 9.1, 32.4);
+    const delta = eye.clone().sub(menu.position);
+    const facing = menuFaceAngles(delta.x, delta.y, delta.z);
+    menu.rotation.order = "YXZ";
+    menu.rotation.y = facing.yaw;
+    menu.rotation.x = facing.pitch;
+    menu.rotation.z = 0;
+    menu.updateMatrixWorld(true);
+
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(menu.getWorldQuaternion(new THREE.Quaternion()));
+    const towardEyes = eye.clone().sub(menu.position).normalize();
+    expect(normal.dot(towardEyes)).toBeGreaterThan(0.9999);
+  });
+});
+
+describe("vr headset forward", () => {
+  it("rotates the look direction by the rig without using the camera world matrix", () => {
+    const rig = new THREE.Group();
+    rig.rotation.y = Math.PI;
+    rig.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera();
+    camera.quaternion.identity();
+    expect(camera.parent).toBeNull();
+    const forward = headsetWorldForward(camera.quaternion, rig.quaternion);
+    expect(forward.x).toBeCloseTo(0, 5);
+    expect(forward.z).toBeCloseTo(1, 5);
   });
 });
 

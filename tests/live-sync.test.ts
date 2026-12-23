@@ -56,7 +56,7 @@ describe("live sync", () => {
       await waitFor(`http://127.0.0.1:${portA}/api/health`);
       await waitFor(`http://127.0.0.1:${portB}/api/health`);
       const health = await fetch(`http://127.0.0.1:${portA}/api/health`).then((res) => res.json()) as Record<string, unknown>;
-      expect(health).toEqual({ ok: true, version: "0.5.15" });
+      expect(health).toEqual({ ok: true, version: "0.5.26" });
 
       const session = await fetch(`http://127.0.0.1:${portA}/api/session`);
       const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0];
@@ -80,10 +80,48 @@ describe("live sync", () => {
       const remote = await fetch(`http://127.0.0.1:${portA}/api/world`).then((res) => res.json()) as { objects: Array<{ name: string }> };
       expect(remote.objects.some((object) => object.name === "Front Sphere")).toBe(true);
       const revision = await fetch(`http://127.0.0.1:${portA}/api/world/revision`);
+      expect(revision.status).toBe(200);
       expect(revision.headers.get("cache-control")).toContain("no-store");
+      const revisionBody = await revision.json() as { revision?: number; objectCount?: number };
+      expect(revisionBody.revision).toBeGreaterThan(0);
+      const alias = await fetch(`http://127.0.0.1:${portA}/api/revision`);
+      expect(alias.status).toBe(200);
+      expect(alias.headers.get("cache-control")).toContain("no-store");
+      const worldRes = await fetch(`http://127.0.0.1:${portA}/api/world`);
+      expect(worldRes.headers.get("cache-control")).toContain("no-store");
     } finally {
       a.kill("SIGTERM");
       b.kill("SIGTERM");
+    }
+  }, 30000);
+
+  it("keeps the same world id and a fresh pose after the server restarts", async () => {
+    const sqlite = join(mkdtempSync(join(tmpdir(), "qxr-restart-")), "world.sqlite");
+    const port = 3900 + Math.floor(Math.random() * 40);
+    let child = startServer(port, sqlite);
+    try {
+      await waitFor(`http://127.0.0.1:${port}/api/health`);
+      const before = await mcp(port, "get_player_pose");
+      const session = await fetch(`http://127.0.0.1:${port}/api/session`);
+      const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0];
+      const pose = await fetch(`http://127.0.0.1:${port}/api/pose`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ x: 6, y: 7, z: 68, yaw: Math.PI, fx: 0, fz: 1, mode: "vr" }),
+      });
+      expect(pose.status).toBe(200);
+      child.kill("SIGTERM");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      child = startServer(port, sqlite);
+      await waitFor(`http://127.0.0.1:${port}/api/health`);
+      const after = await mcp(port, "get_player_pose");
+      expect(after.worldId).toBe(before.worldId);
+      expect(after.worldId).toBe("starter-island");
+      expect(after.connected).toBe(true);
+      expect(after.x).toBeCloseTo(6);
+      expect(after.z).toBeCloseTo(68);
+    } finally {
+      child.kill("SIGTERM");
     }
   }, 30000);
 

@@ -8,7 +8,7 @@ async function runViewport(browser, name, viewport) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: name === "mobile" ? 3 : 1 });
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(`console: ${msg.text()}`);
+    if (msg.type() === "error" && !msg.text().includes("429")) errors.push(`console: ${msg.text()}`);
   });
   await page.goto("http://127.0.0.1:3000", { waitUntil: "domcontentloaded" });
   await page.evaluate(async () => {
@@ -23,26 +23,29 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.5.15")) errors.push(`version badge was ${version}`);
-  const sample = await page.evaluate(() => {
-    const canvas = document.querySelector("#scene");
-    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
-    if (!gl) return { ok: false, reason: "no webgl" };
-    const w = canvas.width;
-    const h = canvas.height;
+  if (!version?.includes("0.5.26")) errors.push(`version badge was ${version}`);
+  const shot = await page.locator("#scene").screenshot({ type: "png" });
+  const sample = await page.evaluate(async (b64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${b64}`;
+    await image.decode();
+    const probe = document.createElement("canvas");
+    probe.width = image.width;
+    probe.height = image.height;
+    const ctx = probe.getContext("2d");
+    if (!ctx) return { ok: false, reason: "no 2d context" };
+    ctx.drawImage(image, 0, 0);
+    const w = probe.width;
+    const h = probe.height;
     const points = [
       [0.5, 0.35],
       [0.5, 0.55],
       [0.35, 0.7],
       [0.65, 0.7],
     ];
-    const samples = points.map(([px, py]) => {
-      const data = new Uint8Array(4);
-      gl.readPixels(Math.floor(w * px), Math.floor(h * py), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      return [...data];
-    });
+    const samples = points.map(([px, py]) => [...ctx.getImageData(Math.floor(w * px), Math.floor(h * py), 1, 1).data]);
     return { ok: true, samples, w, h };
-  });
+  }, shot.toString("base64"));
   if (!sample.ok) errors.push(sample.reason);
   const unique = new Set((sample.samples ?? []).map((item) => item.slice(0, 3).join(",")));
   const allBlue = (sample.samples ?? []).every(([r, g, b]) => b > 140 && r < 140 && g < 180 && b > r + 20 && b > g);

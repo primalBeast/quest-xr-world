@@ -1,5 +1,140 @@
 # Release Notes
 
+## v0.5.26 — 2026-12-23
+
+Invite links are redeemed only after a signed-in visitor is given the invited role.
+
+### Summary
+v0.5.26 stops unsigned visits from using up an invite before anyone can redeem it.
+
+### Invites
+- An invite is checked only after the visitor is signed in
+- The use count increases only after that visitor receives the invited role
+- Unsigned visitors still open the world as visitors
+
+## v0.5.25 — 2026-12-23
+
+Live world polling works on the published app, so newly spawned objects appear in VR without a refresh.
+
+### Summary
+v0.5.25 restores `/api/world/revision` on the hosted app and fixes the VR look direction used for spawning in front of the player.
+
+### Live sync
+- Published routing now serves `/api/world/revision` and `/api/revision`
+- Revision and world responses stay uncached
+- If the revision poll fails, the client fetches `/api/world` directly and adds new objects with the transporter effect
+
+### VR
+- Headset forward direction is computed from the camera and rig rotations
+
+## v0.5.24 — 2026-12-23
+
+The left-hand VR menu faces the headset even when the player is far from the island origin.
+
+### Summary
+v0.5.24 fixes the menu aim that was pointing at the world origin instead of the player's eyes.
+
+### VR menu
+- Headset position is taken from the XR rig, without resetting the WebXR camera matrix
+- The menu front face points at the eyes after the rig moves and turns
+- The menu still shows the live app version
+
+## v0.5.23 — 2026-12-23
+
+An unsigned Quest browser can report the live player pose, and the left-hand VR menu faces the headset.
+
+### Summary
+v0.5.23 lets Bradley's Quest 3 session drive `get_player_pose` without signing in, and makes the Y-button menu readable in VR.
+
+### Pose
+- The page bootstraps a session, and an unsigned Quest pose is accepted with rate limiting
+- A fresh VR pose is kept ahead of idle desktop tabs
+- `get_player_pose` and `spawn_in_front_of_player` use that live Quest pose
+
+### VR menu
+- The menu stays on the scene and turns its front face toward the headset
+- The menu shows v0.5.23
+- The right-controller laser still highlights and selects menu buttons
+
+### Caching
+- `index.html` is served with `Cache-Control: no-store, no-cache, must-revalidate`
+
+## v0.5.22 — 2026-12-23
+
+Server hydrate accepts existing saved worlds and no longer fails health checks on legacy catalog or pose data.
+
+### Summary
+v0.5.22 restores startup when production already has v0.5.20 worlds, including catalogs with older payload shapes.
+
+### Startup
+- Hydrate keeps the saved world when the catalog or main blob can be read
+- Missing object lists, object payloads, and older pose records fall back instead of crashing
+- Health returns ok after hydrate, and MCP can start again
+
+## v0.5.21 — 2026-12-23
+
+Live MCP spawns, pose tracking, and controller rebinds stay on one stable world, and newly spawned objects beam in.
+
+### Summary
+v0.5.21 keeps the same world and player pose across server restarts, keeps VR sessions synced without a reload, and makes the left-hand menu face the headset and respond to the right-controller laser.
+
+### Live world
+- The default Starter Island keeps the stable id `starter-island` instead of a new random id on each cold start
+- Player pose heartbeats stay in durable storage, and `get_player_pose` reports connected for 15 seconds
+- The client reconnects live sync with backoff and keeps polling so new objects and controller changes appear in VR without a reload
+- Visitor sessions still cannot overwrite the shared builder pose
+
+### VR
+- Newly spawned objects materialize with a short transporter beam
+- The Y-button menu faces the headset every frame
+- The right-controller laser highlights menu buttons, and the trigger selects them
+
+## v0.5.20 — 2026-12-22
+
+Quest VR uses the right A button for parabolic teleport, shows the controllers without box overlays, and faces the left-hand menu toward the player.
+
+### Summary
+v0.5.20 adds live, rebindable VR controller actions and keeps the MCP bearer token on the server.
+
+### VR
+- Hold right A to aim a longer parabolic teleport arc, then release to land on the terrain
+- Removed the rectangular prism overlays that covered the controllers
+- The left-controller menu faces the headset and is no longer mirrored
+- MCP can read, rebind, update, and reset left/right controller actions without a reload
+- The floating menu shows the current key bindings
+
+## v0.5.19 — 2026-12-22
+
+The MCP bearer token stays on the server. The app no longer fetches, displays, or copies it.
+
+### Summary
+v0.5.19 keeps the horizon ocean fix and removes the browser path that returned `MCP_BEARER_TOKEN`.
+
+### Security
+- Removed `GET /api/mcp-token` and the Copy MCP Token control
+- MCP clients still authenticate to `/mcp` with the server-side bearer token
+
+## v0.5.18 — 2026-12-22
+
+World switching and deletion stay with the owner, and visitor sessions can no longer move the shared builder pose.
+
+### Summary
+v0.5.18 keeps the horizon ocean fix and tightens who can manage saved worlds or the shared player pose.
+
+## v0.5.17 — 2026-12-22
+
+The sky is a smooth day, sunset, and night gradient again, with smaller distant clouds and softer rain.
+
+### Summary
+v0.5.17 puts the ocean back on the horizon. A frozen transform had stood the sea up as a vertical sheet, which painted half the sky and drew moving wave bands across it.
+
+## v0.5.16 — 2026-12-22
+
+Quest VR stays smoother by cutting stereo shadow cost, per-frame sky math, and controller raycast work.
+
+### Summary
+v0.5.16 keeps the grounded Quest controls and day/night world, and tunes the headset renderer so walking and teleporting hitch less.
+
 ## v0.5.15 — 2026-12-22
 
 Quest VR stays on the ground, walks the right way, and can teleport.
