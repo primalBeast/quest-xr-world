@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { defaultBiomeRules } from "../src/shared/schema.ts";
+import { sampleHeight } from "../src/shared/terrain.ts";
+import * as THREE from "three";
+import {
+  faceButtonAction,
+  groundedRigY,
+  headsetWorldForward,
+  menuFaceAngles,
+  snapTurn,
+  stickAxes,
+  stickMove,
+  teleportRigXZ,
+} from "../src/shared/xrControls.ts";
+
+describe("xr rig grounding", () => {
+  it("places the rig on terrain height at any x,z and never leaves it at y = 0", () => {
+    const rules = defaultBiomeRules();
+    const deltas = new Map();
+    for (const [x, z] of [[0, 62], [6, 68], [6, 146], [6, 158]] as const) {
+      const height = sampleHeight(x, z, rules, deltas);
+      expect(height).toBeGreaterThan(rules.waterLevel);
+      const rigY = groundedRigY(height, 0, true);
+      expect(rigY).toBeCloseTo(height, 5);
+      expect(rigY).toBeGreaterThan(1);
+    }
+    const start = sampleHeight(6, 68, rules, deltas);
+    const moved = sampleHeight(6, 80, rules, deltas);
+    expect(groundedRigY(moved, 0, true)).toBeCloseTo(moved, 5);
+    expect(groundedRigY(start, 0, true)).not.toBe(0);
+    expect(groundedRigY(start, 0, false)).toBeCloseTo(start + 1.6, 5);
+    expect(groundedRigY(start, 0.8, true)).toBeCloseTo(start + 0.8, 5);
+    expect(groundedRigY(start, 0, true, 12)).toBeCloseTo(start - 12, 5);
+    expect(groundedRigY(start, 0, true, 1.6)).toBeCloseTo(start, 5);
+  });
+});
+
+describe("vr menu facing", () => {
+  it("points the menu front face at the headset when the rig is far from the origin", () => {
+    const scene = new THREE.Scene();
+    const xrRig = new THREE.Group();
+    xrRig.position.set(-74, 7.8, 32);
+    xrRig.rotation.y = 1.2;
+    scene.add(xrRig);
+    xrRig.updateMatrixWorld(true);
+
+    const xrCam = new THREE.PerspectiveCamera();
+    xrCam.position.set(0, 1.6, 0);
+    expect(xrCam.parent).toBeNull();
+
+    const eye = xrCam.position.clone();
+    xrRig.localToWorld(eye);
+    expect(eye.distanceTo(new THREE.Vector3(0, 1.6, 0))).toBeGreaterThan(10);
+
+    const menu = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.28));
+    scene.add(menu);
+    menu.position.set(-73.6, 9.1, 32.4);
+    const delta = eye.clone().sub(menu.position);
+    const facing = menuFaceAngles(delta.x, delta.y, delta.z);
+    menu.rotation.order = "YXZ";
+    menu.rotation.y = facing.yaw;
+    menu.rotation.x = facing.pitch;
+    menu.rotation.z = 0;
+    menu.updateMatrixWorld(true);
+
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(menu.getWorldQuaternion(new THREE.Quaternion()));
+    const towardEyes = eye.clone().sub(menu.position).normalize();
+    expect(normal.dot(towardEyes)).toBeGreaterThan(0.9999);
+  });
+});
+
+describe("vr headset forward", () => {
+  it("rotates the look direction by the rig without using the camera world matrix", () => {
+    const rig = new THREE.Group();
+    rig.rotation.y = Math.PI;
+    rig.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera();
+    camera.quaternion.identity();
+    expect(camera.parent).toBeNull();
+    const forward = headsetWorldForward(camera.quaternion, rig.quaternion);
+    expect(forward.x).toBeCloseTo(0, 5);
+    expect(forward.z).toBeCloseTo(1, 5);
+  });
+});
+
+describe("quest controller mapping", () => {
+  it("reads thumbsticks with deadzone, snap turn, and face buttons", () => {
+    expect(stickAxes([0.05, -0.04, 0.08, 0.02])).toEqual({ x: 0, y: 0 });
+    expect(stickAxes([0, 0, 0.8, -0.6])).toEqual({ x: 0.8, y: -0.6 });
+    expect(stickAxes([0.7, -0.5])).toEqual({ x: 0.7, y: -0.5 });
+    const turned = snapTurn(0.9, true);
+    expect(turned.yawDelta).toBeCloseTo(-Math.PI / 6, 5);
+    expect(turned.armed).toBe(false);
+    expect(snapTurn(0.9, false).yawDelta).toBe(0);
+    expect(snapTurn(0.1, false).armed).toBe(true);
+    const buttons = [{ pressed: false }, { pressed: false }, { pressed: false }, { pressed: false }, { pressed: true }, { pressed: false }];
+    expect(faceButtonAction("right", buttons)).toBe("jump");
+    expect(faceButtonAction("left", buttons)).toBe("spawn");
+    const alt = [{ pressed: false }, { pressed: false }, { pressed: false }, { pressed: false }, { pressed: false }, { pressed: true }];
+    expect(faceButtonAction("right", alt)).toBe("blast");
+    expect(faceButtonAction("left", alt)).toBe("island");
+  });
+
+  it("moves forward when the Quest stick is pushed forward, including after a rig turn", () => {
+    const ahead = stickMove(0, -1, 0, -1);
+    expect(ahead.z).toBeLessThan(-0.9);
+    expect(Math.abs(ahead.x)).toBeLessThan(0.05);
+    const right = stickMove(1, 0, 0, -1);
+    expect(right.x).toBeGreaterThan(0.9);
+    const turned = stickMove(0, -1, 1, 0);
+    expect(turned.x).toBeGreaterThan(0.9);
+    const back = stickMove(0, 1, 0, -1);
+    expect(back.z).toBeGreaterThan(0.9);
+  });
+
+  it("lands the headset on the teleport target instead of offsetting by the rig", () => {
+    const rules = defaultBiomeRules();
+    const height = sampleHeight(6, 146, rules, new Map());
+    const rig = teleportRigXZ(6, 146, 0.2, -0.1, Math.PI);
+    expect(height).toBeGreaterThan(rules.waterLevel);
+    expect(rig.x).toBeCloseTo(6.2, 5);
+    expect(rig.z).toBeCloseTo(145.9, 5);
+    expect(groundedRigY(height, 0, true)).toBeCloseTo(height, 5);
+  });
+});

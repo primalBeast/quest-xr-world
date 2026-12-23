@@ -1,0 +1,37 @@
+{
+  "name": "quest-xr-world",
+  "version": "0.5.26",
+  "private": true,
+  "type": "module",
+  "description": "Stereoscopic WebXR infinite world for Meta Quest 3, controllable live via MCP.",
+  "scripts": {
+    "dev": "NODE_ENV=development tsx src/server/index.ts",
+    "build": "vite build && node scripts/migrate.mjs",
+    "start": "NODE_ENV=production tsx src/server/index.ts",
+    "preview": "NODE_ENV=production tsx src/server/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "better-sqlite3": "^13.2.0",
+    "pg": "^8.23.1",
+    "three": "^0.187.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

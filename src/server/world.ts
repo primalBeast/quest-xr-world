@@ -1,0 +1,989 @@
+import {
+  CHUNK_SIZE,
+  PAINT_INDEX,
+  defaultBiomeRules,
+  defaultEnvironment,
+  defaultScale,
+  identityQuat,
+  type AssetTemplate,
+  type BiomeRules,
+  type BuildRequest,
+  type CameraRig,
+  type EnvironmentState,
+  type Landmark,
+  type WorldPresetId,
+  type PaintKind,
+  type SnapshotMeta,
+  type TerrainChunkDelta,
+  type Vec3,
+  type WaterSource,
+  type WorldObject,
+  type WorldState,
+} from "../shared/schema.ts";
+import { SCHEMA_VERSION } from "../shared/version.ts";
+import { randomBytes } from "node:crypto";
+import { createId, nowIso } from "../shared/ids.ts";
+import { DEFAULT_TEMPLATES } from "../shared/templates.ts";
+import {
+  biomeAt,
+  canGrowTrees,
+  chunkKey,
+  paintAt,
+  sampleHeight,
+  sculptAt,
+  worldToChunk,
+} from "../shared/terrain.ts";
+import { computeAllFlows, downhillFlow } from "../shared/water.ts";
+import { validateQuat, validateScale, validateVec3 } from "../shared/validate.ts";
+import { validateCompositeParts } from "../shared/composite.ts";
+import { applyPhysicalForce, defaultPhysics, nearbyIds, readPhysics, writePhysics, type ForceInput, type ForceResult } from "../shared/physics.ts";
+import type { WorldStore } from "./store.ts";
+
+const MAX_OBJECTS = 4000;
+const MAX_UNDO = 40;
+const MAX_SNAPSHOTS = 30;
+const MAX_TERRAIN_CHUNKS = 256;
+const WORLD_PRESET = "island-v4";
+const MAX_LANDMARKS = 200;
+const MAX_WATER = 64;
+const MAX_TEMPLATES = 128;
+const MAX_BUILD_REQUESTS = 200;
+const STARTER_NAMES = new Set([
+  "Trail Cabin",
+  "Shore Cabin",
+  "Cabin Door",
+  "Porch Lantern",
+  "Porch Switch",
+  "Supply Crate",
+  "Camp Rock",
+  "Shore Rock",
+  "Shore Dock",
+  "Pine",
+  "Oak",
+]);
+const COORD_LIMIT = 100_000;
+
+export interface ViewpointCapture {
+  requestId: string;
+  imageDataUrl?: string;
+}
+
+type Listener = (event: { type: string; payload: unknown }) => void;
+
+export class WorldEngine {
+  revision = 1;
+  environment = defaultEnvironment();
+  biomeRules = defaultBiomeRules();
+  templates = new Map<string, AssetTemplate>();
+  objects = new Map<string, WorldObject>();
+  landmarks = new Map<string, Landmark>();
+  waterSources = new Map<string, WaterSource>();
+  terrain = new Map<string, TerrainChunkDelta>();
+  buildRequests = new Map<string, BuildRequest>();
+  prefs = new Map<string, CameraRig>();
+  invites = new Map<string, { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }>();
+  roleGrants = new Map<string, "builder" | "visitor" | "cobuilder">();
+  ownerSub = "";
+  worldId = "";
+  worldName = "Starter Island";
+  thumbnail = "";
+  destroyedVeg = new Set<string>();
+  private listeners = new Set<Listener>();
+  pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
+
+  constructor(private db: WorldStore) {}
+
+  onChange(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(type: string, payload: unknown): void {
+    for (const listener of this.listeners) listener({ type, payload });
+  }
+
+  load(): void {
+    const meta = this.db.prepare("select key, value from world_meta").all() as Array<{ key: string; value: string }>;
+    const metaMap = new Map(meta.map((row) => [row.key, row.value]));
+    this.revision = Number(metaMap.get("revision") ?? "1");
+    if (metaMap.get("environment")) this.environment = JSON.parse(metaMap.get("environment")!);
+    if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
+    this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
+
+    this.templates.clear();
+    for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
+      const template = JSON.parse(row.payload) as AssetTemplate;
+      this.templates.set(template.id, template);
+    }
+    this.objects.clear();
+    for (const row of this.db.prepare("select payload from world_objects").all() as Array<{ payload: string }>) {
+      const object = JSON.parse(row.payload) as WorldObject;
+      this.objects.set(object.id, object);
+    }
+    this.landmarks.clear();
+    for (const row of this.db.prepare("select payload from landmarks").all() as Array<{ payload: string }>) {
+      const landmark = JSON.parse(row.payload) as Landmark;
+      this.landmarks.set(landmark.id, landmark);
+    }
+    this.waterSources.clear();
+    for (const row of this.db.prepare("select payload from water_sources").all() as Array<{ payload: string }>) {
+      const source = JSON.parse(row.payload) as WaterSource;
+      this.waterSources.set(source.id, source);
+    }
+    this.terrain.clear();
+    for (const row of this.db.prepare("select payload from terrain_chunks").all() as Array<{ payload: string }>) {
+      const chunk = JSON.parse(row.payload) as TerrainChunkDelta;
+      this.terrain.set(chunkKey(chunk.chunkX, chunk.chunkZ), chunk);
+    }
+    this.buildRequests.clear();
+    for (const row of this.db.prepare("select payload from build_requests").all() as Array<{ payload: string }>) {
+      const request = JSON.parse(row.payload) as BuildRequest;
+      this.buildRequests.set(request.id, request);
+    }
+    this.prefs.clear();
+    for (const row of this.db.prepare("select user_key, payload from user_prefs").all() as Array<{ user_key: string; payload: string }>) {
+      this.prefs.set(row.user_key, JSON.parse(row.payload) as CameraRig);
+    }
+
+    const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
+    if (this.templates.size === 0) this.seed();
+    else if (preset !== WORLD_PRESET) this.migrateToIsland();
+    this.ensureCompositeTemplate();
+    this.loadAccess();
+  }
+
+  private seed(): void {
+    this.templates.clear();
+    this.objects.clear();
+    this.landmarks.clear();
+    this.waterSources.clear();
+    this.terrain.clear();
+    this.buildRequests.clear();
+    const preset = this.biomeRules.preset ?? "starter-island";
+    this.biomeRules = { ...defaultBiomeRules(), preset, seed: preset === "starter-island" ? 1337 : 2000 + preset.length * 17 };
+    this.environment = defaultEnvironment();
+    for (const template of DEFAULT_TEMPLATES) this.templates.set(template.id, structuredClone(template));
+    if (preset !== "starter-island") {
+      const spawnY = sampleHeight(0, 8, this.biomeRules, this.terrain);
+      this.landmarks.set("spawn", { id: "spawn", name: "Start", position: { x: 0, y: spawnY, z: 8 } });
+      if (preset === "alpine-valley") {
+        this.waterSources.set("spring-1", { id: "spring-1", x: 0, z: -40, flow: 1 });
+      }
+      this.persistAll();
+      return;
+    }
+    const spawn = this.findSpawn();
+    const cabinY = sampleHeight(-2, 46, this.biomeRules, this.terrain);
+    const dockY = Math.max(sampleHeight(0, 84, this.biomeRules, this.terrain), this.biomeRules.waterLevel + 0.2);
+    this.putObject(this.makeObject("cabin", "Shore Cabin", { x: -2, y: cabinY, z: 46 }));
+    this.putObject(this.makeObject("door", "Cabin Door", { x: -2, y: cabinY + 1.1, z: 48.4 }));
+    this.putObject(this.makeObject("lantern", "Porch Lantern", { x: -3.8, y: cabinY + 1.6, z: 48.5 }));
+    this.putObject(this.makeObject("switch", "Porch Switch", { x: -0.4, y: cabinY + 1.2, z: 48.5 }));
+    this.putObject(this.makeObject("crate", "Supply Crate", { x: 2.2, y: spawn.y + 0.4, z: 54 }));
+    this.putObject(this.makeObject("granite-rock", "Shore Rock", { x: 8, y: sampleHeight(8, 74, this.biomeRules, this.terrain), z: 74 }));
+    this.putObject(this.makeObject("dock", "Shore Dock", { x: 0, y: dockY, z: 84 }));
+    this.putObject(this.makeObject("crate", "Cove Rowboat", { x: 4, y: this.biomeRules.waterLevel + 0.15, z: 92 }));
+    this.scatterStarterTrees();
+    this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: spawn });
+    this.landmarks.set("cabin", { id: "cabin", name: "Shore Cabin", position: { x: -2, y: cabinY, z: 46 } });
+    this.landmarks.set("dock", { id: "dock", name: "Shore Dock", position: { x: 0, y: dockY, z: 84 } });
+    const overlook = this.findElevation(this.biomeRules.treeLine + 6);
+    this.landmarks.set("overlook", { id: "overlook", name: "Alpine Peak", position: overlook });
+    this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y: sampleHeight(6, 158, this.biomeRules, this.terrain), z: 158 } });
+    this.ensureChristmasDecor();
+    const spring = { id: "spring-1", x: 18, z: -6, flow: 1.2 };
+    this.waterSources.set(spring.id, spring);
+    this.persistAll();
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "worldPreset",
+      WORLD_PRESET,
+    );
+  }
+
+  private findSpawn(): Vec3 {
+    let best = { x: -10, y: sampleHeight(-10, 58, this.biomeRules, this.terrain), z: 58 };
+    for (let z = 52; z <= 68; z += 2) {
+      for (let x = -20; x <= 6; x += 2) {
+        const y = sampleHeight(x, z, this.biomeRules, this.terrain);
+        if (y > this.biomeRules.waterLevel + 2.5 && y < this.biomeRules.waterLevel + 7) {
+          best = { x, y, z };
+        }
+      }
+    }
+    return best;
+  }
+
+  private scatterStarterTrees(): void {
+    let planted = 0;
+    for (let z = -48; z <= 48 && planted < 46; z += 7) {
+      for (let x = -48; x <= 48 && planted < 46; x += 7) {
+        if (Math.hypot(x + 2, z - 46) < 10) continue;
+        if (Math.hypot(x + 10, z - 58) < 8) continue;
+        if (Math.hypot(x, z) > 70) continue;
+        const height = sampleHeight(x, z, this.biomeRules, this.terrain);
+        if (!canGrowTrees(height, this.biomeRules)) continue;
+        const biome = biomeAt(x, z, this.biomeRules, this.terrain);
+        if (biome.biome !== "forest" && biome.biome !== "grass") continue;
+        const jitterX = x + ((x * 13 + z * 7) % 5) * 0.3;
+        const jitterZ = z + ((x * 3 + z * 11) % 5) * 0.3;
+        const y = sampleHeight(jitterX, jitterZ, this.biomeRules, this.terrain);
+        if (!canGrowTrees(y, this.biomeRules)) continue;
+        const templateId = planted % 3 === 0 ? "oak-tree" : "pine-tree";
+        this.putObject(this.makeObject(templateId, templateId === "oak-tree" ? "Oak" : "Pine", { x: jitterX, y, z: jitterZ }));
+        planted++;
+      }
+    }
+  }
+
+  private findElevation(target: number): Vec3 {
+    let best = { x: 40, y: sampleHeight(40, -40, this.biomeRules, this.terrain), z: -40 };
+    let bestDelta = Math.abs(best.y - target);
+    for (let z = -120; z <= 120; z += 8) {
+      for (let x = -120; x <= 120; x += 8) {
+        const y = sampleHeight(x, z, this.biomeRules, this.terrain);
+        const delta = Math.abs(y - target);
+        if (delta < bestDelta) {
+          best = { x, y, z };
+          bestDelta = delta;
+        }
+      }
+    }
+    return best;
+  }
+
+  private makeObject(templateId: string, name: string, position: Vec3): WorldObject {
+    const stamp = nowIso();
+    return {
+      id: createId("obj"),
+      templateId,
+      name,
+      position,
+      rotation: identityQuat(),
+      scale: defaultScale(),
+      props: { starter: true, ...defaultPhysics(templateId, name) },
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+  }
+
+  private putObject(object: WorldObject): void {
+    this.objects.set(object.id, object);
+  }
+
+  getState(): WorldState {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      worldPreset: WORLD_PRESET,
+      worldId: this.worldId,
+      worldName: this.worldName,
+      startPreset: this.biomeRules.preset ?? "starter-island",
+      thumbnail: this.thumbnail,
+      updatedAt: nowIso(),
+      revision: this.revision,
+      environment: this.environment,
+      biomeRules: this.biomeRules,
+      templates: [...this.templates.values()],
+      objects: [...this.objects.values()],
+      landmarks: [...this.landmarks.values()],
+      waterSources: [...this.waterSources.values()],
+      terrainChunks: [...this.terrain.values()],
+      buildRequests: [...this.buildRequests.values()],
+      destroyedVeg: [...this.destroyedVeg],
+    };
+  }
+
+  snapshotPayload(): string {
+    return JSON.stringify(this.getState());
+  }
+
+  resetToPreset(preset: WorldPresetId): void {
+    this.biomeRules = { ...defaultBiomeRules(), preset };
+    this.terrain.clear();
+    this.seed();
+  }
+
+  restoreFromState(state: WorldState): void {
+    this.restorePayload(JSON.stringify(state));
+    this.ensureCompositeTemplate();
+    this.revision = Number.isFinite(state.revision) ? state.revision : this.revision;
+    this.worldId = state.worldId ?? this.worldId;
+    this.worldName = state.worldName ?? this.worldName;
+    this.thumbnail = state.thumbnail ?? this.thumbnail;
+    this.destroyedVeg = new Set(state.destroyedVeg ?? []);
+    if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
+    if (state.worldPreset) {
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "worldPreset",
+        state.worldPreset,
+      );
+    } else {
+      this.db.prepare("delete from world_meta where key = ?").run("worldPreset");
+    }
+  }
+
+  ensureIslandPreset(): void {
+    const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
+    if (preset !== WORLD_PRESET) this.migrateToIsland();
+    this.repairStarterIsland();
+  }
+
+  repairStarterIsland(): void {
+    const preset = this.biomeRules.preset;
+    if (this.worldName && this.worldName !== "Starter Island") return;
+    if (this.worldName !== "Starter Island" && preset && preset !== "starter-island") return;
+    const seed = Number.isFinite(this.biomeRules.seed) ? this.biomeRules.seed : 1337;
+    const rulesBroken =
+      preset !== "starter-island" ||
+      this.biomeRules.waterLevel !== 1.15 ||
+      !Number.isFinite(this.biomeRules.seed) ||
+      !Number.isFinite(this.biomeRules.treeLine);
+    if (rulesBroken) {
+      this.biomeRules = { ...defaultBiomeRules(), seed, preset: "starter-island", waterLevel: 1.15 };
+    }
+    const probes: Array<[number, number]> = [[0, 0], [6, 68], [18, 20], [-16, 24], [0, 48], [28, -8]];
+    const dry = probes.filter(([x, z]) => {
+      const height = sampleHeight(x, z, this.biomeRules, this.terrain);
+      return Number.isFinite(height) && height >= this.biomeRules.waterLevel + 1.2;
+    }).length;
+    const center = sampleHeight(0, 0, this.biomeRules, this.terrain);
+    if (dry < 3 || !Number.isFinite(center) || center < this.biomeRules.waterLevel + 2) {
+      this.biomeRules = { ...defaultBiomeRules(), seed: 1337, preset: "starter-island", waterLevel: 1.15 };
+      this.terrain.clear();
+    }
+    const spawn = this.landmarks.get("spawn");
+    const spawnHeight = spawn ? sampleHeight(spawn.position.x, spawn.position.z, this.biomeRules, this.terrain) : Number.NaN;
+    if (!spawn || !Number.isFinite(spawnHeight) || spawnHeight < this.biomeRules.waterLevel + 2.5) {
+      const next = this.findSpawn();
+      this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: next });
+    } else if (spawn) {
+      spawn.position.y = spawnHeight;
+    }
+    if (!this.landmarks.has("christmas")) {
+      const y = sampleHeight(6, 158, this.biomeRules, this.terrain);
+      this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y, z: 158 } });
+    }
+    this.ensureChristmasDecor();
+    for (const object of this.objects.values()) {
+      if (!object.props) object.props = {};
+      if (object.props.hp == null) writePhysics(object, readPhysics(object));
+    }
+    this.persistAll();
+  }
+
+  private ensureChristmasDecor(): void {
+    if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return;
+    const pieces: Array<{ id: string; name: string; templateId: string; x: number; z: number }> = [
+      { id: "xmas-tree", name: "Village Christmas Tree", templateId: "pine-tree", x: 6, z: 158 },
+      { id: "xmas-cottage-0", name: "Village Cottage", templateId: "cabin", x: -2, z: 152 },
+      { id: "xmas-cottage-1", name: "Village Cottage", templateId: "cabin", x: 14, z: 153 },
+      { id: "xmas-cottage-2", name: "Village Cottage", templateId: "cabin", x: -3, z: 164 },
+      { id: "xmas-cottage-3", name: "Village Cottage", templateId: "cabin", x: 14.5, z: 164.5 },
+      { id: "xmas-cottage-4", name: "Village Cottage", templateId: "cabin", x: 6.5, z: 148 },
+      { id: "xmas-fire-0", name: "Village Fire Pit", templateId: "granite-rock", x: 2.8, z: 160.4 },
+      { id: "xmas-fire-1", name: "Village Fire Pit", templateId: "granite-rock", x: 9.4, z: 160.2 },
+      { id: "xmas-fire-2", name: "Village Fire Pit", templateId: "granite-rock", x: 6.2, z: 162.6 },
+      { id: "xmas-fire-3", name: "Village Fire Pit", templateId: "granite-rock", x: 1.5, z: 155.8 },
+    ];
+    for (const piece of pieces) {
+      if (this.objects.has(piece.id)) continue;
+      const y = sampleHeight(piece.x, piece.z, this.biomeRules, this.terrain);
+      const object = this.makeObject(piece.templateId, piece.name, { x: piece.x, y, z: piece.z });
+      object.id = piece.id;
+      object.props = { ...object.props, decor: true, starter: true };
+      this.objects.set(object.id, object);
+    }
+  }
+
+  private migrateToIsland(): void {
+    const custom = [...this.objects.values()].filter((object) => object.props?.starter !== true && !STARTER_NAMES.has(object.name));
+    this.biomeRules = defaultBiomeRules();
+    this.seed();
+    for (const object of custom) {
+      this.objects.set(object.id, object);
+    }
+    this.persistAll();
+  }
+
+  private restorePayload(payload: string): void {
+    const state = JSON.parse(payload) as WorldState;
+    this.environment = state.environment ?? defaultEnvironment();
+    this.biomeRules = state.biomeRules ?? defaultBiomeRules();
+    this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
+    this.objects = new Map((state.objects ?? []).map((item) => [item.id, item]));
+    this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
+    this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
+    this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
+    this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
+    this.persistAll();
+  }
+
+  announce(): void {
+    this.bump();
+  }
+
+  private bump(): void {
+    this.revision += 1;
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "revision",
+      String(this.revision),
+    );
+    this.emit("world", { revision: this.revision });
+  }
+
+  private persistAll(): void {
+    const tx = this.db.transaction(() => {
+      this.db.prepare("delete from asset_templates").run();
+      this.db.prepare("delete from world_objects").run();
+      this.db.prepare("delete from landmarks").run();
+      this.db.prepare("delete from water_sources").run();
+      this.db.prepare("delete from terrain_chunks").run();
+      this.db.prepare("delete from build_requests").run();
+      const stamp = nowIso();
+      const insertTemplate = this.db.prepare("insert into asset_templates(id, payload, updated_at) values (?, ?, ?)");
+      for (const template of this.templates.values()) insertTemplate.run(template.id, JSON.stringify(template), stamp);
+      const insertObject = this.db.prepare("insert into world_objects(id, payload, updated_at) values (?, ?, ?)");
+      for (const object of this.objects.values()) insertObject.run(object.id, JSON.stringify(object), stamp);
+      const insertLandmark = this.db.prepare("insert into landmarks(id, payload) values (?, ?)");
+      for (const landmark of this.landmarks.values()) insertLandmark.run(landmark.id, JSON.stringify(landmark));
+      const insertWater = this.db.prepare("insert into water_sources(id, payload) values (?, ?)");
+      for (const source of this.waterSources.values()) insertWater.run(source.id, JSON.stringify(source));
+      const insertChunk = this.db.prepare("insert into terrain_chunks(chunk_x, chunk_z, payload) values (?, ?, ?)");
+      for (const chunk of this.terrain.values()) insertChunk.run(chunk.chunkX, chunk.chunkZ, JSON.stringify(chunk));
+      const insertRequest = this.db.prepare("insert into build_requests(id, payload) values (?, ?)");
+      for (const request of this.buildRequests.values()) insertRequest.run(request.id, JSON.stringify(request));
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "environment",
+        JSON.stringify(this.environment),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "biomeRules",
+        JSON.stringify(this.biomeRules),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "schemaVersion",
+        String(SCHEMA_VERSION),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "revision",
+        String(this.revision),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "destroyedVeg",
+        JSON.stringify([...this.destroyedVeg]),
+      );
+    });
+    tx();
+  }
+
+  private recordUndo(): void {
+    this.db.prepare("insert into undo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
+    this.db.prepare("delete from redo_log").run();
+    const count = (this.db.prepare("select count(*) as n from undo_log").get() as { n: number }).n;
+    if (count > MAX_UNDO) {
+      this.db.prepare("delete from undo_log where id in (select id from undo_log order by id asc limit ?)").run(count - MAX_UNDO);
+    }
+  }
+
+  mutate<T>(fn: () => T): T {
+    this.recordUndo();
+    const result = fn();
+    this.persistAll();
+    this.bump();
+    return result;
+  }
+
+  addObject(input: Partial<WorldObject> & { templateId: string; position: Vec3 }): WorldObject {
+    if (this.objects.size >= MAX_OBJECTS) throw new Error("Object limit reached");
+    if (!this.templates.has(input.templateId)) throw new Error(`Unknown template ${input.templateId}`);
+    const position = validateVec3(input.position, "position");
+    const rotation = input.rotation ? validateQuat(input.rotation) : undefined;
+    const scale = input.scale ? validateScale(input.scale) : undefined;
+    return this.mutate(() => {
+      const object = this.makeObject(input.templateId, input.name ?? this.templates.get(input.templateId)!.name, position);
+      if (rotation) object.rotation = rotation;
+      if (scale) object.scale = scale;
+      object.props = input.templateId === "custom_composite"
+        ? { parts: validateCompositeParts(input.props?.parts), pop: true, ...defaultPhysics(input.templateId, object.name) }
+        : { ...defaultPhysics(input.templateId, object.name), ...(input.props ?? {}) };
+      if (input.anchor) object.anchor = input.anchor;
+      if (input.id) object.id = input.id;
+      this.objects.set(object.id, object);
+      return object;
+    });
+  }
+
+  updateObject(id: string, patch: Partial<WorldObject>): WorldObject {
+    const current = this.objects.get(id);
+    if (!current) throw new Error(`Object ${id} not found`);
+    return this.mutate(() => {
+      const next: WorldObject = {
+        ...current,
+        ...patch,
+        id: current.id,
+        position: patch.position ? validateVec3(patch.position, "position") : current.position,
+        rotation: patch.rotation ? validateQuat(patch.rotation) : current.rotation,
+        scale: patch.scale ? validateScale(patch.scale) : current.scale,
+        props: patch.props
+          ? (current.templateId === "custom_composite" ? { ...current.props, parts: validateCompositeParts(patch.props.parts ?? current.props.parts) } : patch.props)
+          : current.props,
+        updatedAt: nowIso(),
+      };
+      this.objects.set(id, next);
+      return next;
+    });
+  }
+
+  moveObject(id: string, position: Vec3, rotation?: WorldObject["rotation"]): WorldObject {
+    return this.updateObject(id, { position: validateVec3(position, "position"), rotation: rotation ? validateQuat(rotation) : undefined });
+  }
+
+  applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
+    if (id.startsWith("veg:")) {
+      return this.mutate(() => {
+        this.destroyedVeg.add(id);
+        const body = defaultPhysics("pine-tree", "Forest Tree");
+        const fake = this.makeObject("pine-tree", "Forest Tree", input.point ?? { x: 0, y: 0, z: 0 });
+        fake.id = id;
+        const result = applyPhysicalForce(fake, { ...input, force: Math.max(input.force, body.maxHp * 3) });
+        return { ...result, objectId: id, chained: [] };
+      });
+    }
+    const object = this.objects.get(id);
+    if (!object) throw new Error(`Object ${id} not found`);
+    return this.mutate(() => {
+      if (object.props.hp == null) writePhysics(object, readPhysics(object));
+      const result = applyPhysicalForce(object, input);
+      const chained: string[] = [];
+      if (result.destroyed) {
+        const radius = object.templateId.includes("tree") || object.name.includes("Tree") ? 6 : 3.2;
+        for (const otherId of nearbyIds([...this.objects.values()], object.position, radius, object.id)) {
+          const other = this.objects.get(otherId);
+          if (!other) continue;
+          applyPhysicalForce(other, {
+            force: Math.max(8, result.body.mass * 0.55),
+            point: other.position,
+            direction: {
+              x: other.position.x - object.position.x,
+              y: 0.2,
+              z: other.position.z - object.position.z,
+            },
+            kind: "crush",
+          });
+          chained.push(otherId);
+        }
+      }
+      return { ...result, objectId: id, chained };
+    });
+  }
+
+  restoreDestroyedObjects(): { restored: number } {
+    return this.mutate(() => {
+      let restored = 0;
+      for (const object of this.objects.values()) {
+        const body = readPhysics(object);
+        if (!body.destroyed && body.hp >= body.maxHp && !body.burning && body.lean === 0) continue;
+        writePhysics(object, { ...defaultPhysics(object.templateId, object.name), destroyed: false, burning: false, lean: 0 });
+        object.updatedAt = nowIso();
+        restored += 1;
+      }
+      restored += this.destroyedVeg.size;
+      this.destroyedVeg.clear();
+      return { restored };
+    });
+  }
+
+  deleteObject(id: string): { id: string } {
+    if (!this.objects.has(id)) throw new Error(`Object ${id} not found`);
+    return this.mutate(() => {
+      this.objects.delete(id);
+      return { id };
+    });
+  }
+
+  registerOrUpgradeTemplate(template: AssetTemplate): AssetTemplate {
+    if (!this.templates.has(String(template.id ?? "")) && this.templates.size >= MAX_TEMPLATES) {
+      throw new Error("Template limit reached");
+    }
+    const id = String(template.id ?? "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
+    const name = String(template.name ?? "Template").replace(/[<>]/g, "").slice(0, 80);
+    if (!id) throw new Error("Template id required");
+    return this.mutate(() => {
+      const existing = this.templates.get(id);
+      const next = { ...template, id, name, version: existing ? existing.version + 1 : template.version || 1 };
+      this.templates.set(next.id, next);
+      return next;
+    });
+  }
+
+  setEnvironment(patch: Partial<EnvironmentState>): EnvironmentState {
+    return this.mutate(() => {
+      this.environment = {
+        ...this.environment,
+        ...patch,
+        atmosphereEpoch: (this.environment.atmosphereEpoch ?? 0) + 1,
+      };
+      return this.environment;
+    });
+  }
+
+  setBiomeRules(patch: Partial<BiomeRules>): BiomeRules {
+    return this.mutate(() => {
+      this.biomeRules = { ...this.biomeRules, ...patch };
+      return this.biomeRules;
+    });
+  }
+
+  sculptTerrain(x: number, z: number, radius: number, amount: number, mode: "raise" | "lower" | "smooth"): TerrainChunkDelta[] {
+    const point = validateVec3({ x, y: 0, z }, "sculpt");
+    const safeRadius = Math.min(24, Math.max(0.5, Number.isFinite(radius) ? radius : 6));
+    const safeAmount = Math.min(8, Math.max(0.05, Number.isFinite(amount) ? amount : 1.4));
+    this.assertTerrainBudget(point.x, point.z, safeRadius);
+    return this.mutate(() => {
+      const chunks = sculptAt(this.terrain, point.x, point.z, safeRadius, safeAmount, mode, this.biomeRules);
+      this.compactTerrain();
+      return chunks;
+    });
+  }
+
+  paintTerrain(x: number, z: number, radius: number, paint: PaintKind): TerrainChunkDelta[] {
+    const point = validateVec3({ x, y: 0, z }, "paint");
+    const safeRadius = Math.min(24, Math.max(0.5, Number.isFinite(radius) ? radius : 5));
+    if (!(paint in PAINT_INDEX)) throw new Error("Unknown paint");
+    this.assertTerrainBudget(point.x, point.z, safeRadius);
+    return this.mutate(() => {
+      const chunks = paintAt(this.terrain, point.x, point.z, safeRadius, PAINT_INDEX[paint]);
+      this.compactTerrain();
+      return chunks;
+    });
+  }
+
+  private assertTerrainBudget(x: number, z: number, radius: number): void {
+    const minCX = Math.floor((x - radius) / CHUNK_SIZE);
+    const maxCX = Math.floor((x + radius) / CHUNK_SIZE);
+    const minCZ = Math.floor((z - radius) / CHUNK_SIZE);
+    const maxCZ = Math.floor((z + radius) / CHUNK_SIZE);
+    let added = 0;
+    for (let cz = minCZ; cz <= maxCZ; cz++) {
+      for (let cx = minCX; cx <= maxCX; cx++) {
+        if (!this.terrain.has(chunkKey(cx, cz))) added++;
+      }
+    }
+    if (this.terrain.size + added > MAX_TERRAIN_CHUNKS) {
+      throw new Error("Terrain edit limit reached");
+    }
+  }
+
+  private compactTerrain(): void {
+    for (const [key, chunk] of this.terrain) {
+      const heightsEmpty = !chunk.heights || chunk.heights.every((value) => Math.abs(value) < 1e-4);
+      const paintEmpty = !chunk.paint || chunk.paint.every((value) => value === 0);
+      if (heightsEmpty && paintEmpty) this.terrain.delete(key);
+    }
+    if (this.terrain.size > MAX_TERRAIN_CHUNKS) {
+      throw new Error("Terrain edit limit reached");
+    }
+  }
+
+  addWaterSource(x: number, z: number, flow = 1): { source: WaterSource; path: ReturnType<typeof downhillFlow> } {
+    if (this.waterSources.size >= MAX_WATER) throw new Error("Water source limit reached");
+    return this.mutate(() => {
+      const source = { id: createId("water"), x, z, flow };
+      this.waterSources.set(source.id, source);
+      return { source, path: downhillFlow(source, this.biomeRules, this.terrain) };
+    });
+  }
+
+  addLandmark(name: string, position: Vec3): Landmark {
+    if (this.landmarks.size >= MAX_LANDMARKS) throw new Error("Landmark limit reached");
+    const clean = String(name ?? "Landmark").replace(/[<>]/g, "").trim().slice(0, 80) || "Landmark";
+    const safePosition = validateVec3(position, "position");
+    return this.mutate(() => {
+      const landmark = { id: createId("mark"), name: clean, position: safePosition };
+      this.landmarks.set(landmark.id, landmark);
+      return landmark;
+    });
+  }
+
+  addBuildRequest(text: string, position: Vec3): BuildRequest {
+    if (this.buildRequests.size >= MAX_BUILD_REQUESTS) throw new Error("Build request limit reached");
+    const clean = String(text ?? "").replace(/[<>]/g, "").trim().slice(0, 500);
+    if (!clean) throw new Error("Build request text required");
+    if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
+      throw new Error("Build request needs a finite position");
+    }
+    return this.mutate(() => {
+      const request: BuildRequest = {
+        id: createId("build"),
+        text: clean,
+        position,
+        status: "pending",
+        createdAt: nowIso(),
+      };
+      this.buildRequests.set(request.id, request);
+      return request;
+    });
+  }
+
+  resolveBuildRequest(id: string, resolution: string, status: "resolved" | "rejected" = "resolved"): BuildRequest {
+    const current = this.buildRequests.get(id);
+    if (!current) throw new Error(`Build request ${id} not found`);
+    return this.mutate(() => {
+      const next = { ...current, status, resolution };
+      this.buildRequests.set(id, next);
+      return next;
+    });
+  }
+
+  createSnapshot(name: string): SnapshotMeta {
+    const count = (this.db.prepare("select count(*) as n from snapshots").get() as { n: number }).n;
+    if (count >= MAX_SNAPSHOTS) throw new Error("Snapshot limit reached");
+    const meta = { id: createId("snap"), name, createdAt: nowIso() };
+    this.db.prepare("insert into snapshots(id, name, payload, created_at) values (?, ?, ?, ?)").run(
+      meta.id,
+      meta.name,
+      this.snapshotPayload(),
+      meta.createdAt,
+    );
+    return meta;
+  }
+
+  listSnapshots(): SnapshotMeta[] {
+    return this.db.prepare("select id, name, created_at as createdAt from snapshots order by created_at desc").all() as SnapshotMeta[];
+  }
+
+  restoreSnapshot(id: string): WorldState {
+    const row = this.db.prepare("select payload from snapshots where id = ?").get(id) as { payload: string } | undefined;
+    if (!row) throw new Error(`Snapshot ${id} not found`);
+    this.recordUndo();
+    this.restorePayload(row.payload);
+    this.bump();
+    return this.getState();
+  }
+
+  undo(): WorldState {
+    const row = this.db.prepare("select id, payload from undo_log order by id desc limit 1").get() as
+      | { id: number; payload: string }
+      | undefined;
+    if (!row) throw new Error("Nothing to undo");
+    this.db.prepare("insert into redo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
+    this.db.prepare("delete from undo_log where id = ?").run(row.id);
+    this.restorePayload(row.payload);
+    this.bump();
+    return this.getState();
+  }
+
+  redo(): WorldState {
+    const row = this.db.prepare("select id, payload from redo_log order by id desc limit 1").get() as
+      | { id: number; payload: string }
+      | undefined;
+    if (!row) throw new Error("Nothing to redo");
+    this.db.prepare("insert into undo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
+    this.db.prepare("delete from redo_log where id = ?").run(row.id);
+    this.restorePayload(row.payload);
+    this.bump();
+    return this.getState();
+  }
+
+  loadAccess(): void {
+    const owner = this.db.prepare("select value from world_meta where key = ?").get("ownerSub") as { value: string } | undefined;
+    this.ownerSub = owner?.value ?? "";
+    const grants = this.db.prepare("select value from world_meta where key = ?").get("roleGrants") as { value: string } | undefined;
+    if (grants?.value) {
+      for (const [sub, role] of JSON.parse(grants.value) as Array<[string, "builder" | "visitor" | "cobuilder"]>) {
+        this.roleGrants.set(sub, role);
+      }
+    }
+  }
+
+  saveAccess(): void {
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("ownerSub", this.ownerSub);
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "roleGrants",
+      JSON.stringify([...this.roleGrants.entries()]),
+    );
+  }
+
+  resolveRole(sub: string, invited: "visitor" | "cobuilder" | null, verified = false, ownerMatch = false): "builder" | "visitor" | "cobuilder" {
+    if (ownerMatch && sub && sub !== "local") {
+      this.ownerSub = sub;
+      this.saveAccess();
+    }
+    if (invited === "visitor") {
+      if (sub !== this.ownerSub) this.roleGrants.set(sub, "visitor");
+      this.saveAccess();
+      return "visitor";
+    }
+    if (invited === "cobuilder") {
+      this.roleGrants.set(sub, "cobuilder");
+      this.saveAccess();
+      return "cobuilder";
+    }
+    if (sub && sub === this.ownerSub) return "builder";
+    const granted = this.roleGrants.get(sub);
+    if (granted) return granted;
+    if (sub === "local") return "builder";
+    this.roleGrants.set(sub, "visitor");
+    this.saveAccess();
+    return "visitor";
+  }
+
+  createInvite(role: "visitor" | "cobuilder"): { token: string; role: "visitor" | "cobuilder"; expiresAt: number; maxUses: number } {
+    const token = `invite_${randomBytes(16).toString("hex")}`;
+    const record = { role, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, uses: 0, maxUses: 25 };
+    this.invites.set(token, record);
+    this.saveInvites();
+    return { token, role, expiresAt: record.expiresAt, maxUses: record.maxUses };
+  }
+
+  private saveInvites(): void {
+    this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+      "invites",
+      JSON.stringify([...this.invites.entries()]),
+    );
+  }
+
+  private ensureCompositeTemplate(): void {
+    if (this.templates.has("custom_composite")) return;
+    const template = DEFAULT_TEMPLATES.find((item) => item.id === "custom_composite");
+    if (!template) return;
+    this.templates.set(template.id, structuredClone(template));
+    this.db.prepare("insert into asset_templates(id, payload, updated_at) values(?, ?, ?) on conflict(id) do update set payload = excluded.payload, updated_at = excluded.updated_at").run(
+      template.id,
+      JSON.stringify(template),
+      nowIso(),
+    );
+  }
+
+  listInvites(): Array<{ token: string; role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }> {
+    this.loadInvites();
+    return [...this.invites.entries()].map(([token, record]) => ({ token, ...record }));
+  }
+
+  listGrants(): Array<{ sub: string; role: "builder" | "visitor" | "cobuilder" }> {
+    return [...this.roleGrants.entries()].map(([sub, role]) => ({ sub, role }));
+  }
+
+  revokeGrant(sub: string): boolean {
+    if (!sub || sub === this.ownerSub) return false;
+    const existed = this.roleGrants.delete(sub);
+    if (existed) this.saveAccess();
+    return existed;
+  }
+
+  revokeInvite(token: string): boolean {
+    this.loadInvites();
+    const existed = this.invites.delete(token);
+    if (existed) this.saveInvites();
+    return existed;
+  }
+
+  private loadInvites(): void {
+    if (this.invites.size > 0) return;
+    const row = this.db.prepare("select value from world_meta where key = ?").get("invites") as { value: string } | undefined;
+    if (!row?.value) return;
+    for (const entry of JSON.parse(row.value) as Array<[string, "visitor" | "cobuilder" | { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }]>) {
+      const [key, value] = entry;
+      if (typeof value === "string") this.invites.set(key, { role: value, expiresAt: Date.now() + 60_000, uses: 0, maxUses: 1 });
+      else this.invites.set(key, value);
+    }
+  }
+
+  peekInvite(token: string): "visitor" | "cobuilder" | null {
+    this.loadInvites();
+    const record = this.invites.get(token);
+    if (!record) return null;
+    if (record.expiresAt < Date.now() || record.uses >= record.maxUses) {
+      this.invites.delete(token);
+      this.saveInvites();
+      return null;
+    }
+    return record.role;
+  }
+
+  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+    const role = this.peekInvite(token);
+    if (!role) return null;
+    const record = this.invites.get(token);
+    if (!record) return null;
+    record.uses += 1;
+    this.saveInvites();
+    return role;
+  }
+
+  savePrefs(userKey: string, rig: CameraRig): CameraRig {
+    this.prefs.set(userKey, rig);
+    this.db.prepare("insert into user_prefs(user_key, payload) values (?, ?) on conflict(user_key) do update set payload = excluded.payload").run(
+      userKey,
+      JSON.stringify(rig),
+    );
+    return rig;
+  }
+
+  waterPaths() {
+    return computeAllFlows([...this.waterSources.values()], this.biomeRules, this.terrain);
+  }
+
+  heightAt(x: number, z: number): number {
+    return sampleHeight(x, z, this.biomeRules, this.terrain);
+  }
+
+  chunkAt(x: number, z: number) {
+    return worldToChunk(x, z);
+  }
+
+  chunkSize(): number {
+    return CHUNK_SIZE;
+  }
+
+  captureViewpoint(input: {
+    position: Vec3;
+    lookAt?: Vec3;
+    yaw?: number;
+    pitch?: number;
+  }) {
+    const lookAt = input.lookAt ?? {
+      x: input.position.x,
+      y: input.position.y,
+      z: input.position.z - 8,
+    };
+    const nearby = [...this.objects.values()]
+      .map((object) => ({
+        id: object.id,
+        name: object.name,
+        templateId: object.templateId,
+        position: object.position,
+        distance: Math.hypot(
+          object.position.x - input.position.x,
+          object.position.y - input.position.y,
+          object.position.z - input.position.z,
+        ),
+      }))
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, 24);
+    const biome = biomeAt(input.position.x, input.position.z, this.biomeRules, this.terrain);
+    return {
+      camera: { position: input.position, lookAt, yaw: input.yaw ?? 0, pitch: input.pitch ?? 0 },
+      terrain: {
+        height: biome.height,
+        biome: biome.biome,
+        treeLine: this.biomeRules.treeLine,
+        snowLine: this.biomeRules.snowLine,
+      },
+      environment: this.environment,
+      nearbyObjects: nearby,
+      water: this.waterPaths().map((path) => ({
+        sourceId: path.sourceId,
+        pooled: path.pooled,
+        length: path.points.length,
+        basin: path.basin,
+      })),
+      objectCount: this.objects.size,
+    };
+  }
+}
+
+export function openWorld(db: WorldStore): WorldEngine {
+  const world = new WorldEngine(db);
+  world.load();
+  return world;
+}

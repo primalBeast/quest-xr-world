@@ -1,0 +1,1146 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
+import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
+import { openWorld, type WorldEngine } from "./world.ts";
+import { WorldLibrary } from "./library.ts";
+import { createMemoryStore, type WorldStore } from "./store.ts";
+import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
+import { listVrControllerActions } from "../shared/vrControllerConfig.ts";
+import {
+  ensureVrControllerConfig,
+  getVrControllerConfig,
+  loadVrControllerConfig,
+  patchVrControllerConfig,
+  resetVrControllerConfig,
+  setVrControllerBinding,
+} from "./vrControllers.ts";
+import { randomBytes } from "node:crypto";
+import { databaseUrl, sql, usingPostgres } from "./pg.ts";
+import { sampleHeight } from "../shared/terrain.ts";
+import { dragonRecipe, validateCompositeParts } from "../shared/composite.ts";
+import { getIdentity } from "../../cursor/identity.ts";
+import {
+  createSession,
+  setCookieSecret,
+  mcpAuthorized,
+  mcpToken,
+  publishedApp,
+  bearerMatches,
+  isConfiguredOwner,
+  readSession,
+  requireWriter,
+  sanitizeText,
+  type SessionRole,
+} from "./auth.ts";
+
+type LiveSocket = {
+  readyState: number;
+  send(data: string): void;
+  on(event: "message", listener: (raw: unknown) => void): void;
+  on(event: "close", listener: () => void): void;
+};
+
+type SocketServer = {
+  on(event: "connection", listener: (socket: LiveSocket, req: IncomingMessage) => void): void;
+};
+
+type ClientInfo = {
+  id: string;
+  role: "builder" | "visitor" | "cobuilder";
+  name: string;
+  position: Vec3;
+  yaw: number;
+  forward: { x: number; z: number };
+  worldId: string;
+  mode: string;
+  updatedAt: number;
+  socket: LiveSocket;
+};
+
+type StoredPose = {
+  worldId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  fx: number;
+  fz: number;
+  mode: string;
+  updatedAt: number;
+};
+
+type PresencePeer = {
+  clientId: string;
+  worldId: string;
+  name: string;
+  device: string;
+  accent: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  fx: number;
+  fz: number;
+  mode: string;
+  updatedAt: number;
+};
+
+const PRESENCE_TTL_MS = 25_000;
+const localPresence = new Map<string, PresencePeer>();
+
+let storedPose: StoredPose | null = null;
+
+function parseJson<T>(raw: string | undefined): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+const POSE_KEY = "active";
+const POSE_LIVE_MS = 15_000;
+
+async function loadStoredPose(): Promise<void> {
+  if (!usingPostgres()) {
+    const row = worldDb?.prepare("select value from world_meta where key = ?").get("playerPose") as { value?: string } | undefined;
+    const parsed = parseJson<StoredPose>(row?.value);
+    if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) storedPose = parsed;
+    return;
+  }
+  await sql(`create table if not exists player_pose (world_id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+  const rows = await sql<{ payload: string; updated_at: string | Date }>("select payload, updated_at from player_pose where world_id = $1", [POSE_KEY]);
+  const parsed = parseJson<StoredPose>(rows[0]?.payload);
+  if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) {
+    const stamped = rows[0]?.updated_at ? Date.parse(String(rows[0].updated_at)) : parsed.updatedAt;
+    storedPose = { ...parsed, worldId: POSE_KEY, updatedAt: Number.isFinite(stamped) ? stamped : parsed.updatedAt };
+  }
+}
+
+function shouldKeepStoredPose(next: StoredPose): boolean {
+  if (!storedPose) return false;
+  const storedFresh = Date.now() - storedPose.updatedAt < POSE_LIVE_MS;
+  return storedFresh && storedPose.mode === "vr" && next.mode !== "vr";
+}
+
+async function saveStoredPose(pose: StoredPose): Promise<void> {
+  if (shouldKeepStoredPose(pose)) return;
+  storedPose = { ...pose, worldId: POSE_KEY };
+  if (!usingPostgres()) {
+    worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("playerPose", JSON.stringify(storedPose));
+    return;
+  }
+  await sql(
+    "insert into player_pose(world_id, payload, updated_at) values ($1, $2, now()) on conflict (world_id) do update set payload = excluded.payload, updated_at = now()",
+    [POSE_KEY, JSON.stringify({ ...pose, worldId: POSE_KEY })],
+  );
+}
+
+function cleanLabel(value: unknown, fallback: string, max = 40): string {
+  const text = String(value ?? "").replace(/[^\w .+-]/g, "").trim().slice(0, max);
+  return text || fallback;
+}
+
+function cleanClientId(value: unknown): string {
+  return String(value ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+}
+
+function accentFor(clientId: string, accent: unknown): string {
+  if (typeof accent === "string" && /^#[0-9a-fA-F]{6}$/.test(accent)) return accent.toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < clientId.length; i++) hash = (hash * 33 + clientId.charCodeAt(i)) >>> 0;
+  return `#${(hash & 0xffffff).toString(16).padStart(6, "0")}`;
+}
+
+async function ensurePresenceTable(): Promise<void> {
+  if (!usingPostgres()) return;
+  await sql(`create table if not exists player_presence (
+    client_id text primary key,
+    world_id text not null,
+    name text not null,
+    device text not null,
+    accent text not null,
+    x double precision,
+    y double precision,
+    z double precision,
+    yaw double precision,
+    fx double precision,
+    fz double precision,
+    mode text not null,
+    updated_at bigint not null
+  )`);
+}
+
+function readLocalPresence(): void {
+  const row = worldDb?.prepare("select value from world_meta where key = ?").get("playerPresence") as { value?: string } | undefined;
+  const parsed = parseJson<PresencePeer[]>(row?.value);
+  localPresence.clear();
+  for (const peer of parsed ?? []) localPresence.set(peer.clientId, peer);
+}
+
+function writeLocalPresence(): void {
+  worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+    "playerPresence",
+    JSON.stringify([...localPresence.values()]),
+  );
+}
+
+async function prunePresence(now = Date.now()): Promise<void> {
+  const cutoff = now - PRESENCE_TTL_MS;
+  if (usingPostgres()) {
+    await ensurePresenceTable();
+    await sql("delete from player_presence where updated_at < $1", [cutoff]);
+    return;
+  }
+  readLocalPresence();
+  for (const [id, peer] of localPresence) {
+    if (peer.updatedAt < cutoff) localPresence.delete(id);
+  }
+  writeLocalPresence();
+}
+
+async function savePresence(peer: PresencePeer): Promise<void> {
+  await prunePresence(peer.updatedAt);
+  if (usingPostgres()) {
+    await sql(
+      `insert into player_presence(client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, mode, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       on conflict (client_id) do update set
+         world_id = excluded.world_id, name = excluded.name, device = excluded.device, accent = excluded.accent,
+         x = excluded.x, y = excluded.y, z = excluded.z, yaw = excluded.yaw, fx = excluded.fx, fz = excluded.fz,
+         mode = excluded.mode, updated_at = excluded.updated_at`,
+      [peer.clientId, peer.worldId, peer.name, peer.device, peer.accent, peer.x, peer.y, peer.z, peer.yaw, peer.fx, peer.fz, peer.mode, peer.updatedAt],
+    );
+    return;
+  }
+  localPresence.set(peer.clientId, peer);
+  writeLocalPresence();
+}
+
+async function listPresence(clientId: string): Promise<PresencePeer[]> {
+  await prunePresence();
+  const worldId = library.activeId || "active";
+  if (usingPostgres()) {
+    const rows = await sql<PresencePeer & { client_id: string; world_id: string; updated_at: number }>(
+      "select client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, mode, updated_at from player_presence where world_id = $1 and updated_at >= $2",
+      [worldId, Date.now() - PRESENCE_TTL_MS],
+    );
+    return rows
+      .filter((row) => row.client_id !== clientId)
+      .map((row) => ({
+        clientId: row.client_id,
+        worldId: row.world_id,
+        name: row.name,
+        device: row.device,
+        accent: row.accent,
+        x: Number(row.x),
+        y: Number(row.y),
+        z: Number(row.z),
+        yaw: Number(row.yaw),
+        fx: Number(row.fx),
+        fz: Number(row.fz),
+        mode: row.mode,
+        updatedAt: Number(row.updated_at),
+      }));
+  }
+  return [...localPresence.values()].filter((peer) => peer.clientId !== clientId && peer.worldId === worldId);
+}
+
+function latestPose() {
+  let best: ClientInfo | null = null;
+  for (const client of clients.values()) {
+    if (client.worldId && client.worldId !== library.activeId) continue;
+    if (!best || client.updatedAt > best.updatedAt) best = client;
+  }
+  if (best && (!storedPose || best.updatedAt >= storedPose.updatedAt)) return best;
+  if (!storedPose) return null;
+  return {
+    position: { x: storedPose.x, y: storedPose.y, z: storedPose.z },
+    yaw: storedPose.yaw,
+    forward: { x: storedPose.fx, z: storedPose.fz },
+    updatedAt: storedPose.updatedAt,
+  };
+}
+
+function groundAt(x: number, z: number): number {
+  const height = sampleHeight(x, z, world.biomeRules, world.terrain);
+  return Math.max(height, world.biomeRules.waterLevel);
+}
+
+function yawQuat(yaw: number) {
+  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+}
+
+let world!: WorldEngine;
+let library!: WorldLibrary;
+const clients = new Map<LiveSocket, ClientInfo>();
+const sessions = new Map<string, { createdAt: number }>();
+const poseWrites = new Map<string, number>();
+let storeReady: Promise<void> | null = null;
+
+async function openStore(): Promise<WorldStore> {
+  if (usingPostgres()) return createMemoryStore();
+  const { openSqlite } = await import("./sqlite.ts");
+  return openSqlite(process.env.WORLD_SQLITE_PATH ?? "data/world.sqlite");
+}
+
+async function bootStore(): Promise<void> {
+  if (world && library) return;
+  const db = await openStore();
+  worldDb = db;
+  world = openWorld(db);
+  library = new WorldLibrary(db, world);
+  if (!usingPostgres()) library.migrate();
+  world.onChange((event) => {
+    broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? publicWorldState(world.getState(), false) : undefined });
+  });
+}
+
+function ensureStore(): Promise<void> {
+  storeReady ??= bootStore().catch((error: unknown) => {
+    storeReady = null;
+    throw error;
+  });
+  return storeReady;
+}
+
+let lastHydrateAt = 0;
+let lastBlobStamp = "";
+let worldDb: WorldStore | null = null;
+let cookieReady = false;
+let runtimePhase: "store" | "cookie" | "hydrate" | "pose" = "store";
+
+async function blobStamp(): Promise<string> {
+  const rows = await sql<{ updated_at: string | Date }>("select updated_at from world_blob where id = $1", ["main"]);
+  const stamp = rows[0]?.updated_at;
+  return stamp ? String(stamp) : "";
+}
+
+async function refreshWorldIfStale(): Promise<void> {
+  await ensureStore();
+  if (usingPostgres()) {
+    await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    const stamp = await blobStamp();
+    if (!lastBlobStamp || !stamp || stamp !== lastBlobStamp) {
+      try {
+        await hydrateFromPostgres();
+      } catch (error) {
+        console.error("[hydrate] postgres hydrate failed", error);
+        if (!library.activeId) {
+          library.migrate();
+          library.saveActive();
+        }
+      }
+    }
+    try {
+      await loadVrControllerConfig(worldDb);
+    } catch (error) {
+      console.error("[hydrate] controller config refresh failed", error);
+    }
+    return;
+  }
+  const stored = Number((worldDb?.prepare("select value from world_meta where key = ?").get("revision") as { value?: string } | undefined)?.value ?? world.revision);
+  if (stored !== world.revision) {
+    world.load();
+    library.migrate();
+  }
+}
+
+async function hydrateFromPostgres(): Promise<void> {
+  if (!usingPostgres()) return;
+  await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+  const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["main"]);
+  const main = parseJson<Parameters<WorldEngine["restoreFromState"]>[0]>(rows[0]?.payload);
+  if (main) {
+    try {
+      world.restoreFromState(main);
+    } catch (error) {
+      console.error("[hydrate] main world restore failed", error);
+    }
+  }
+  const access = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["access"]);
+  const parsed = parseJson<{ ownerSub?: string; roleGrants?: Array<[string, "builder" | "visitor" | "cobuilder"]> }>(access[0]?.payload);
+  if (parsed) {
+    world.ownerSub = parsed.ownerSub ?? world.ownerSub;
+    world.roleGrants.clear();
+    for (const [sub, role] of parsed.roleGrants ?? []) world.roleGrants.set(sub, role);
+  }
+  const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
+  const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
+  let restored = false;
+  if (imported?.worlds?.length) {
+    try {
+      library.importCatalog(imported);
+      restored = true;
+    } catch (error) {
+      console.error("[hydrate] catalog import failed", error);
+    }
+  }
+  if (!restored && main) {
+    try {
+      const recoveredId = typeof main.worldId === "string" && main.worldId ? main.worldId : "starter-island";
+      library.importCatalog({
+        activeId: recoveredId,
+        worlds: [{
+          id: recoveredId,
+          name: main.worldName || "Starter Island",
+          preset: main.startPreset ?? "starter-island",
+          updatedAt: main.updatedAt || new Date().toISOString(),
+          thumbnail: main.thumbnail ?? null,
+          payload: JSON.stringify({ ...main, worldId: recoveredId }),
+        }],
+      });
+      restored = true;
+    } catch (error) {
+      console.error("[hydrate] main world recovery failed", error);
+    }
+  }
+  if (!restored) {
+    library.migrate();
+    library.saveActive();
+  }
+  try {
+    world.ensureIslandPreset();
+    world.repairStarterIsland();
+    if (library.activeId) library.saveActive();
+  } catch (error) {
+    console.error("[hydrate] island repair failed", error);
+  }
+  try {
+    await loadVrControllerConfig(worldDb);
+  } catch (error) {
+    console.error("[hydrate] controller config load failed", error);
+  }
+  if (!main) await persistPostgres();
+  lastBlobStamp = await blobStamp();
+  lastHydrateAt = Date.now();
+}
+
+async function persistPostgres(): Promise<void> {
+  if (!usingPostgres()) return;
+  const payload = JSON.stringify(world.getState());
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
+    ["main", payload],
+  );
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
+    ["access", JSON.stringify({ ownerSub: world.ownerSub, roleGrants: [...world.roleGrants.entries()] })],
+  );
+  library.saveActive();
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
+    ["catalog", JSON.stringify(library.exportCatalog())],
+  );
+  lastBlobStamp = await blobStamp();
+  lastHydrateAt = Date.now();
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store, no-cache, must-revalidate",
+  });
+  res.end(data);
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 2_000_000) throw new Error("Payload too large");
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function spawnComposite(args: Record<string, unknown>) {
+  const x = Number(args.x);
+  const z = Number(args.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error("x and z are required");
+  const yOffset = Number.isFinite(Number(args.yOffset)) ? Number(args.yOffset) : 0;
+  const y = Number.isFinite(Number(args.y)) ? Number(args.y) : groundAt(x, z) + yOffset;
+  const scale = Number.isFinite(Number(args.scale)) ? Math.min(8, Math.max(0.1, Number(args.scale))) : 1;
+  const parts = validateCompositeParts(args.parts);
+  return world.addObject({
+    templateId: "custom_composite",
+    name: String(args.name ?? "Composite").slice(0, 80),
+    position: { x, y, z },
+    rotation: typeof args.yaw === "number" ? yawQuat(args.yaw) : undefined,
+    scale: { x: scale, y: scale, z: scale },
+    props: { parts },
+  });
+}
+
+function spawnInFront(args: Record<string, unknown>) {
+  const pose = latestPose();
+  const spawn = world.landmarks.get("spawn");
+  const fallback = !pose || Date.now() - pose.updatedAt > POSE_LIVE_MS;
+  const originX = pose?.position.x ?? spawn?.position.x ?? 0;
+  const originZ = pose?.position.z ?? spawn?.position.z ?? 0;
+  const yaw = pose?.yaw ?? Math.PI;
+  const fx = pose?.forward.x ?? -Math.sin(yaw);
+  const fz = pose?.forward.z ?? -Math.cos(yaw);
+  const distance = Number.isFinite(Number(args.distance)) ? Math.min(40, Math.max(1, Number(args.distance))) : 5.5;
+  const x = originX + fx * distance;
+  const z = originZ + fz * distance;
+  const facePlayer = args.facePlayer !== false;
+  const objectYaw = facePlayer ? yaw + Math.PI : yaw;
+  const yOffset = Number.isFinite(Number(args.yOffset)) ? Number(args.yOffset) : 0;
+  const scale = Number.isFinite(Number(args.scale)) ? Math.min(8, Math.max(0.1, Number(args.scale))) : 1;
+  const name = String(args.name ?? "Spawned object").slice(0, 80);
+  let object;
+  if (Array.isArray(args.parts) || args.type === "dragon" || !args.type) {
+    const parts = Array.isArray(args.parts) ? args.parts : dragonRecipe();
+    object = spawnComposite({ name, x, z, yOffset, scale, parts, yaw: objectYaw });
+  } else {
+    const templateId = String(args.type);
+    object = world.addObject({
+      templateId,
+      name,
+      position: { x, y: groundAt(x, z) + yOffset, z },
+      rotation: yawQuat(objectYaw),
+      scale: { x: scale, y: scale, z: scale },
+    });
+  }
+  return {
+    id: object.id,
+    name: object.name,
+    position: object.position,
+    usedFallbackSpawn: fallback,
+    note: fallback ? "No client pose was connected, so the object was placed in front of the world spawn." : undefined,
+  };
+}
+
+function broadcast(message: unknown, except?: LiveSocket): void {
+  const data = JSON.stringify(message);
+  for (const client of clients.values()) {
+    if (client.socket !== except && client.socket.readyState === 1) client.socket.send(data);
+  }
+}
+
+function presence() {
+  return [...clients.values()].map((client) => ({
+    id: client.id,
+    role: client.role,
+    name: client.name,
+    position: client.position,
+  }));
+}
+
+let lastPersistError: string | null = null;
+
+async function persistOrThrow(): Promise<void> {
+  try {
+    library.saveActive();
+    await persistPostgres();
+    lastPersistError = null;
+  } catch (error) {
+    lastPersistError = error instanceof Error ? error.message : "database write failed";
+    throw new Error("World save failed");
+  }
+}
+
+async function requestClientCapture(camera: unknown): Promise<string | undefined> {
+  const client = [...clients.values()].find((item) => item.role !== "visitor");
+  if (!client) return undefined;
+  const requestId = `cap_${Date.now()}`;
+  return await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      world.pendingCaptures.delete(requestId);
+      resolve(undefined);
+    }, 2500);
+    world.pendingCaptures.set(requestId, (value) => {
+      clearTimeout(timer);
+      resolve(value.imageDataUrl);
+    });
+    client.socket.send(JSON.stringify({ type: "capture", requestId, camera }));
+  });
+}
+
+async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!mcpToken()) {
+    json(res, 503, { error: "mcp token unset" });
+    return;
+  }
+  if (!mcpAuthorized(req)) {
+    json(res, 401, { error: "unauthorized" });
+    return;
+  }
+  if (req.method === "GET") {
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+    });
+    res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/ready" })}\n\n`);
+    return;
+  }
+  if (req.method === "DELETE") {
+    const session = req.headers["mcp-session-id"];
+    if (typeof session === "string") sessions.delete(session);
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (req.method !== "POST") {
+    json(res, 405, { error: "method not allowed" });
+    return;
+  }
+  const raw = await readBody(req);
+  const message = JSON.parse(raw || "{}") as { jsonrpc?: string; id?: string | number; method?: string; params?: Record<string, unknown> };
+  if (!message.method) {
+    res.writeHead(202);
+    res.end();
+    return;
+  }
+  if (message.method === "notifications/initialized" || message.method?.startsWith("notifications/")) {
+    res.writeHead(202);
+    res.end();
+    return;
+  }
+  const id = message.id ?? null;
+  try {
+    let result: unknown;
+    if (message.method === "initialize") {
+      const sessionId = `sess_${Math.random().toString(36).slice(2)}`;
+      sessions.set(sessionId, { createdAt: Date.now() });
+      res.setHeader("mcp-session-id", sessionId);
+      result = mcpInitialize(typeof message.params?.protocolVersion === "string" ? message.params.protocolVersion : undefined);
+    } else if (message.method === "tools/list") {
+      result = { tools: MCP_TOOLS };
+    } else if (message.method === "tools/call") {
+      const name = String(message.params?.name ?? "");
+      const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
+      await refreshWorldIfStale();
+      await loadStoredPose();
+      if (!library.activeId) library.migrate();
+      result = await callTool(world, name, args, {
+        teleport: (position) => broadcast({ type: "teleport", position }),
+        capture: requestClientCapture,
+        library,
+        getPose: () => {
+          const pose = latestPose();
+          if (!pose) return null;
+          return {
+            worldId: library.activeId,
+            x: pose.position.x,
+            y: pose.position.y,
+            z: pose.position.z,
+            yaw: pose.yaw,
+            fx: pose.forward.x,
+            fz: pose.forward.z,
+            connected: Date.now() - pose.updatedAt < POSE_LIVE_MS,
+          };
+        },
+        spawnInFront: (args) => spawnInFront(args),
+        spawnComposite: (args) => spawnComposite(args),
+        getVrConfig: () => ({
+          ...getVrControllerConfig(),
+          available: listVrControllerActions(),
+        }),
+        listVrActions: () => listVrControllerActions(),
+        setVrBinding: async (hand, input, action) => {
+          const config = await setVrControllerBinding(hand, input, action, worldDb);
+          broadcast({ type: "vr-controller-config", config });
+          return config;
+        },
+        updateVrConfig: async (patch) => {
+          const config = await patchVrControllerConfig(patch, worldDb);
+          broadcast({ type: "vr-controller-config", config });
+          return config;
+        },
+        resetVrConfig: async () => {
+          const config = await resetVrControllerConfig(worldDb);
+          broadcast({ type: "vr-controller-config", config });
+          return config;
+        },
+      });
+      await persistOrThrow();
+    } else if (message.method === "ping") {
+      result = {};
+    } else {
+      json(res, 200, { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${message.method}` } });
+      return;
+    }
+    json(res, 200, { jsonrpc: "2.0", id, result });
+  } catch (error) {
+    json(res, 200, {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32000, message: error instanceof Error ? error.message : "tool error" },
+    });
+  }
+}
+
+async function requireSignedIn(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  const identity = await getIdentity(req);
+  if (!identity.verified) {
+    json(res, 401, { error: "sign in required" });
+    return false;
+  }
+  return true;
+}
+
+async function requireOwner(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  if (bearerMatches(req)) return true;
+  const identity = await getIdentity(req);
+  const session = readSession(req);
+  if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
+    json(res, 403, { error: "owner only" });
+    return false;
+  }
+  return true;
+}
+
+function publicWorldState(state: ReturnType<typeof world.getState>, writer: boolean) {
+  if (writer) return state;
+  return { ...state, buildRequests: [] };
+}
+
+async function sessionCanWrite(req: IncomingMessage): Promise<boolean> {
+  if (bearerMatches(req)) return true;
+  const session = readSession(req);
+  return Boolean(session && session.role !== "visitor");
+}
+
+async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  if (url.pathname === "/api/version" && req.method === "GET") {
+    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
+    return true;
+  }
+  if (url.pathname === "/api/vr-controller-config" && req.method === "GET") {
+    await ensureVrControllerConfig(worldDb);
+    if (usingPostgres()) await loadVrControllerConfig(worldDb);
+    json(res, 200, getVrControllerConfig());
+    return true;
+  }
+  if (url.pathname === "/api/world" && req.method === "GET") {
+    await refreshWorldIfStale();
+    const writer = await sessionCanWrite(req);
+    json(res, 200, { ...publicWorldState(world.getState(), writer), waterPaths: world.waterPaths(), prefsHint: true, activeWorldId: library.activeId });
+    return true;
+  }
+  if ((url.pathname === "/api/world/revision" || url.pathname === "/api/world/sync" || url.pathname === "/api/revision") && req.method === "GET") {
+    await refreshWorldIfStale();
+    const clientId = cleanClientId(url.searchParams.get("clientId") ?? "");
+    json(res, 200, {
+      revision: world.revision,
+      updatedAt: lastBlobStamp || world.getState().updatedAt,
+      objectCount: world.objects.size,
+      activeWorldId: library.activeId,
+      peers: await listPresence(clientId),
+      vrControllerUpdatedAt: getVrControllerConfig().updatedAt,
+      vrControllerConfig: getVrControllerConfig(),
+    });
+    return true;
+  }
+  if (url.pathname === "/api/presence" && req.method === "GET") {
+    const clientId = cleanClientId(url.searchParams.get("clientId") ?? "");
+    json(res, 200, { peers: await listPresence(clientId) });
+    return true;
+  }
+  if (url.pathname === "/api/worlds" && req.method === "GET") {
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
+    json(res, 200, { activeId: library.activeId, worlds: library.list() });
+    return true;
+  }
+  if (url.pathname === "/api/pose" && req.method === "POST") {
+    const raw = await readBody(req);
+    if (raw.length > 2048) {
+      json(res, 413, { error: "pose too large" });
+      return true;
+    }
+    const body = JSON.parse(raw || "{}") as Record<string, unknown>;
+    const clientId = cleanClientId(body.clientId);
+    let session = readSession(req);
+    if (!session) {
+      session = createSession(res, "visitor", "local");
+    }
+    const rateKey = session.id || clientId || "pose";
+    const now = Date.now();
+    const last = poseWrites.get(rateKey) ?? 0;
+    if (now - last < 200) {
+      json(res, 429, { error: "slow down" });
+      return true;
+    }
+    poseWrites.set(rateKey, now);
+    const nested = body.position as Vec3 | undefined;
+    const position = nested ?? {
+      x: Number(body.x),
+      y: Number(body.y),
+      z: Number(body.z),
+    };
+    if (![position.x, position.y, position.z].every((value) => Number.isFinite(value) && Math.abs(value) < 100000)) {
+      json(res, 400, { error: "pose required" });
+      return true;
+    }
+    const yaw = typeof body.yaw === "number" && Number.isFinite(body.yaw) ? body.yaw : Math.PI;
+    const forward = body.forward as { x?: number; z?: number } | undefined;
+    const fx = Number.isFinite(Number(body.fx)) ? Number(body.fx) : Number.isFinite(forward?.x) ? Number(forward?.x) : -Math.sin(yaw);
+    const fz = Number.isFinite(Number(body.fz)) ? Number(body.fz) : Number.isFinite(forward?.z) ? Number(forward?.z) : -Math.cos(yaw);
+    const length = Math.hypot(fx, fz) || 1;
+    const mode = body.mode === "playing" || body.mode === "vr" ? body.mode : "building";
+    const updatedAt = Date.now();
+    await saveStoredPose({
+      worldId: POSE_KEY,
+      x: position.x,
+      y: position.y,
+      z: position.z,
+      yaw,
+      fx: fx / length,
+      fz: fz / length,
+      mode,
+      updatedAt,
+    });
+    if (clientId) {
+      const device = cleanLabel(body.device, "Desktop", 24);
+      await savePresence({
+        clientId,
+        worldId: library.activeId || "active",
+        name: cleanLabel(body.name, device, 40),
+        device,
+        accent: accentFor(clientId, body.accent),
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        yaw,
+        fx: fx / length,
+        fz: fz / length,
+        mode,
+        updatedAt,
+      });
+    } else {
+      await prunePresence(updatedAt);
+    }
+    json(res, 200, { ok: true });
+    return true;
+  }
+  if (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates") && req.method === "GET") {
+    await refreshWorldIfStale();
+    const since = Number(url.searchParams.get("since") ?? "0");
+    const writer = await sessionCanWrite(req);
+    json(res, 200, {
+      revision: world.revision,
+      changed: world.revision > since,
+      state: world.revision > since ? publicWorldState(world.getState(), writer) : undefined,
+      waterPaths: world.revision > since ? world.waterPaths() : undefined,
+    });
+    return true;
+  }
+  if (url.pathname === "/api/worlds/preview" && req.method === "GET") {
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
+    json(res, 200, publicWorldState(library.preview(url.searchParams.get("id") ?? library.activeId), true));
+    return true;
+  }
+  if (url.pathname === "/api/grants" && (req.method === "GET" || req.method === "DELETE")) {
+    const identity = await getIdentity(req);
+    const session = readSession(req);
+    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
+      json(res, 403, { error: "owner only" });
+      return true;
+    }
+    if (req.method === "GET") {
+      json(res, 200, { grants: world.listGrants() });
+      return true;
+    }
+    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    const revoked = world.revokeGrant(String(body.sub ?? url.searchParams.get("sub") ?? ""));
+    await persistOrThrow();
+    json(res, 200, { revoked });
+    return true;
+  }
+  if (url.pathname === "/api/mcp-info" && req.method === "GET") {
+    json(res, 200, {
+      endpoint: "/mcp",
+      transport: "streamable-http",
+      auth: "bearer",
+      tools: MCP_TOOLS.map((tool) => tool.name),
+    });
+    return true;
+  }
+  if (url.pathname === "/api/release-notes" && req.method === "GET") {
+    const notes = await readFile("RELEASE_NOTES.md", "utf8").catch(() => "# Release Notes\n");
+    json(res, 200, { markdown: notes });
+    return true;
+  }
+  if (url.pathname === "/api/session" && req.method === "GET") {
+    const identity = await getIdentity(req);
+    const invite = url.searchParams.get("invite") ?? "";
+    const sub = identity.verified ? identity.sub : "local";
+    const ownerMatch = isConfiguredOwner(identity);
+    const localDev = !publishedApp() && identity.verified && identity.simulated === true;
+    const canRedeem = identity.verified || localDev;
+    const invited = canRedeem && invite ? world.peekInvite(invite) : null;
+    const role: SessionRole = canRedeem ? world.resolveRole(identity.verified ? identity.sub : "local", invited, identity.verified, ownerMatch) : "visitor";
+    const session = createSession(res, role, identity.verified ? identity.sub : sub);
+    const assigned = invited === "cobuilder" ? session.role === "cobuilder" : invited === "visitor" ? session.role === "visitor" : false;
+    if (assigned && invite) world.consumeInvite(invite);
+    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && canRedeem, owner: ownerMatch });
+    return true;
+  }
+  if (url.pathname === "/api/invites" && (req.method === "POST" || req.method === "GET" || req.method === "DELETE")) {
+    const identity = await getIdentity(req);
+    const session = readSession(req);
+    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
+      json(res, 403, { error: "owner only" });
+      return true;
+    }
+    if (req.method === "GET") {
+      json(res, 200, { invites: world.listInvites() });
+      return true;
+    }
+    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    if (req.method === "DELETE") {
+      json(res, 200, { revoked: world.revokeInvite(String(body.token ?? url.searchParams.get("token") ?? "")) });
+      return true;
+    }
+    const role = body.role === "cobuilder" ? "cobuilder" : "visitor";
+    json(res, 200, world.createInvite(role));
+    return true;
+  }
+  if (url.pathname === "/api/prefs" && req.method === "GET") {
+    const identity = await getIdentity(req);
+    const key = identity.verified ? identity.sub : "local";
+    json(res, 200, world.prefs.get(key) ?? defaultCameraRig());
+    return true;
+  }
+  if (req.method === "POST" && url.pathname.startsWith("/api/")) {
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
+    await refreshWorldIfStale();
+    const session = readSession(req);
+    if (writer.sub !== "mcp" && session?.role === "cobuilder" && world.roleGrants.get(writer.sub) !== "cobuilder") {
+      json(res, 403, { error: "co-builder access removed" });
+      return true;
+    }
+    const libraryMutation = url.pathname === "/api/worlds"
+      || url.pathname === "/api/worlds/open"
+      || url.pathname === "/api/worlds/close"
+      || url.pathname === "/api/worlds/rename"
+      || url.pathname === "/api/worlds/duplicate"
+      || url.pathname === "/api/worlds/delete";
+    if (libraryMutation && !(await requireOwner(req, res))) return true;
+    const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
+    try {
+      let result: unknown;
+      if (url.pathname === "/api/objects") result = world.addObject(body as never);
+      else if (url.pathname === "/api/objects/update") result = world.updateObject(String(body.id), (body.patch ?? {}) as never);
+      else if (url.pathname === "/api/objects/move") result = world.moveObject(String(body.id), body.position as Vec3, body.rotation as never);
+      else if (url.pathname === "/api/objects/delete") result = world.deleteObject(String(body.id));
+      else if (url.pathname === "/api/environment") result = world.setEnvironment(body);
+      else if (url.pathname === "/api/terrain/sculpt") result = world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
+      else if (url.pathname === "/api/terrain/paint") result = world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never);
+      else if (url.pathname === "/api/water") result = world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1));
+      else if (url.pathname === "/api/build-requests") result = world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3);
+      else if (url.pathname === "/api/snapshots") result = world.createSnapshot(sanitizeText(body.name ?? "snapshot", 80) || "snapshot");
+      else if (url.pathname === "/api/snapshots/restore") result = world.restoreSnapshot(String(body.id));
+      else if (url.pathname === "/api/undo") result = world.undo();
+      else if (url.pathname === "/api/redo") result = world.redo();
+      else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
+      else if (url.pathname === "/api/landmarks") result = world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3);
+      else if (url.pathname === "/api/physics/force") result = world.applyForce(String(body.objectId ?? ""), {
+        force: Number(body.force ?? 12),
+        kind: (body.kind as "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush") ?? "impact",
+        direction: body.direction as Vec3 | undefined,
+        point: body.point as Vec3 | undefined,
+      });
+      else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
+      else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
+      else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
+      else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
+      else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));
+      else if (url.pathname === "/api/worlds/duplicate") result = library.duplicate(String(body.id ?? ""));
+      else if (url.pathname === "/api/worlds/delete") result = library.delete(String(body.id ?? ""));
+      else if (url.pathname === "/api/worlds/thumbnail") result = library.saveActive(typeof body.thumbnail === "string" ? body.thumbnail : null);
+      else return false;
+      await persistOrThrow();
+      json(res, 200, result);
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "bad request";
+      const failed = message.startsWith("World save failed");
+      json(res, failed ? 500 : 400, { error: failed ? "server error" : message });
+      return true;
+    }
+  }
+  if (url.pathname === "/api/snapshots" && req.method === "GET") {
+    if (!(await requireSignedIn(req, res))) return true;
+    json(res, 200, { snapshots: world.listSnapshots() });
+    return true;
+  }
+  return false;
+}
+
+export function attachSockets(server: import("node:http").Server, WebSocketServer: new (options: { server: import("node:http").Server; path: string; maxPayload: number }) => SocketServer): void {
+  const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 8_192 });
+  wss.on("connection", (socket, req) => {
+    const url = new URL(req.url ?? "/ws", "http://localhost");
+    const session = readSession(req);
+    const role = session?.role ?? "visitor";
+    let windowStart = Date.now();
+    let windowCount = 0;
+    const info: ClientInfo = {
+      id: `user_${Math.random().toString(36).slice(2, 8)}`,
+      role,
+      name: url.searchParams.get("name") ?? (role === "visitor" ? "Visitor" : "Builder"),
+      position: { x: 0, y: 0, z: 8 },
+      yaw: Math.PI,
+      forward: { x: 0, z: 1 },
+      worldId: library.activeId,
+      mode: "building",
+      updatedAt: Date.now(),
+      socket,
+    };
+    clients.set(socket, info);
+    socket.send(JSON.stringify({ type: "hello", id: info.id, role, state: publicWorldState(world.getState(), role !== "visitor"), waterPaths: world.waterPaths(), presence: presence(), vrControllerConfig: getVrControllerConfig() }));
+    broadcast({ type: "presence", presence: presence() }, socket);
+    socket.on("message", (raw) => {
+      try {
+        const now = Date.now();
+        if (now - windowStart > 1000) {
+          windowStart = now;
+          windowCount = 0;
+        }
+        windowCount += 1;
+        if (windowCount > 30) return;
+        const text = String(raw);
+        if (text.length > 8_192) return;
+        const message = JSON.parse(text) as Record<string, unknown>;
+        if (message.type === "pose" && message.position) {
+          const position = message.position as Vec3;
+          if (![position.x, position.y, position.z].every((value) => Number.isFinite(value))) return;
+          info.position = position;
+          if (typeof message.yaw === "number" && Number.isFinite(message.yaw)) info.yaw = message.yaw;
+          const forward = message.forward as { x?: number; z?: number } | undefined;
+          if (forward && Number.isFinite(forward.x) && Number.isFinite(forward.z)) {
+            const length = Math.hypot(Number(forward.x), Number(forward.z)) || 1;
+            info.forward = { x: Number(forward.x) / length, z: Number(forward.z) / length };
+          }
+          if (typeof message.worldId === "string") info.worldId = message.worldId.slice(0, 80);
+          if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
+          info.updatedAt = Date.now();
+          void saveStoredPose({
+            worldId: library.activeId || "starter-island",
+            x: info.position.x,
+            y: info.position.y,
+            z: info.position.z,
+            yaw: info.yaw,
+            fx: info.forward.x,
+            fz: info.forward.z,
+            mode: info.mode,
+            updatedAt: info.updatedAt,
+          });
+          broadcast({ type: "presence", presence: presence() }, socket);
+        }
+        if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {
+          world.pendingCaptures.get(message.requestId)?.({
+            requestId: message.requestId,
+            imageDataUrl: typeof message.imageDataUrl === "string" ? message.imageDataUrl : undefined,
+          });
+          world.pendingCaptures.delete(message.requestId);
+        }
+        if (role !== "visitor" && message.type === "mutate") {
+          // Client mutations go through REST; pose/presence stay on the socket.
+        }
+      } catch {
+        // ignore malformed presence packets
+      }
+    });
+    socket.on("close", () => {
+      clients.delete(socket);
+      broadcast({ type: "presence", presence: presence() });
+    });
+  });
+}
+
+async function ensureCookieSecret(): Promise<void> {
+  if (cookieReady || !publishedApp()) {
+    cookieReady = true;
+    return;
+  }
+  await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+  const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
+  if (rows[0]?.payload) {
+    setCookieSecret(rows[0].payload);
+    cookieReady = true;
+    return;
+  }
+  const secret = randomBytes(32).toString("hex");
+  await sql(
+    "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do nothing",
+    ["cookie", secret],
+  );
+  const saved = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["cookie"]);
+  setCookieSecret(saved[0]?.payload ?? secret);
+  cookieReady = true;
+}
+
+export async function ensureRuntime(): Promise<void> {
+  runtimePhase = "store";
+  await ensureStore();
+  if (!usingPostgres()) {
+    await refreshWorldIfStale();
+    await loadStoredPose();
+    return;
+  }
+  runtimePhase = "cookie";
+  await ensureCookieSecret();
+  runtimePhase = "hydrate";
+  await refreshWorldIfStale();
+  runtimePhase = "pose";
+  try {
+    await loadStoredPose();
+  } catch (error) {
+    console.error("[hydrate] pose load failed", error);
+  }
+  try {
+    await loadVrControllerConfig(worldDb);
+  } catch (error) {
+    console.error("[hydrate] controller config load failed", error);
+  }
+}
+
+export async function handleHealth(res: ServerResponse): Promise<void> {
+  try {
+    await ensureRuntime();
+    json(res, 200, { ok: true, version: APP_VERSION });
+  } catch (error) {
+    const err = error as { code?: unknown; name?: unknown };
+    json(res, 503, {
+      ok: false,
+      version: APP_VERSION,
+      phase: runtimePhase,
+      code: typeof err.code === "string" || typeof err.code === "number" ? String(err.code) : undefined,
+      name: typeof err.name === "string" ? err.name : "Error",
+    });
+  }
+}
+
+export async function handleAppRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  if (!url.pathname.startsWith("/api") && url.pathname !== "/mcp") url.pathname = `/api${url.pathname.startsWith("/") ? "" : "/"}${url.pathname}`;
+  if (url.pathname === "/api/health" && req.method === "GET") {
+    await handleHealth(res);
+    return;
+  }
+  await ensureRuntime();
+  if (url.pathname === "/mcp" || url.pathname === "/api/mcp") {
+    await handleMcp(req, res);
+    return;
+  }
+  if (await handleApi(req, res, url)) return;
+  json(res, 404, { error: "not found" });
+}

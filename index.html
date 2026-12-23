@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Quest 3 XR World</title>
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@450;560;650&display=swap" />
+    <link rel="stylesheet" href="/src/client/styles.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="interact-bar" aria-label="Physics actions">
+      <button type="button" data-act="punch" class="active">Strike</button>
+      <button type="button" data-act="grab">Grab</button>
+      <button type="button" data-act="throw">Throw</button>
+      <button type="button" data-act="blast">Blast</button>
+      <button type="button" data-act="slash">Slash</button>
+      <button type="button" data-act="heat">Ignite</button>
+      <button type="button" data-act="restore">Reset Island</button>
+    </div>
+    <div id="move-ring" aria-label="Move">
+      <span class="chev n">▲</span>
+      <span class="chev s">▼</span>
+      <span class="chev w">◀</span>
+      <span class="chev e">▶</span>
+      <div id="move-knob"></div>
+    </div>
+    <div id="sky-badge" aria-live="polite">☀️ 10:30 · Clear</div>
+    <div id="vignette" hidden></div>
+
+    <header id="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
+        <strong>Quest XR</strong>
+        <span id="version-badge" class="badge">v0.5.26</span>
+      </div>
+      <div class="seg">
+        <button type="button" id="mode-toggle">Building</button>
+        <button type="button" id="camera-toggle">1st Person</button>
+      </div>
+      <div class="spacer"></div>
+      <div class="top-actions">
+        <button type="button" id="btn-worlds" title="Worlds">Worlds</button>
+        <button type="button" id="btn-close-world" title="Close world">Close World</button>
+        <button type="button" id="btn-map" title="Jump map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8 V12 L15 14"/></svg>Map</button>
+        <button type="button" id="btn-tools" title="Builder tools"><svg viewBox="0 0 24 24"><path d="M4 20 L14 10 L18 14 L8 24 Z"/><path d="M14 6 L18 10"/></svg>Tools</button>
+        <button type="button" id="btn-vr">Enter VR</button>
+        <button type="button" id="btn-ar">MR</button>
+        <button type="button" id="btn-mute" title="Mute"><svg viewBox="0 0 24 24"><path d="M4 10 H8 L13 6 V18 L8 14 H4 Z"/></svg></button>
+        <button type="button" id="btn-mcp" popovertarget="mcp-panel">MCP</button>
+        <button type="button" id="btn-notes" command="show-modal" commandfor="notes-dialog">Notes</button>
+      </div>
+    </header>
+
+    <aside id="map-card">
+      <div class="panel-head">
+        <h2>Island Jump Map</h2>
+        <button type="button" class="collapse-btn" data-collapse="map-card" aria-expanded="true">Collapse</button>
+      </div>
+      <div class="map-views">
+        <button type="button" data-map="satellite" class="active">Satellite</button>
+        <button type="button" data-map="terrain">Terrain</button>
+        <button type="button" data-map="street">Street</button>
+      </div>
+      <canvas id="jump-map" width="640" height="420"></canvas>
+      <div class="map-tools">
+        <button type="button" id="map-zoom-in">+</button>
+        <button type="button" id="map-zoom-out">−</button>
+        <button type="button" id="map-center">Center</button>
+        <span id="map-coords">0, 0</span>
+      </div>
+    </aside>
+
+    <aside id="build-panel">
+      <div class="panel-head">
+        <h2>Builder Tools</h2>
+        <button type="button" class="collapse-btn" data-collapse="build-panel" aria-expanded="true">Collapse</button>
+      </div>
+      <div class="tool-grid">
+        <button type="button" data-tool="select" class="active">Select</button>
+        <button type="button" data-tool="place">Place</button>
+        <button type="button" data-tool="raise">Raise</button>
+        <button type="button" data-tool="lower">Lower</button>
+        <button type="button" data-tool="smooth">Smooth</button>
+        <button type="button" data-tool="paint">Paint</button>
+        <button type="button" data-tool="water">Water</button>
+        <button type="button" data-tool="speak">Speak</button>
+      </div>
+      <label>Template <select id="template-select"></select></label>
+      <label>Paint
+        <select id="paint-select">
+          <option>grass</option><option>rock</option><option>snow</option><option>sand</option><option>asphalt</option>
+        </select>
+      </label>
+      <div class="tool-grid">
+        <button type="button" id="btn-dup">Duplicate</button>
+        <button type="button" id="btn-del">Delete</button>
+        <button type="button" id="btn-snap">Grid Snap</button>
+        <button type="button" id="btn-ground">Ground</button>
+        <button type="button" id="btn-undo">Undo</button>
+        <button type="button" id="btn-redo">Redo</button>
+        <button type="button" id="btn-snapshot">Snapshot</button>
+      </div>
+      <label>Point-and-speak
+        <textarea id="speak-text" rows="2" placeholder="Describe what to build here"></textarea>
+      </label>
+      <button type="button" id="btn-queue-speak">Queue build request</button>
+      <p id="speak-status" class="hint"></p>
+    </aside>
+
+    <aside id="play-hud"><p>Playing Mode — use doors, lanterns, and the shore.</p></aside>
+
+    <section id="camera-panel">
+      <div class="panel-head">
+        <h2>Third-person rig</h2>
+        <button type="button" class="collapse-btn" data-collapse="camera-panel" aria-expanded="true">Collapse</button>
+      </div>
+      <div class="panel-body">
+        <label>Azimuth <input id="rig-azimuth" type="range" min="-3.14" max="3.14" step="0.01" /></label>
+        <label>Elevation <input id="rig-elevation" type="range" min="-0.2" max="1.2" step="0.01" /></label>
+        <label>Shoulder <input id="rig-shoulder" type="range" min="-1.5" max="1.5" step="0.01" /></label>
+        <label>Distance <input id="rig-distance" type="range" min="1.5" max="12" step="0.1" /></label>
+      </div>
+    </section>
+
+    <section id="comfort-panel">
+      <div class="panel-head">
+        <h2>Comfort</h2>
+        <button type="button" class="collapse-btn" data-collapse="comfort-panel" aria-expanded="true">Collapse</button>
+      </div>
+      <div class="panel-body">
+        <label><input id="comfort-vignette" type="checkbox" /> Comfort vignette</label>
+        <label>Turn
+          <select id="turn-mode"><option value="smooth">Smooth</option><option value="snap">Snap</option></select>
+        </label>
+        <label>Locomotion
+          <select id="loco-mode">
+            <option value="smooth">Smooth walk</option>
+            <option value="teleport">Teleport arc</option>
+            <option value="fly">Free-fly</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <footer id="status-bar">
+      <span id="status-mode">Building</span>
+      <span id="status-pos">0, 0, 0</span>
+      <span id="status-sync">Connecting…</span>
+      <span id="status-presence">1 here</span>
+      <button type="button" id="btn-share">Share visitor link</button>
+    </footer>
+
+    <dialog id="world-manager" aria-labelledby="world-manager-title">
+      <div class="panel-head">
+        <h2 id="world-manager-title">World Manager</h2>
+        <button type="button" id="btn-worlds-close">Close</button>
+      </div>
+      <div class="world-layout">
+        <div>
+          <form id="new-world-form" class="world-form">
+            <input id="new-world-name" name="name" placeholder="World name" maxlength="60" />
+            <select id="new-world-preset">
+              <option value="starter-island">Starter Island</option>
+              <option value="archipelago">Archipelago</option>
+              <option value="alpine-valley">Alpine Valley</option>
+              <option value="calm-ocean">Calm Ocean</option>
+            </select>
+            <button type="submit">New World</button>
+          </form>
+          <div id="world-gallery" class="world-gallery"></div>
+        </div>
+        <div class="world-preview-pane">
+          <canvas id="world-preview" width="420" height="280"></canvas>
+          <p id="world-preview-label" class="hint">Select a world to preview</p>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="mcp-panel" popover="manual" aria-labelledby="mcp-title">
+      <h2 id="mcp-title">Connect MCP</h2>
+      <p>Grok can control this live session through the Streamable HTTP MCP endpoint.</p>
+      <p><strong>Endpoint</strong></p>
+      <code id="mcp-url">/mcp</code>
+      <ol>
+        <li>Add a Streamable HTTP MCP server pointing at the URL above.</li>
+        <li>Send <code>Authorization: Bearer …</code> with the app secret <code>MCP_BEARER_TOKEN</code>. The token is configured server-side and is not shown in this app.</li>
+        <li>Call <code>tools/list</code>, then tools such as <code>add_object</code>.</li>
+      </ol>
+      <p id="mcp-auth-state" class="hint"></p>
+      <div id="grant-list" hidden></div>
+      <button type="button" popovertarget="mcp-panel" popovertargetaction="hide">Close</button>
+    </dialog>
+
+    <dialog id="notes-dialog" closedby="any" aria-labelledby="notes-title">
+      <h2 id="notes-title">Release Notes</h2>
+      <article id="notes-body"></article>
+      <form method="dialog"><button value="close" autofocus>Close</button></form>
+    </dialog>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

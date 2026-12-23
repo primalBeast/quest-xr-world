@@ -1,0 +1,67 @@
+create table if not exists schema_migrations (
+  name text primary key,
+  applied_at timestamptz not null default now()
+);
+
+create table if not exists world_meta (
+  key text primary key,
+  value text not null
+);
+
+create table if not exists asset_templates (
+  id text primary key,
+  payload text not null,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists world_objects (
+  id text primary key,
+  payload text not null,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists landmarks (
+  id text primary key,
+  payload text not null
+);
+
+create table if not exists water_sources (
+  id text primary key,
+  payload text not null
+);
+
+create table if not exists terrain_chunks (
+  chunk_x integer not null,
+  chunk_z integer not null,
+  payload text not null,
+  primary key (chunk_x, chunk_z)
+);
+
+create table if not exists snapshots (
+  id text primary key,
+  name text not null,
+  payload text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists undo_log (
+  id serial primary key,
+  payload text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists redo_log (
+  id serial primary key,
+  payload text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists build_requests (
+  id text primary key,
+  payload text not null
+);
+
+create table if not exists user_prefs (
+  user_key text primary key,
+  payload text not null
+);

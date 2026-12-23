@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/api/world/revision", "destination": "/api/revision" },
+    { "source": "/api/world/sync", "destination": "/api/revision" }
+  ]
+}

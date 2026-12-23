@@ -1,0 +1,394 @@
+# Release Notes
+
+## v0.5.26 — 2026-12-23
+
+Invite links are redeemed only after a signed-in visitor is given the invited role.
+
+### Summary
+v0.5.26 stops unsigned visits from using up an invite before anyone can redeem it.
+
+### Invites
+- An invite is checked only after the visitor is signed in
+- The use count increases only after that visitor receives the invited role
+- Unsigned visitors still open the world as visitors
+
+## v0.5.25 — 2026-12-23
+
+Live world polling works on the published app, so newly spawned objects appear in VR without a refresh.
+
+### Summary
+v0.5.25 restores `/api/world/revision` on the hosted app and fixes the VR look direction used for spawning in front of the player.
+
+### Live sync
+- Published routing now serves `/api/world/revision` and `/api/revision`
+- Revision and world responses stay uncached
+- If the revision poll fails, the client fetches `/api/world` directly and adds new objects with the transporter effect
+
+### VR
+- Headset forward direction is computed from the camera and rig rotations
+
+## v0.5.24 — 2026-12-23
+
+The left-hand VR menu faces the headset even when the player is far from the island origin.
+
+### Summary
+v0.5.24 fixes the menu aim that was pointing at the world origin instead of the player's eyes.
+
+### VR menu
+- Headset position is taken from the XR rig, without resetting the WebXR camera matrix
+- The menu front face points at the eyes after the rig moves and turns
+- The menu still shows the live app version
+
+## v0.5.23 — 2026-12-23
+
+An unsigned Quest browser can report the live player pose, and the left-hand VR menu faces the headset.
+
+### Summary
+v0.5.23 lets Bradley's Quest 3 session drive `get_player_pose` without signing in, and makes the Y-button menu readable in VR.
+
+### Pose
+- The page bootstraps a session, and an unsigned Quest pose is accepted with rate limiting
+- A fresh VR pose is kept ahead of idle desktop tabs
+- `get_player_pose` and `spawn_in_front_of_player` use that live Quest pose
+
+### VR menu
+- The menu stays on the scene and turns its front face toward the headset
+- The menu shows v0.5.23
+- The right-controller laser still highlights and selects menu buttons
+
+### Caching
+- `index.html` is served with `Cache-Control: no-store, no-cache, must-revalidate`
+
+## v0.5.22 — 2026-12-23
+
+Server hydrate accepts existing saved worlds and no longer fails health checks on legacy catalog or pose data.
+
+### Summary
+v0.5.22 restores startup when production already has v0.5.20 worlds, including catalogs with older payload shapes.
+
+### Startup
+- Hydrate keeps the saved world when the catalog or main blob can be read
+- Missing object lists, object payloads, and older pose records fall back instead of crashing
+- Health returns ok after hydrate, and MCP can start again
+
+## v0.5.21 — 2026-12-23
+
+Live MCP spawns, pose tracking, and controller rebinds stay on one stable world, and newly spawned objects beam in.
+
+### Summary
+v0.5.21 keeps the same world and player pose across server restarts, keeps VR sessions synced without a reload, and makes the left-hand menu face the headset and respond to the right-controller laser.
+
+### Live world
+- The default Starter Island keeps the stable id `starter-island` instead of a new random id on each cold start
+- Player pose heartbeats stay in durable storage, and `get_player_pose` reports connected for 15 seconds
+- The client reconnects live sync with backoff and keeps polling so new objects and controller changes appear in VR without a reload
+- Visitor sessions still cannot overwrite the shared builder pose
+
+### VR
+- Newly spawned objects materialize with a short transporter beam
+- The Y-button menu faces the headset every frame
+- The right-controller laser highlights menu buttons, and the trigger selects them
+
+## v0.5.20 — 2026-12-22
+
+Quest VR uses the right A button for parabolic teleport, shows the controllers without box overlays, and faces the left-hand menu toward the player.
+
+### Summary
+v0.5.20 adds live, rebindable VR controller actions and keeps the MCP bearer token on the server.
+
+### VR
+- Hold right A to aim a longer parabolic teleport arc, then release to land on the terrain
+- Removed the rectangular prism overlays that covered the controllers
+- The left-controller menu faces the headset and is no longer mirrored
+- MCP can read, rebind, update, and reset left/right controller actions without a reload
+- The floating menu shows the current key bindings
+
+## v0.5.19 — 2026-12-22
+
+The MCP bearer token stays on the server. The app no longer fetches, displays, or copies it.
+
+### Summary
+v0.5.19 keeps the horizon ocean fix and removes the browser path that returned `MCP_BEARER_TOKEN`.
+
+### Security
+- Removed `GET /api/mcp-token` and the Copy MCP Token control
+- MCP clients still authenticate to `/mcp` with the server-side bearer token
+
+## v0.5.18 — 2026-12-22
+
+World switching and deletion stay with the owner, and visitor sessions can no longer move the shared builder pose.
+
+### Summary
+v0.5.18 keeps the horizon ocean fix and tightens who can manage saved worlds or the shared player pose.
+
+## v0.5.17 — 2026-12-22
+
+The sky is a smooth day, sunset, and night gradient again, with smaller distant clouds and softer rain.
+
+### Summary
+v0.5.17 puts the ocean back on the horizon. A frozen transform had stood the sea up as a vertical sheet, which painted half the sky and drew moving wave bands across it.
+
+## v0.5.16 — 2026-12-22
+
+Quest VR stays smoother by cutting stereo shadow cost, per-frame sky math, and controller raycast work.
+
+### Summary
+v0.5.16 keeps the grounded Quest controls and day/night world, and tunes the headset renderer so walking and teleporting hitch less.
+
+## v0.5.15 — 2026-12-22
+
+Quest VR stays on the ground, walks the right way, and can teleport.
+
+### Summary
+v0.5.15 grounds the headset on the terrain, fixes reversed thumbstick walking, and adds stick and trigger teleport.
+
+## v0.5.14 — 2026-12-22
+
+Session cookies and pose updates use separate credentials.
+
+### Summary
+v0.5.14 keeps the Quest VR fixes and signs browser sessions with a secret that is separate from the MCP token.
+
+## v0.5.13 — 2026-12-22
+
+Quest 3 VR now starts on the terrain with working controllers.
+
+### Summary
+v0.5.13 grounds the headset on the island in VR and wires both Quest controllers for walking, turning, teleport, grab, throw, and physics actions.
+
+## v0.5.12 — 2026-12-22
+
+A 48-minute day with real sun and moon positions and darker nights.
+
+### Summary
+v0.5.12 stretches a full day to 48 minutes, places the sun and moon for the real date over London, Ontario, and casts parallel shadows from that light.
+
+## v0.5.11 — 2026-12-21
+
+Day and night cycle, stars, clouds, and changing weather.
+
+### Summary
+v0.5.11 runs a 30-minute day, starts at a random time and weather, and slowly shifts clouds, rain, snow, and fog.
+
+## v0.5.10 — 2026-12-21
+
+Whole-world physics, destruction, and restore.
+
+### Summary
+v0.5.10 lets punches, throws, blasts, slashes, and fire damage and break world objects, with tumbling debris and a restore action.
+
+## v0.5.9 — 2026-12-21
+
+Christmas Island across the channel, and richer grass on the original island.
+
+### Summary
+v0.5.9 adds a snowy Christmas village island within teleport range and gives the original island a detailed grass ground.
+
+## v0.5.8 — 2026-12-21
+
+Live multi-avatar presence across devices.
+
+### Summary
+v0.5.8 shows other players and headsets as moving avatars in the same world, with name pills and smooth motion.
+
+## v0.5.7 — 2026-12-21
+
+Realistic trees and a fuller third-person explorer avatar.
+
+### Summary
+v0.5.7 replaces cone-and-sphere trees with bark, branches, and leafy or needle canopies, and upgrades the player avatar into a clothed, animated person.
+
+## v0.5.6 — 2026-12-21
+
+Live scene sync, player pose, double-tap move, and a movement ring.
+
+### Summary
+v0.5.6 keeps an open world in sync without a refresh, places MCP spawns in front of the live player, and adds double-tap movement plus a thumbstick.
+
+## v0.5.5 — 2026-12-21
+
+Published API startup, health diagnostics, and tighter world access.
+
+### Summary
+v0.5.5 reconnects the published host to Postgres, adds a safe `/api/health` check, caches world loads, and limits saved-world details to signed-in visitors.
+
+## v0.5.4 — 2026-12-21
+
+Serverless startup no longer loads local-only database and dev-server modules.
+
+### Summary
+v0.5.4 lets the published API and MCP routes start on the Vercel host without Vite, SQLite, or the local WebSocket server.
+
+## v0.5.3 — 2026-12-21
+
+Tighter pose writes, read-only world loads, and a private session secret.
+
+### Summary
+v0.5.3 keeps the published MCP and API routes, and limits pose updates to signed-in builders.
+
+## v0.5.2 — 2026-12-21
+
+Production API and MCP routes for the published Vercel host.
+
+### Summary
+v0.5.2 serves `/mcp` and `/api` from serverless functions, stores the live player pose in Postgres, and polls for world updates when WebSockets are unavailable.
+
+### Fixes
+- Published `/mcp`, `/api/mcp-info`, and `/api/mcp-token` no longer 404
+- Player pose heartbeats persist so `spawn_in_front_of_player` can place objects in front of the live character
+- Open browsers pick up MCP spawns within about two seconds without a refresh
+- Copy MCP Token shows the token and copies it on iPhone Safari
+
+## v0.5.1 — 2026-12-21
+
+Owner, invite, MCP, and production-serving locks.
+
+### Summary
+v0.5.1 pins ownership to the configured owner, limits invite minting to that owner, requires the MCP bearer token, and serves the production build unless development mode is explicit.
+
+### Fixes
+- The first signed-in visitor can no longer claim ownership
+- Only the owner can create, list, or revoke invite links
+- `/mcp` rejects requests when the bearer token is missing or wrong
+- Vite middleware attaches only when `NODE_ENV` is `development`
+- Jump map redraws after layout on high-DPR phones and submerged Starter Island terrain is repaired on load
+- Startup opens in third person with the jump map expanded
+
+## v0.5.0 — 2026-12-21
+
+Live player pose sync and procedural composite objects that can be spawned in front of the player over MCP.
+
+### Summary
+v0.5.0 lets an MCP client read the live player pose and spawn a multi-part object, such as a dragon, in front of the character within about a second.
+
+### Features
+- WebSocket pose sync with position, yaw, forward vector, world id, and mode
+- `custom_composite` objects with up to 80 validated parts, shadows, animation, and a short spawn pop
+- MCP tools: `get_player_pose`, `spawn_in_front_of_player`, `spawn_composite_object`, `list_world_objects`, `update_world_object`, `remove_world_object`
+- Owner-only Copy MCP Token control
+
+### Fixes
+- Sessions expire and are capped
+- Invite links expire and have a use limit
+- Only a verified signed-in viewer can claim world ownership
+
+## v0.4.1 — 2026-12-21
+
+Starter Island spawn, character grounding, and jump-map rendering fixes for iPhone Safari and published worlds.
+
+### Summary
+v0.4.1 keeps the player standing on dry island ground, repairs a corrupted Starter Island water level or preset after load, and redraws the jump map so the island stays visible.
+
+### Fixes
+- Character feet rest on the rendered terrain or the water surface, never below either
+- Starter Island spawn stays on dry land at least 2.5 m above the water
+- Jump map recenters on the island, with a Center button, and sizes its canvas for iOS Safari
+
+## v0.4.0 — 2026-12-21
+
+Multiple saved worlds with a World Manager, screenshots, and a live 3D preview.
+
+### Summary
+v0.4.0 stores each world independently, migrates the existing island into Starter Island, and adds presets for Archipelago, Alpine Valley, and Calm Ocean.
+
+### Features
+- Create, open, close, rename, duplicate, and delete named worlds
+- World Manager cards with screenshot thumbnails and a rotatable mini 3D preview
+- MCP tools: `list_worlds`, `create_world`, `open_world`, `close_world`, `delete_world`
+- Existing world tools accept an optional `worldId`
+
+### MCP tools
+Previous tools plus `list_worlds`, `create_world`, `open_world`, `close_world`, and `delete_world`.
+
+## v0.3.0 — 2026-12-21
+
+Native Quest 3 VR and mixed-reality building with controllers and hand tracking.
+
+### Summary
+v0.3.0 mounts the headset and controllers on a locomotion rig, adds laser building, grab, teleport, and a left-wrist tool menu, and closes the remaining session, socket, and landmark checks.
+
+### Features
+- Stereoscopic VR and MR locomotion with left-stick move, right-stick turn, and a teleport arc
+- Dual controller lasers with hit reticles, trigger tools, and grip-to-move
+- Floating left-wrist glass tool menu, toggleable with X/Y
+- Hand-tracking pinch uses the same select action as the trigger
+- Visitor grants persist server-side, WebSocket messages are size- and rate-limited, and landmark positions are validated
+
+### MCP tools
+Same tool list as v0.1.0.
+
+## v0.2.0 — 2026-12-21
+
+A visible starter island, a full visual overhaul, and a migration that upgrades saved worlds without dropping custom objects.
+
+### Summary
+v0.2.0 makes the starter island unmistakable in the 3D view and on the jump map, migrates older saved worlds to the island preset, and redesigns the world and interface.
+
+### Features
+- Island of about 110 m radius with sandy beaches, meadows, groves, an alpine peak, stream, dock, and surrounding ocean
+- Saved worlds from earlier versions migrate to the island preset and keep user-placed objects
+- Jump map opens fitted to the whole island and ocean, with a directional player marker
+- Animated reflective water, golden-hour lighting, richer terrain blending, and a better third-person character
+- Frosted glass HUD with collapsible map and tool panels
+- Invite tokens use cryptographic randomness; visitor sessions stay visitors; capture replies are limited to builder sessions; landmarks, water, templates, and build requests are capped
+
+### MCP tools
+Same tool list as v0.1.0.
+
+## v0.1.2 — 2026-12-21
+
+Starter island, iPhone Safari framing, and the remaining world-safety fixes.
+
+### Summary
+v0.1.2 opens on a realistic island surrounded by water, keeps infinite chunk streaming beyond that island, and fixes the mobile all-blue load plus third-person overlay covering the character.
+
+### Features
+- Default heightfield is a lush island with shoreline, meadows, trees, alpine peak, stream, dock, cabin, and rocks
+- Spawn stands on elevated island ground looking slightly down across props, shore, and sea
+- Mobile Safari WebGL sizing, shader precision, pixel-ratio clamp, and touch-look
+- Collapsible third-person and overlay panels, collapsed by default on narrow screens
+- Server-issued visitor invites, safe cookie parsing, validated object transforms, capped terrain edits, and surfaced database save errors
+
+### MCP tools
+Same tool list as v0.1.0.
+
+## v0.1.1 — 2026-12-21
+
+Hardened live world control while keeping the same Quest, desktop, and MCP workflow.
+
+### Summary
+v0.1.1 keeps object coordinates and the v0.1.0 feature set, and tightens who can change the shared world, how template names are shown, and how large a single terrain edit can be.
+
+### Features
+- Signed-in builders and MCP clients with the app bearer token can edit the world
+- Visitor share links stay read-only on the server
+- Template names render as text
+- Terrain sculpt and paint radii are capped
+- Build-request text is length-limited and stripped of markup
+
+### MCP tools
+Same tool list as v0.1.0. Published MCP calls require `MCP_BEARER_TOKEN`.
+
+## v0.1.0 — 2026-12-21
+
+First playable Quest 3 XR World: a stereoscopic infinite landscape that Grok can edit live over MCP.
+
+### Summary
+v0.1.0 ships a clean starter world, persistent object coordinates, Building and Playing modes, a Google Maps-style jump map, and a Streamable HTTP MCP server at `/mcp`.
+
+### Features
+- Stereoscopic Three.js + WebXR world for Meta Quest 3, with desktop/phone orbit, WASD, and touch fallback
+- `immersive-vr` and `immersive-ar` color passthrough toggle
+- Smooth continuous heightfield terrain with stitched chunk normals and floating origin
+- Elevation biomes with a configurable tree line, alpine rock, and snow-capped peaks
+- Downhill water flow that follows steepest descent and pools in basins
+- Realistic PBR starter assets: organic trees, rocks, timber cabin, lanterns, doors, switches, crates
+- Building Mode tools: jump map (Satellite / Terrain / Street), gizmos, sculpt/paint, point-and-speak requests, snapshots, undo/redo
+- Playing Mode interactions for doors, switches, lanterns, movable crates, and flowing water
+- First/third-person cameras with a persisted third-person rig
+- VR comfort options: teleport, smooth walk, free-fly, snap/smooth turn, vignette
+- Spatial ambient audio and visitor/co-builder share links
+- Version badge, `/api/version`, and in-app Release Notes
+
+### MCP tools
+`get_version`, `get_world_state`, `list_objects`, `add_object`, `update_object`, `move_object`, `delete_object`, `list_asset_templates`, `register_or_upgrade_template`, `set_environment`, `sculpt_terrain`, `paint_terrain`, `set_biome_rules`, `add_water_source`, `create_snapshot`, `list_snapshots`, `restore_snapshot`, `undo`, `redo`, `list_landmarks`, `add_landmark`, `teleport_user`, `get_pending_build_requests`, `resolve_build_request`, `capture_viewpoint`

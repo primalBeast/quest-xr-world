@@ -1,0 +1,2095 @@
+import * as THREE from "three";
+import { APP_VERSION } from "../shared/version.ts";
+import {
+  CHUNK_SIZE,
+  defaultCameraRig,
+  type CameraRig,
+  type TerrainChunkDelta,
+  type Vec3,
+  type WorldObject,
+  type WorldState,
+} from "../shared/schema.ts";
+import { biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
+import { computeAllFlows, type WaterPath } from "../shared/water.ts";
+import { SpatialAudio } from "./audio.ts";
+import { createCharacter, createProp } from "./props.ts";
+import { animateCharacter } from "./avatar.ts";
+import { setTreeWind, treePrototype } from "./trees.ts";
+import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
+import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
+import { makeOceanMaterial } from "./waterMaterial.ts";
+import { createXrSystem } from "./xr.ts";
+import { beginTransporter, tickTransporters } from "./transporter.ts";
+import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControllerConfig } from "../shared/vrControllerConfig.ts";
+import { WorldPreview } from "./worldPreview.ts";
+import { animateComposite, createComposite } from "./composite.ts";
+import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
+import { DebrisField } from "./debris.ts";
+import type { DebrisBody, ForceKind } from "../shared/physics.ts";
+import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
+import { bodyDirection } from "../shared/ephemeris.ts";
+import { headsetWorldForward } from "../shared/xrControls.ts";
+import { createSkyRig, skyPalette } from "./sky.ts";
+import type { CompositePart } from "../shared/composite.ts";
+import {
+  ATMOSPHERE_INTERVAL_MS,
+  XR_FRAMEBUFFER_SCALE,
+  due,
+  shouldCastShadow,
+  xrQuality,
+} from "../shared/xrPerf.ts";
+
+type Mode = "building" | "playing";
+type MapView = "satellite" | "terrain" | "street";
+type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
+const params = new URLSearchParams(location.search);
+const invite = params.get("invite") ?? "";
+let role = "builder";
+let owner = false;
+const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !mobile,
+  alpha: false,
+  preserveDrawingBuffer: false,
+  powerPreference: "high-performance",
+});
+const desktopPixelRatio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75);
+renderer.setPixelRatio(desktopPixelRatio);
+renderer.xr.setFramebufferScaleFactor(XR_FRAMEBUFFER_SCALE);
+renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType("local-floor");
+renderer.xr.addEventListener("sessionstart", () => {
+  standOnGround();
+  camera.position.set(0, 0, 0);
+  camera.quaternion.identity();
+  camera.rotation.set(0, 0, 0);
+  xrRig.position.set(player.x - origin.x, groundY(player.x, player.z), player.z - origin.z);
+  xrRig.rotation.set(0, player.yaw, 0);
+  avatar.visible = false;
+  applyXrPresentation(true);
+  sendPose(true);
+});
+renderer.xr.addEventListener("sessionend", () => {
+  xrRig.position.set(0, 0, 0);
+  xrRig.rotation.set(0, 0, 0);
+  standOnGround();
+  avatar.visible = rig.mode === "third";
+  applyXrPresentation(false);
+});
+
+const xrRig = new THREE.Group();
+let xrLocalFloor = true;
+const scene = new THREE.Scene();
+scene.add(xrRig);
+scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
+const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, viewportHeight()), 0.12, 1200);
+xrRig.add(camera);
+camera.position.set(0, 12, 28);
+
+const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
+sun.castShadow = true;
+let shadowSpan = 65;
+let shadowMapSize = 2048;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 8;
+sun.shadow.camera.far = 320;
+sun.shadow.camera.left = -shadowSpan;
+sun.shadow.camera.right = shadowSpan;
+sun.shadow.camera.top = shadowSpan;
+sun.shadow.camera.bottom = -shadowSpan;
+sun.shadow.bias = -0.00035;
+sun.shadow.normalBias = 0.035;
+scene.add(sun);
+scene.add(sun.target);
+
+const skyRig = createSkyRig(scene);
+let atmosphere: AtmosphereState = createAtmosphere();
+let seenAtmosphereEpoch = 0;
+let atmosphereReady = false;
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(700, 48, 32),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      top: { value: new THREE.Color("#6f9ec8") },
+      bottom: { value: new THREE.Color("#d7e6f2") },
+      horizon: { value: new THREE.Color("#e7f1f8") },
+      horizonStrength: { value: 0.28 },
+    },
+    vertexShader: `precision highp float; varying vec3 vView; void main(){ vec4 viewPos = modelViewMatrix * vec4(position, 1.0); vView = viewPos.xyz; gl_Position = projectionMatrix * viewPos; }`,
+    fragmentShader: `precision highp float; varying vec3 vView; uniform vec3 top; uniform vec3 bottom; uniform vec3 horizon; uniform float horizonStrength; void main(){ vec3 viewDir = normalize(vView); vec3 dir = normalize(vec3(dot(viewDir, vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])), dot(viewDir, vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])), dot(viewDir, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])))); float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0); vec3 color = mix(bottom, top, smoothstep(0.42, 0.92, h)); float band = pow(1.0 - abs(dir.y), 3.4); color = mix(color, horizon, band * horizonStrength); gl_FragColor = vec4(color, 1.0); }`,
+  }),
+);
+sky.frustumCulled = false;
+scene.add(sky);
+
+const maps = makeSurfaceMaps();
+const terrainMaterial = makeTerrainMaterial(maps);
+const waterMaterial = makeOceanMaterial();
+const streamMaterial = new THREE.MeshStandardMaterial({
+  color: "#3aa7b8",
+  roughness: 0.12,
+  metalness: 0.16,
+  transparent: true,
+  opacity: 0.86,
+});
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envRT = pmrem.fromScene(scene, 0.04);
+scene.environment = envRT.texture;
+
+const terrainGroup = new THREE.Group();
+const objectGroup = new THREE.Group();
+const waterGroup = new THREE.Group();
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
+ocean.rotation.x = -Math.PI / 2;
+ocean.updateMatrix();
+ocean.matrixAutoUpdate = false;
+ocean.receiveShadow = false;
+ocean.castShadow = false;
+const vegGroup = new THREE.Group();
+const christmasGroup = new THREE.Group();
+scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+let christmasWorld: ChristmasWorld | null = null;
+const debrisField = new DebrisField();
+scene.add(debrisField.group);
+let interact: ForceKind | "grab" | "throw" | "restore" = "punch";
+let heldId: string | null = null;
+const seenDestroyed = new Set<string>();
+const avatar = createCharacter();
+scene.add(avatar);
+const peerGroup = new THREE.Group();
+scene.add(peerGroup);
+
+const audio = new SpatialAudio();
+const raycaster = new THREE.Raycaster();
+const scratchLook = new THREE.Vector3();
+const pointer = new THREE.Vector2();
+const keys = new Set<string>();
+
+let state: WorldState | null = null;
+let waterPaths: WaterPath[] = [];
+let deltas = new Map<string, TerrainChunkDelta>();
+let mode: Mode = "building";
+let tool: Tool = "select";
+let mapView: MapView = "satellite";
+let selectedId: string | null = null;
+let speakPoint: Vec3 | null = null;
+let snapGrid = true;
+let origin = { x: 0, z: 0 };
+let player = { x: 0, y: 8, z: 10, yaw: 0, pitch: -0.12 };
+let rig: CameraRig = defaultCameraRig();
+let chunks = new Map<string, THREE.Mesh>();
+let dragging = false;
+let lastPointer = { x: 0, y: 0 };
+let mapPan = { x: 0, z: 0 };
+let mapScale = 0.65;
+let mapDrawTries = 0;
+let socket: WebSocket | null = null;
+let loco: "smooth" | "teleport" | "fly" = "smooth";
+let worldReady = false;
+let socketRetryMs = 1000;
+let socketRetryTimer = 0;
+let vrControllerConfig: VrControllerConfig = defaultVrControllerConfig();
+let turnMode: "smooth" | "snap" = "smooth";
+const userKey = localStorage.getItem("qxr-user") ?? `user_${Math.random().toString(36).slice(2, 8)}`;
+localStorage.setItem("qxr-user", userKey);
+
+function viewportWidth() {
+  return Math.max(1, Math.round(window.visualViewport?.width ?? innerWidth));
+}
+
+function viewportHeight() {
+  return Math.max(1, Math.round(window.visualViewport?.height ?? innerHeight));
+}
+
+function resizeRenderer() {
+  const width = viewportWidth();
+  const height = viewportHeight();
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height, false);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+}
+
+function $(id: string) {
+  return document.getElementById(id)!;
+}
+
+function setStatus(text: string) {
+  $("status-sync").textContent = text;
+}
+
+async function api(path: string, body?: unknown, method?: string) {
+  const verb = method ?? (body ? "POST" : "GET");
+  const res = await fetch(path, {
+    method: verb,
+    credentials: "include",
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function sceneViews(): SceneObjectView[] {
+  return objectGroup.children.map((child) => ({
+    id: String(child.userData.objectId ?? ""),
+    x: child.position.x + origin.x,
+    y: child.position.y,
+    z: child.position.z + origin.z,
+  })).filter((item) => item.id);
+}
+
+function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
+  mesh.userData.objectId = object.id;
+  mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
+  mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
+  mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
+  mesh.updateMatrix();
+  if (object.props.open) {
+    const leaf = mesh.getObjectByName("door-leaf");
+    if (leaf) leaf.rotation.y = -1.2;
+  }
+}
+
+function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
+  if (!state) return null;
+  const template = state.templates.find((item) => item.id === object.templateId);
+  if (!template && object.templateId !== "custom_composite") return null;
+  const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
+  const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
+  if (object.props.decor === true || object.props.destroyed === true) return null;
+  const mesh = object.templateId === "custom_composite"
+    ? createComposite((object.props.parts as CompositePart[]) ?? [])
+    : createProp(object, template!, maps, lod);
+  const lean = typeof object.props.lean === "number" ? object.props.lean : 0;
+  if (lean) mesh.rotation.z += lean * 0.35;
+  if (object.props.burning === true) {
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.25, 0.7, 6),
+      new THREE.MeshStandardMaterial({ color: "#ff9a3c", emissive: "#ff5a12", emissiveIntensity: 1.8 }),
+    );
+    flame.position.y = 1.2;
+    mesh.add(flame);
+  }
+  const isNew = !knownObjects.has(object.id);
+  knownObjects.add(object.id);
+  placeMesh(object, mesh);
+  if (worldReady && isNew) beginTransporter(mesh, scene);
+  return mesh;
+}
+
+function hotSyncObjects(next: WorldState) {
+  const diff = diffWorldObjects(sceneViews(), next.objects);
+  for (const id of diff.removed) {
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
+    if (mesh) objectGroup.remove(mesh);
+    knownObjects.delete(id);
+  }
+  for (const object of [...diff.added, ...diff.updated]) {
+    const existing = objectGroup.children.find((child) => child.userData.objectId === object.id);
+    if (existing && diff.updated.includes(object)) {
+      placeMesh(object, existing);
+      continue;
+    }
+    const mesh = makeObjectMesh(object);
+    if (mesh) {
+      freezeStatic(mesh);
+      objectGroup.add(mesh);
+    }
+  }
+}
+
+function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
+  const previous = state;
+  state = next;
+  deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
+  waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
+  ocean.position.y = next.biomeRules.waterLevel;
+  ocean.updateMatrix();
+  const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
+  if (hot && previous && previous.worldId === next.worldId) hotSyncObjects(next);
+  else {
+    worldReady = false;
+    knownObjects.clear();
+    rebuildObjects();
+  }
+  worldReady = true;
+  syncDestruction(previous, next);
+  if (!hot || terrainChanged) {
+    rebuildWater();
+    refreshChunks(true);
+  } else if (previous && previous.waterSources.length !== next.waterSources.length) {
+    rebuildWater();
+  }
+  adoptServerAtmosphere();
+  applyEnvironment();
+  fillTemplates();
+  if (!renderer.xr.isPresenting) drawMap();
+}
+
+function freezeStatic(root: THREE.Object3D) {
+  root.traverse((child) => {
+    if (child.userData.anim || child.name === "rowboat" || child.name === "door-leaf") return;
+    child.matrixAutoUpdate = false;
+    child.updateMatrix();
+  });
+}
+
+function applyShadowQuality(presenting: boolean) {
+  for (const child of vegGroup.children) {
+    if (!(child instanceof THREE.InstancedMesh)) continue;
+    child.castShadow = shouldCastShadow(child.userData.foliage === true ? "foliage" : child.userData.structure === true ? "structure" : "decor", presenting);
+  }
+}
+
+function applyXrPresentation(presenting: boolean) {
+  const quality = xrQuality(presenting, desktopPixelRatio);
+  renderer.setPixelRatio(quality.pixelRatio);
+  renderer.xr.setFoveation(quality.foveation);
+  renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  shadowMapSize = quality.shadowMapSize;
+  shadowSpan = quality.shadowSpan;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  sun.shadow.camera.left = -shadowSpan;
+  sun.shadow.camera.right = shadowSpan;
+  sun.shadow.camera.top = shadowSpan;
+  sun.shadow.camera.bottom = -shadowSpan;
+  sun.shadow.camera.updateProjectionMatrix();
+  applyShadowQuality(presenting);
+  applyEnvironment();
+}
+
+function applyEnvironment(lightning = 0) {
+  const snap = atmosphereSnapshot(atmosphere);
+  const weather = normalizeWeather(snap.weather);
+  const useMoon = snap.sunAltitude < 0 && snap.moonAltitude > 0;
+  const sourceAlt = useMoon ? snap.moonAltitude : snap.sunAltitude;
+  const sourceAz = useMoon ? snap.moonAzimuth : snap.sunAzimuth;
+  const toward = bodyDirection(Math.max(sourceAlt, 6), sourceAz);
+  const texel = (shadowSpan * 2) / shadowMapSize;
+  const sx = Math.round((player.x - origin.x) / texel) * texel;
+  const sz = Math.round((player.z - origin.z) / texel) * texel;
+  sun.target.position.set(sx, 0, sz);
+  sun.position.set(sx + toward.x * 140, toward.y * 140, sz + toward.z * 140);
+  sun.shadow.camera.updateProjectionMatrix();
+  const night = snap.sunAltitude <= 0;
+  const weatherDim = 1 - snap.cloudCover * 0.72;
+  sun.castShadow = snap.directional > 0.05 || lightning > 0;
+  sun.intensity = (useMoon ? snap.moonIllumination * Math.max(0, snap.moonAltitude) / 90 : Math.max(0, snap.sunAltitude) / 55) * 2.4 * weatherDim + lightning * 1.4;
+  if (!useMoon && snap.sunAltitude <= 0) sun.intensity = lightning * 1.4;
+  sun.color.set(useMoon ? "#c5d4ea" : snap.sunAltitude < 8 ? "#ff9a4a" : "#fff1d2");
+  const fogDensity = weather === "misty_fog" ? 0.03 : weather === "rainstorm" ? 0.016 : weather === "light_rain" ? 0.012 : weather === "snow_flurry" ? 0.011 : night ? 0.004 : 0.0065;
+  (scene.fog as THREE.FogExp2).density = fogDensity;
+  renderer.toneMappingExposure = snap.exposure + lightning * 0.35;
+  hemi.intensity = snap.ambient;
+  hemi.color.set(night ? "#1c2740" : "#ffe6c8");
+  hemi.groundColor.set(night ? "#0c1016" : "#4d5c3a");
+  const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
+  const top = sky.material as THREE.ShaderMaterial;
+  top.uniforms.top.value.set(palette.top);
+  top.uniforms.bottom.value.set(palette.bottom);
+  top.uniforms.horizon.value.set(palette.horizon);
+  top.uniforms.horizonStrength.value = palette.horizonStrength;
+  (scene.fog as THREE.FogExp2).color.set(palette.horizon);
+  if (!renderer.xr.isPresenting) {
+    const badge = document.getElementById("sky-badge");
+    if (badge) {
+      const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
+      const text = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
+      if (badge.textContent !== text) badge.textContent = text;
+    }
+  }
+}
+
+function adoptServerAtmosphere() {
+  if (!state) return;
+  const epoch = state.environment.atmosphereEpoch ?? 0;
+  if (!atmosphereReady) {
+    atmosphereReady = true;
+    seenAtmosphereEpoch = epoch;
+    return;
+  }
+  if (epoch <= seenAtmosphereEpoch) return;
+  seenAtmosphereEpoch = epoch;
+  atmosphere = {
+    ...atmosphere,
+    timeOfDay: state.environment.timeOfDay,
+    weather: normalizeWeather(state.environment.weather),
+    targetWeather: normalizeWeather(state.environment.weather),
+    blend: 1,
+    epoch,
+  };
+}
+
+function fillTemplates() {
+  if (!state) return;
+  const select = $("template-select") as HTMLSelectElement;
+  const current = select.value;
+  select.replaceChildren();
+  for (const item of state.templates) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name;
+    select.append(option);
+  }
+  if (current) select.value = current;
+}
+
+function rebuildObjects() {
+  if (!state) return;
+  objectGroup.clear();
+  for (const object of state.objects) {
+    const mesh = makeObjectMesh(object);
+    if (mesh) {
+      freezeStatic(mesh);
+      objectGroup.add(mesh);
+    }
+  }
+}
+
+function rebuildWater() {
+  waterGroup.clear();
+  const allPoints: Vec3[] = [];
+  for (const path of waterPaths) {
+    const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), streamMaterial);
+    ribbon.receiveShadow = false;
+    ribbon.castShadow = false;
+    ribbon.matrixAutoUpdate = false;
+    ribbon.updateMatrix();
+    waterGroup.add(ribbon);
+    allPoints.push(...path.points);
+    if (path.basin) {
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4 + path.points.length * 0.02, 28), streamMaterial);
+      pond.rotation.x = -Math.PI / 2;
+      pond.position.set(path.basin.x - origin.x, path.basin.y + 0.05, path.basin.z - origin.z);
+      waterGroup.add(pond);
+    }
+  }
+  audio.setWater(allPoints);
+}
+
+function refreshChunks(force = false) {
+  if (!state) return;
+  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const needed = new Set<string>();
+  for (let z = chunkZ - 4; z <= chunkZ + 4; z++) {
+    for (let x = chunkX - 4; x <= chunkX + 4; x++) {
+      const key = `${x},${z}`;
+      needed.add(key);
+      const dist = Math.max(Math.abs(x - chunkX), Math.abs(z - chunkZ));
+      const res = lodResolution(dist);
+      const existing = chunks.get(key);
+      if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x) continue;
+      if (existing) {
+        terrainGroup.remove(existing);
+        existing.geometry.dispose();
+      }
+      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z);
+      const mesh = new THREE.Mesh(geometry, terrainMaterial);
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
+      terrainGroup.add(mesh);
+      chunks.set(key, mesh);
+    }
+  }
+  for (const [key, mesh] of chunks) {
+    if (!needed.has(key)) {
+      terrainGroup.remove(mesh);
+      mesh.geometry.dispose();
+      chunks.delete(key);
+    }
+  }
+  rebuildVegetation();
+}
+
+function rebuildVegetation() {
+  if (!state) return;
+  vegGroup.clear();
+  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
+  for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
+    for (let x = chunkX - 3; x <= chunkX + 3; x++) {
+      for (let i = 0; i < 10; i++) {
+        const wx = x * CHUNK_SIZE + hash2(x * 17 + i, z * 9, state.biomeRules.seed) * CHUNK_SIZE;
+        const wz = z * CHUNK_SIZE + hash2(x * 5, z * 13 + i, state.biomeRules.seed + 4) * CHUNK_SIZE;
+        const height = sampleHeight(wx, wz, state.biomeRules, deltas);
+        if (state.destroyedVeg?.includes(`veg:${wx.toFixed(1)},${wz.toFixed(1)}`)) continue;
+        if (!canGrowTrees(height, state.biomeRules)) continue;
+        const biome = biomeAt(wx, wz, state.biomeRules, deltas);
+        const snowy = christmasMask(wx, wz) > 0.25;
+        if (!snowy && biome.biome !== "forest" && biome.biome !== "grass") continue;
+        if (snowy && biome.biome !== "snow") continue;
+        placements.push({
+          x: wx,
+          y: height,
+          z: wz,
+          s: 0.8 + hash2(i, x + z, 3) * 0.6,
+          oak: !snowy && hash2(i, x * 3, z) > 0.62,
+          seed: wx * 13.1 + wz * 7.7,
+        });
+      }
+    }
+  }
+  for (const oak of [false, true]) {
+    const subset = placements.filter((item) => item.oak === oak);
+    if (!subset.length) continue;
+    const proto = treePrototype(oak ? "oak" : "pine", 1);
+    proto.updateMatrixWorld(true);
+    proto.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mesh = new THREE.InstancedMesh(child.geometry, child.material, subset.length);
+      const dummy = new THREE.Object3D();
+      subset.forEach((item, index) => {
+        dummy.position.set(item.x - origin.x, item.y, item.z - origin.z);
+        dummy.rotation.set(0, item.seed, 0);
+        dummy.scale.setScalar(item.s);
+        dummy.updateMatrix();
+        const local = child.matrixWorld.clone().premultiply(dummy.matrix);
+        mesh.setMatrixAt(index, local);
+      });
+      const foliage = child.name === "foliage";
+      mesh.userData.foliage = foliage;
+      mesh.userData.structure = !foliage;
+      mesh.castShadow = shouldCastShadow(foliage ? "foliage" : "structure", renderer.xr.isPresenting);
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.instanceMatrix.needsUpdate = true;
+      vegGroup.add(mesh);
+    });
+  }
+  rebuildGroundDetail();
+  rebuildChristmas();
+}
+
+function rebuildChristmas() {
+  if (!state) return;
+  christmasGroup.clear();
+  if ((state.biomeRules.preset ?? "starter-island") !== "starter-island") {
+    christmasWorld = null;
+    return;
+  }
+  christmasWorld = buildChristmasVillage(state.biomeRules, deltas, origin.x, origin.z);
+  const destroyed = new Set(state.objects.filter((object) => object.props.destroyed === true).map((object) => object.id));
+  christmasWorld.group.traverse((child) => {
+    const id = child.userData.objectId as string | undefined;
+    if (id && destroyed.has(id)) child.visible = false;
+  });
+  christmasGroup.add(christmasWorld.group);
+}
+
+function objectIdFromHit(object: THREE.Object3D | null): string | null {
+  let current: THREE.Object3D | null = object;
+  while (current) {
+    if (typeof current.userData.objectId === "string") return current.userData.objectId;
+    current = current.parent;
+  }
+  return null;
+}
+
+function syncDestruction(previous: WorldState | null, next: WorldState) {
+  for (const object of next.objects) {
+    if (object.props.destroyed !== true || seenDestroyed.has(object.id)) continue;
+    seenDestroyed.add(object.id);
+    if (previous) {
+      debrisField.spawn(localDebris(object), origin.x, origin.z, performance.now());
+    }
+  }
+  for (const id of [...seenDestroyed]) {
+    const object = next.objects.find((item) => item.id === id);
+    if (object && object.props.destroyed !== true) seenDestroyed.delete(id);
+  }
+}
+
+function localDebris(object: WorldObject): DebrisBody[] {
+  const material = (typeof object.props.material === "string" ? object.props.material : "wood") as DebrisBody["material"];
+  return Array.from({ length: 8 }, (_, i) => ({
+    id: `${object.id}-local-${i}`,
+    sourceId: object.id,
+    material,
+    position: { x: object.position.x, y: object.position.y + 0.6, z: object.position.z },
+    velocity: { x: (i - 3.5) * 0.8, y: 3 + (i % 3), z: ((i % 3) - 1) * 1.2 },
+    angular: { x: 2 + i, y: 1.4, z: -1.2 },
+    size: 0.42,
+  }));
+}
+
+async function applyInteract(objectId: string, kind: ForceKind, force: number) {
+  if (role === "visitor") return;
+  const result = await api("/api/physics/force", {
+    objectId,
+    force,
+    kind,
+    direction: { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
+  });
+  if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
+  const world = await api("/api/world");
+  applyState(world, world.waterPaths, true);
+}
+
+function bindInteractBar() {
+  document.querySelectorAll<HTMLButtonElement>("#interact-bar button").forEach((button) => {
+    button.onclick = async () => {
+      const act = button.dataset.act ?? "punch";
+      if (act === "restore") {
+        if (role === "visitor") return;
+        await api("/api/physics/restore", {});
+        seenDestroyed.clear();
+        const world = await api("/api/world");
+        applyState(world, world.waterPaths, true);
+        return;
+      }
+      interact = act as typeof interact;
+      document.querySelectorAll("#interact-bar button").forEach((item) => item.classList.toggle("active", item === button));
+    };
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "f" || event.key === "F") {
+      const target = nearestInteractable();
+      if (target) void applyInteract(target, "punch", 16);
+    }
+  });
+}
+
+function nearestInteractable(): string | null {
+  if (!state) return null;
+  let best: { id: string; d: number } | null = null;
+  for (const object of state.objects) {
+    if (object.props.destroyed === true) continue;
+    const d = Math.hypot(object.position.x - player.x, object.position.z - player.z);
+    if (d < 4.5 && (!best || d < best.d)) best = { id: object.id, d };
+  }
+  return best?.id ?? null;
+}
+
+async function handlePhysicsClick(clientX: number, clientY: number) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...debrisField.group.children], true);
+  const hit = hits[0];
+  if (!hit) return false;
+  let id = objectIdFromHit(hit.object);
+  const vegHit = hit.object.parent === vegGroup || hit.object.parent?.parent === vegGroup;
+  if (!id && vegHit) {
+    const wx = hit.point.x + origin.x;
+    const wz = hit.point.z + origin.z;
+    id = `veg:${wx.toFixed(1)},${wz.toFixed(1)}`;
+  }
+  if (interact === "grab") {
+    if (id) heldId = id;
+    return true;
+  }
+  if (interact === "throw") {
+    const target = id ?? nearestInteractable();
+    if (heldId && target && target !== heldId) await applyInteract(target, "throw", 28);
+    else if (heldId) await applyInteract(heldId, "throw", 18);
+    heldId = null;
+    return true;
+  }
+  if (!id) return false;
+  const kind: ForceKind = interact === "blast" || interact === "slash" || interact === "heat" ? interact : "punch";
+  const force = kind === "blast" ? 48 : kind === "slash" ? 22 : kind === "heat" ? 18 : 14;
+  await applyInteract(id, kind, force);
+  return true;
+}
+
+function rebuildGroundDetail() {
+  if (!state) return;
+  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const tufts: THREE.Matrix4[] = [];
+  const rocks: THREE.Matrix4[] = [];
+  const flowers: THREE.Matrix4[] = [];
+  const dummy = new THREE.Object3D();
+  for (let z = chunkZ - 2; z <= chunkZ + 2; z++) {
+    for (let x = chunkX - 2; x <= chunkX + 2; x++) {
+      for (let i = 0; i < 16; i++) {
+        const wx = x * CHUNK_SIZE + hash2(x * 11 + i, z * 7, state.biomeRules.seed + 5) * CHUNK_SIZE;
+        const wz = z * CHUNK_SIZE + hash2(x * 3, z * 19 + i, state.biomeRules.seed + 8) * CHUNK_SIZE;
+        if (christmasMask(wx, wz) > 0.1) continue;
+        const height = sampleHeight(wx, wz, state.biomeRules, deltas);
+        const biome = biomeAt(wx, wz, state.biomeRules, deltas).biome;
+        if (biome !== "grass" && biome !== "forest") continue;
+        dummy.position.set(wx - origin.x, height, wz - origin.z);
+        dummy.rotation.set(0, hash2(i, x + z, 2) * Math.PI, 0);
+        dummy.scale.setScalar(0.7 + hash2(i, z, 4) * 0.6);
+        dummy.updateMatrix();
+        if (i % 5 === 0) rocks.push(dummy.matrix.clone());
+        else if (i % 4 === 0) flowers.push(dummy.matrix.clone());
+        else tufts.push(dummy.matrix.clone());
+      }
+    }
+  }
+  const addInstances = (matrices: THREE.Matrix4[], geometry: THREE.BufferGeometry, material: THREE.Material) => {
+    if (!matrices.length) return;
+    const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.userData.foliage = false;
+    mesh.userData.structure = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    vegGroup.add(mesh);
+  };
+  addInstances(tufts, new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 }));
+  addInstances(rocks, new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: "#7a756e", roughness: 0.92 }));
+  addInstances(flowers, new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshStandardMaterial({ color: "#e7d36a", roughness: 0.7 }));
+}
+
+function maybeShiftOrigin() {
+  if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
+  origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
+  ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
+  ocean.updateMatrix();
+  refreshChunks(true);
+  rebuildObjects();
+  rebuildWater();
+}
+
+function meshHeightAt(x: number, z: number) {
+  if (!state) return 0;
+  const sampled = sampleHeight(x, z, state.biomeRules, deltas);
+  const { chunkX, chunkZ } = worldToChunk(x, z);
+  const mesh = chunks.get(`${chunkX},${chunkZ}`);
+  const position = mesh?.geometry.getAttribute("position");
+  const res = Number(mesh?.userData.res ?? 0);
+  if (!mesh || !position || res < 1) return sampled;
+  const localX = x - chunkX * CHUNK_SIZE;
+  const localZ = z - chunkZ * CHUNK_SIZE;
+  const gx = (localX / CHUNK_SIZE) * res;
+  const gz = (localZ / CHUNK_SIZE) * res;
+  const x0 = Math.max(0, Math.min(res - 1, Math.floor(gx)));
+  const z0 = Math.max(0, Math.min(res - 1, Math.floor(gz)));
+  const tx = gx - x0;
+  const tz = gz - z0;
+  const verts = res + 1;
+  const heightAt = (ix: number, iz: number) => position.getY(iz * verts + ix);
+  const a = heightAt(x0, z0) * (1 - tx) + heightAt(x0 + 1, z0) * tx;
+  const b = heightAt(x0, z0 + 1) * (1 - tx) + heightAt(x0 + 1, z0 + 1) * tx;
+  const meshY = a * (1 - tz) + b * tz;
+  return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
+}
+
+function groundY(x: number, z: number) {
+  if (!state) return 0;
+  return Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
+}
+
+function standOnGround() {
+  player.y = groundY(player.x, player.z);
+}
+
+function resetMapView() {
+  mapPan = { x: 0, z: 0 };
+  mapScale = 0.65;
+  drawMap();
+}
+
+function updateCamera() {
+  const eye = 1.62;
+  avatar.visible = rig.mode === "third" && !renderer.xr.isPresenting;
+  avatar.position.set(player.x - origin.x, player.y, player.z - origin.z);
+  avatar.rotation.y = player.yaw;
+  if (renderer.xr.isPresenting) {
+    avatar.visible = false;
+    return;
+  }
+  xrRig.position.set(0, 0, 0);
+  xrRig.rotation.set(0, 0, 0);
+  if (rig.mode === "first") {
+    camera.position.set(player.x - origin.x, player.y + eye, player.z - origin.z);
+    camera.rotation.set(player.pitch, player.yaw, 0, "YXZ");
+  } else {
+    const dist = rig.distance;
+    const yaw = player.yaw + rig.azimuth;
+    const cx = player.x - origin.x + Math.sin(yaw) * dist + Math.cos(player.yaw) * rig.shoulder;
+    const cz = player.z - origin.z + Math.cos(yaw) * dist - Math.sin(player.yaw) * rig.shoulder;
+    const cy = player.y + eye + rig.elevation * 2.4;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(player.x - origin.x, player.y + 1.35, player.z - origin.z);
+  }
+}
+
+function sizeMapCanvas(map: HTMLCanvasElement) {
+  const cssWidth = Math.round(map.getBoundingClientRect().width || map.clientWidth || 0);
+  if (cssWidth < 8) return false;
+  const cssHeight = Math.max(8, Math.round(cssWidth * 420 / 640));
+  if (map.width !== cssWidth || map.height !== cssHeight) {
+    map.width = cssWidth;
+    map.height = cssHeight;
+  }
+  map.style.height = `${cssHeight}px`;
+  return true;
+}
+
+function drawMap() {
+  if (!state) return;
+  const map = $("jump-map") as HTMLCanvasElement;
+  if (!sizeMapCanvas(map)) {
+    if (mapDrawTries < 40) {
+      mapDrawTries += 1;
+      requestAnimationFrame(() => drawMap());
+    }
+    return;
+  }
+  mapDrawTries = 0;
+  const ctx = map.getContext("2d");
+  if (!ctx) return;
+  const w = map.width;
+  const h = map.height;
+  if (w < 2 || h < 2) return;
+  const image = ctx.createImageData(w, h);
+  const span = 280 / mapScale;
+  const waterLevel = state.biomeRules.waterLevel;
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      const wx = mapPan.x + ((px / w) - 0.5) * span;
+      const wz = mapPan.z + ((py / h) - 0.5) * span;
+      const info = biomeAt(wx, wz, state.biomeRules, deltas);
+      let r = 13, g = 61, b = 110;
+      if (mapView === "satellite") {
+        if (info.biome === "water") {
+          const deep = info.height < waterLevel - 2.2;
+          r = deep ? 13 : 31; g = deep ? 61 : 143; b = deep ? 110 : 154;
+        } else if (info.biome === "sand") { r = 226; g = 201; b = 138; }
+        else if (info.biome === "grass") { r = 111; g = 154; b = 74; }
+        else if (info.biome === "forest") { r = 44; g = 90; b = 52; }
+        else if (info.biome === "alpine" || info.biome === "rock") { r = 125; g = 117; b = 108; }
+        else if (info.biome === "snow") { r = 238; g = 243; b = 247; }
+        else { r = 90; g = 120; b = 70; }
+      } else if (mapView === "terrain") {
+        const t = THREE.MathUtils.clamp((info.height + 4) / 60, 0, 1);
+        r = 40 + t * 180; g = 70 + t * 80; b = 50 + (1 - t) * 40;
+        if (info.biome === "water") { r = 20; g = 80; b = 130; }
+      } else if (info.biome === "water") {
+        r = 110; g = 160; b = 190;
+      } else {
+        r = 228; g = 220; b = 200;
+      }
+      const i = (py * w + px) * 4;
+      image.data[i] = r;
+      image.data[i + 1] = g;
+      image.data[i + 2] = b;
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  if (mapView === "terrain") {
+    ctx.strokeStyle = "rgba(255,255,255,0.25)";
+    ctx.beginPath();
+    for (let py = 0; py < h; py += 8) {
+      for (let px = 0; px < w; px += 8) {
+        const wx = mapPan.x + ((px / w) - 0.5) * span;
+        const wz = mapPan.z + ((py / h) - 0.5) * span;
+        const h0 = sampleHeight(wx, wz, state.biomeRules, deltas);
+        if (Math.abs(h0 % 4) < 0.35) ctx.rect(px, py, 1.5, 1.5);
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#4aa3d8";
+    for (const path of waterPaths) {
+      for (const p of path.points) {
+        const px = ((p.x - mapPan.x) / span + 0.5) * w;
+        const py = ((p.z - mapPan.z) / span + 0.5) * h;
+        ctx.fillRect(px, py, 2, 2);
+      }
+    }
+  }
+  if (mapView === "street") {
+    ctx.fillStyle = "#8a3b2a";
+    for (const mark of state.landmarks) {
+      const px = ((mark.position.x - mapPan.x) / span + 0.5) * w;
+      const py = ((mark.position.z - mapPan.z) / span + 0.5) * h;
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#222";
+      ctx.fillText(mark.name, px + 6, py - 4);
+      ctx.fillStyle = "#8a3b2a";
+    }
+  }
+  const px = ((player.x - mapPan.x) / span + 0.5) * w;
+  const py = ((player.z - mapPan.z) / span + 0.5) * h;
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(-player.yaw);
+  ctx.fillStyle = "#f4d27a";
+  ctx.beginPath();
+  ctx.moveTo(0, -8);
+  ctx.lineTo(5, 6);
+  ctx.lineTo(0, 3);
+  ctx.lineTo(-5, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function teleportTo(x: number, z: number) {
+  player.x = x;
+  player.z = z;
+  standOnGround();
+  mapPan = { x, z };
+  maybeShiftOrigin();
+  refreshChunks();
+}
+
+function pick(event: PointerEvent) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...terrainGroup.children], true);
+  return hits[0] ?? null;
+}
+
+function worldFromHit(hit: THREE.Intersection): Vec3 {
+  return { x: hit.point.x + origin.x, y: hit.point.y, z: hit.point.z + origin.z };
+}
+
+async function handleBuildClick(event: PointerEvent) {
+  if (!state || role === "visitor" || mode !== "building") return;
+  const hit = pick(event);
+  if (!hit) return;
+  const point = worldFromHit(hit);
+  if (tool === "select") {
+    let obj: THREE.Object3D | null = hit.object;
+    while (obj && !obj.userData.objectId) obj = obj.parent;
+    selectedId = obj?.userData.objectId ?? null;
+    return;
+  }
+  if (tool === "place") {
+    const templateId = ($("template-select") as HTMLSelectElement).value;
+    const y = groundY(point.x, point.z);
+    const x = snapGrid ? Math.round(point.x) : point.x;
+    const z = snapGrid ? Math.round(point.z) : point.z;
+    await api("/api/objects", { templateId, position: { x, y, z } });
+    return;
+  }
+  if (tool === "raise" || tool === "lower" || tool === "smooth") {
+    await api("/api/terrain/sculpt", { x: point.x, z: point.z, radius: 6, amount: 1.3, mode: tool });
+    return;
+  }
+  if (tool === "paint") {
+    await api("/api/terrain/paint", { x: point.x, z: point.z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+    return;
+  }
+  if (tool === "water") {
+    await api("/api/water", { x: point.x, z: point.z, flow: 1 });
+    return;
+  }
+  if (tool === "speak") {
+    speakPoint = { x: point.x, y: groundY(point.x, point.z), z: point.z };
+    $("speak-status").textContent = `Target ${speakPoint.x.toFixed(1)}, ${speakPoint.y.toFixed(1)}, ${speakPoint.z.toFixed(1)}`;
+    startSpeech();
+  }
+}
+
+function startSpeech() {
+  const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void }; SpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).SpeechRecognition
+    ?? (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).webkitSpeechRecognition;
+  if (!Speech) return;
+  const rec = new Speech();
+  rec.lang = "en-US";
+  rec.onresult = (event) => {
+    ($("speak-text") as HTMLTextAreaElement).value = event.results[0][0].transcript;
+  };
+  rec.start();
+}
+
+async function interactPlay(event: PointerEvent) {
+  if (mode !== "playing" || !state) return;
+  const hit = pick(event);
+  if (!hit) return;
+  let obj: THREE.Object3D | null = hit.object;
+  while (obj && !obj.userData.objectId) obj = obj.parent;
+  const id = obj?.userData.objectId as string | undefined;
+  if (!id) return;
+  const object = state.objects.find((item) => item.id === id);
+  if (!object) return;
+  await audio.unlock();
+  if (object.templateId === "door") {
+    await api("/api/objects/update", { id, patch: { props: { ...object.props, open: !object.props.open } } });
+    audio.ping(object.position.x, object.position.y, object.position.z, 220);
+  } else if (object.templateId === "switch" || object.templateId === "lantern") {
+    const lantern = state.objects.find((item) => item.templateId === "lantern");
+    if (lantern) {
+      await api("/api/objects/update", { id: lantern.id, patch: { props: { ...lantern.props, on: lantern.props.on === false } } });
+    }
+    audio.ping(object.position.x, object.position.y, object.position.z, 520);
+  } else if (object.templateId === "crate") {
+    await api("/api/objects/move", { id, position: { ...object.position, x: object.position.x + 0.4 } });
+  }
+}
+
+function connectSocket() {
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
+  socket.onopen = () => {
+    socketRetryMs = 1000;
+    setStatus("Live sync");
+    sendPose(true);
+  };
+  socket.onclose = () => {
+    setStatus("Polling");
+    window.clearTimeout(socketRetryTimer);
+    socketRetryTimer = window.setTimeout(connectSocket, socketRetryMs);
+    socketRetryMs = Math.min(8000, socketRetryMs * 2);
+  };
+  socket.onerror = () => {
+    setStatus("Polling");
+  };
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.type === "hello" || message.state) {
+      applyState(message.state, message.waterPaths);
+    }
+    if (message.type === "world" && message.state) applyState(message.state);
+    if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
+    if (message.vrControllerConfig) applyVrControllerConfig(message.vrControllerConfig);
+    if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
+    if (message.type === "presence") $("status-presence").textContent = `${message.presence.length} here`;
+    if (message.type === "capture") {
+      renderer.render(scene, camera);
+      socket?.send(JSON.stringify({ type: "capture-result", requestId: message.requestId, imageDataUrl: canvas.toDataURL("image/jpeg", 0.7) }));
+    }
+  };
+}
+
+let worldPreview: WorldPreview | null = null;
+let selectedWorldId = "";
+
+function captureThumb(): string {
+  renderer.render(scene, camera);
+  return canvas.toDataURL("image/jpeg", 0.55);
+}
+
+let lastAtmosphereAt = 0;
+let lastLightning = 0;
+
+async function renderGrants() {
+  const list = $("grant-list");
+  list.hidden = false;
+  list.replaceChildren();
+  const title = document.createElement("p");
+  title.textContent = "Co-builders";
+  list.append(title);
+  try {
+    const data = await api("/api/grants");
+    const grants = (data.grants as Array<{ sub: string; role: string }>).filter((item) => item.role === "cobuilder");
+    if (!grants.length) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = "No co-builders yet.";
+      list.append(empty);
+      return;
+    }
+    for (const grant of grants) {
+      const row = document.createElement("p");
+      const label = document.createElement("span");
+      label.textContent = grant.sub;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.onclick = async () => {
+        await api("/api/grants", { sub: grant.sub }, "DELETE");
+        await renderGrants();
+      };
+      row.append(label, remove);
+      list.append(row);
+    }
+  } catch {
+    const failed = document.createElement("p");
+    failed.className = "hint";
+    failed.textContent = "Could not load co-builders.";
+    list.append(failed);
+  }
+}
+
+async function enterActiveWorld() {
+  const world = await api("/api/world");
+  applyState(world, world.waterPaths);
+  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
+  if (spawn) {
+    player.x = spawn.position.x;
+    player.z = spawn.position.z;
+  }
+  standOnGround();
+  player.yaw = Math.PI;
+  player.pitch = -0.12;
+  resetMapView();
+  sendPose(true);
+}
+
+async function openWorldManager() {
+  const data = await api("/api/worlds");
+  selectedWorldId = data.activeId;
+  renderWorldGallery(data.worlds, data.activeId);
+  const manager = $("world-manager") as HTMLDialogElement;
+  if (!manager.open) manager.showModal();
+  if (!worldPreview) worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement);
+  await showWorldPreview(selectedWorldId);
+}
+
+async function showWorldPreview(id: string) {
+  const state = await api(`/api/worlds/preview?id=${encodeURIComponent(id)}`);
+  worldPreview?.show(state);
+  $("world-preview-label").textContent = `${state.worldName ?? "World"} · ${state.objects?.length ?? 0} objects`;
+}
+
+function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: string; updatedAt: string; thumbnail: string | null; objectCount: number }>, activeId: string) {
+  const gallery = $("world-gallery");
+  gallery.replaceChildren();
+  for (const world of worlds) {
+    const card = document.createElement("article");
+    card.className = `world-card${world.id === selectedWorldId ? " active" : ""}`;
+    if (world.thumbnail?.startsWith("data:image/")) {
+      const img = document.createElement("img");
+      img.src = world.thumbnail;
+      img.alt = "";
+      card.append(img);
+    } else {
+      const fallback = document.createElement("div");
+      fallback.className = "world-fallback";
+      card.append(fallback);
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const title = document.createElement("h3");
+    title.textContent = world.name;
+    const info = document.createElement("p");
+    info.textContent = `${world.preset} · ${world.objectCount} objects · ${new Date(world.updatedAt).toLocaleString()}`;
+    const actions = document.createElement("div");
+    actions.className = "world-actions";
+    if (owner) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open";
+      open.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/open", { id: world.id });
+        await enterActiveWorld();
+        ($("world-manager") as HTMLDialogElement).close();
+      };
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.textContent = "Rename";
+      rename.onclick = async (event) => {
+        event.stopPropagation();
+        const name = prompt("Rename world", world.name);
+        if (!name) return;
+        await api("/api/worlds/rename", { id: world.id, name });
+        await openWorldManager();
+      };
+      const dup = document.createElement("button");
+      dup.type = "button";
+      dup.textContent = "Duplicate";
+      dup.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/duplicate", { id: world.id });
+        await openWorldManager();
+      };
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Delete";
+      del.onclick = async (event) => {
+        event.stopPropagation();
+        if (!confirm(`Delete ${world.name}?`)) return;
+        await api("/api/worlds/delete", { id: world.id });
+        await openWorldManager();
+      };
+      actions.append(open, rename, dup, del);
+    }
+    meta.append(title, info, actions);
+    card.append(meta);
+    card.onclick = async () => {
+      selectedWorldId = world.id;
+      renderWorldGallery(worlds, activeId);
+      await showWorldPreview(world.id);
+    };
+    gallery.append(card);
+  }
+}
+
+async function closeWorld() {
+  if (!owner) {
+    await openWorldManager();
+    return;
+  }
+  await api("/api/worlds/close", { thumbnail: captureThumb() });
+  await openWorldManager();
+}
+
+async function boot() {
+  $("version-badge").textContent = `v${APP_VERSION}`;
+  $("mcp-url").textContent = `${location.origin}/mcp`;
+  const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
+  role = session.role;
+  owner = session.owner === true;
+  document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
+  ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
+  ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
+  ($("new-world-form") as HTMLFormElement).hidden = !owner;
+  const version = await api("/api/version");
+  $("version-badge").textContent = `v${version.version}`;
+  const world = await api("/api/world");
+  applyState(world, world.waterPaths);
+  try {
+    applyVrControllerConfig(await api("/api/vr-controller-config"));
+  } catch {
+    applyVrControllerConfig(defaultVrControllerConfig());
+  }
+  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
+  if (spawn) {
+    player.x = spawn.position.x;
+    player.z = spawn.position.z;
+  }
+  standOnGround();
+  player.yaw = Math.PI;
+  player.pitch = -0.12;
+  rig.azimuth = 0.18;
+  rig.distance = mobile ? 5.6 : 4.6;
+  resetMapView();
+  const prefs = await api("/api/prefs");
+  rig = { ...defaultCameraRig(), ...prefs, mode: "third" };
+  document.body.classList.toggle("third", true);
+  $("camera-toggle").textContent = "3rd Person";
+  avatar.visible = true;
+  syncRigInputs();
+  const notes = await api("/api/release-notes");
+  $("notes-body").textContent = notes.markdown;
+  const mcp = await api("/api/mcp-info");
+  $("mcp-auth-state").textContent = mcp.auth === "bearer"
+    ? "The MCP bearer token is configured server-side in app secrets and is never sent to the browser."
+    : "Local/dev mode: MCP is open on this origin.";
+  if (session.owner) await renderGrants();
+  connectSocket();
+  bindMoveRing();
+  bindInteractBar();
+  const pollWorld = async () => {
+    try {
+      let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
+      try {
+        revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
+      } catch {
+        revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}`);
+      }
+      const changed = !state || revision?.revision !== state.revision || revision?.updatedAt !== lastWorldStamp || revision?.activeWorldId !== state.worldId;
+      lastWorldStamp = revision?.updatedAt ?? lastWorldStamp;
+      if (changed) {
+        const world = await api("/api/world");
+        applyState(world, world.waterPaths, true);
+      }
+      applyPeers((revision?.peers ?? []) as never[]);
+      if (revision?.vrControllerConfig) applyVrControllerConfig(revision.vrControllerConfig);
+    } catch {
+      try {
+        const world = await api("/api/world");
+        if (!state || world.revision !== state.revision || world.worldId !== state.worldId) {
+          applyState(world, world.waterPaths, true);
+        }
+      } catch {
+        // polling keeps the open scene current when sockets are unavailable
+      }
+    }
+    sendPose(true);
+  };
+  setInterval(() => {
+    const socketDown = !socket || socket.readyState !== WebSocket.OPEN;
+    if (socketDown || renderer.xr.isPresenting) void pollWorld();
+    else void pollWorld();
+  }, 1000);
+  void pollWorld();
+}
+
+function setPanelCollapsed(id: string, collapsed: boolean) {
+  const panel = $(id);
+  panel.classList.toggle("collapsed", collapsed);
+  const button = panel.querySelector<HTMLButtonElement>("[data-collapse]");
+  if (button) {
+    button.textContent = collapsed ? "Expand" : "Collapse";
+    button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
+}
+
+function syncRigInputs() {
+  ($("rig-azimuth") as HTMLInputElement).value = String(rig.azimuth);
+  ($("rig-elevation") as HTMLInputElement).value = String(rig.elevation);
+  ($("rig-shoulder") as HTMLInputElement).value = String(rig.shoulder);
+  ($("rig-distance") as HTMLInputElement).value = String(rig.distance);
+}
+
+function bindUi() {
+  $("mode-toggle").onclick = () => {
+    mode = mode === "building" ? "playing" : "building";
+    document.body.classList.toggle("playing", mode === "playing");
+    $("mode-toggle").textContent = mode === "building" ? "Building" : "Playing";
+    $("status-mode").textContent = mode === "building" ? "Building" : "Playing";
+  };
+  $("camera-toggle").onclick = async () => {
+    rig.mode = rig.mode === "first" ? "third" : "first";
+    document.body.classList.toggle("third", rig.mode === "third");
+    $("camera-toggle").textContent = rig.mode === "first" ? "1st Person" : "3rd Person";
+    if (rig.mode === "third" && mobile) setPanelCollapsed("camera-panel", true);
+    avatar.visible = rig.mode === "third";
+    await api("/api/prefs", { rig });
+  };
+  document.querySelectorAll<HTMLButtonElement>("[data-collapse]").forEach((button) => {
+    button.onclick = () => {
+      const id = button.dataset.collapse!;
+      const panel = $(id);
+      const collapsed = !panel.classList.contains("collapsed");
+      setPanelCollapsed(id, collapsed);
+      if (id === "map-card" && !collapsed) resetMapView();
+    };
+  });
+  document.body.classList.add("map-open");
+  setPanelCollapsed("map-card", false);
+  requestAnimationFrame(() => resetMapView());
+  if (mobile) {
+    setPanelCollapsed("build-panel", true);
+    setPanelCollapsed("comfort-panel", true);
+    setPanelCollapsed("camera-panel", true);
+  }
+  $("btn-vr").onclick = async () => {
+    if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
+    xrLocalFloor = true;
+    renderer.xr.setReferenceSpaceType("local-floor");
+    try {
+      await renderer.xr.setSession(session);
+    } catch {
+      xrLocalFloor = false;
+      renderer.xr.setReferenceSpaceType("local");
+      await renderer.xr.setSession(session);
+    }
+  };
+  $("btn-ar").onclick = async () => {
+    if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    const session = await navigator.xr.requestSession("immersive-ar", { optionalFeatures: ["local-floor", "anchors"] });
+    scene.background = null;
+    renderer.setClearColor(0x000000, 0);
+    sky.visible = false;
+    await renderer.xr.setSession(session);
+    session.addEventListener("end", () => {
+      sky.visible = true;
+      renderer.setClearColor(0x000000, 1);
+    });
+  };
+  $("btn-mute").onclick = async () => {
+    await audio.unlock();
+    audio.setMuted(!audio.muted);
+    $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
+  };
+  $("btn-worlds").onclick = () => openWorldManager();
+  $("btn-worlds-close").onclick = () => {
+    ($("world-manager") as HTMLDialogElement).close();
+  };
+  $("btn-close-world").onclick = () => closeWorld();
+  $("new-world-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!owner) return;
+    const name = ($("new-world-name") as HTMLInputElement).value;
+    const preset = ($("new-world-preset") as HTMLSelectElement).value;
+    await api("/api/worlds", { name, preset });
+    await enterActiveWorld();
+    ($("world-manager") as HTMLDialogElement).close();
+  });
+  $("btn-map").onclick = () => {
+    document.body.classList.toggle("map-open");
+    if (document.body.classList.contains("map-open")) {
+      setPanelCollapsed("map-card", false);
+      resetMapView();
+    }
+  };
+  $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
+  $("btn-notes").onclick = () => {
+    const dialog = $("notes-dialog") as HTMLDialogElement;
+    if (!dialog.open) dialog.showModal();
+  };
+  $("btn-share").onclick = async () => {
+    const inviteInfo = await api("/api/invites", { role: "visitor" });
+    const url = `${location.origin}${location.pathname}?invite=${encodeURIComponent(inviteInfo.token)}`;
+    await navigator.clipboard.writeText(url).catch(() => undefined);
+    $("btn-share").textContent = "Visitor link copied";
+  };
+  document.querySelectorAll("[data-map]").forEach((button) => {
+    button.addEventListener("click", () => {
+      mapView = (button as HTMLElement).dataset.map as MapView;
+      document.querySelectorAll("[data-map]").forEach((item) => item.classList.toggle("active", item === button));
+      drawMap();
+    });
+  });
+  document.querySelectorAll("[data-tool]").forEach((button) => {
+    button.addEventListener("click", () => {
+      tool = (button as HTMLElement).dataset.tool as Tool;
+      document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", item === button));
+    });
+  });
+  $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
+  $("map-zoom-out").onclick = () => { mapScale = Math.max(0.25, mapScale / 1.25); drawMap(); };
+  $("map-center").onclick = () => resetMapView();
+  $("btn-undo").onclick = () => api("/api/undo");
+  $("btn-redo").onclick = () => api("/api/redo");
+  $("btn-snapshot").onclick = () => api("/api/snapshots", { name: `Snapshot ${new Date().toLocaleTimeString()}` });
+  $("btn-dup").onclick = async () => {
+    const object = state?.objects.find((item) => item.id === selectedId);
+    if (!object) return;
+    await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
+  };
+  $("btn-del").onclick = async () => { if (selectedId) await api("/api/objects/delete", { id: selectedId }); };
+  $("btn-snap").onclick = () => { snapGrid = !snapGrid; $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move"; };
+  $("btn-ground").onclick = async () => {
+    const object = state?.objects.find((item) => item.id === selectedId);
+    if (!object) return;
+    await api("/api/objects/move", { id: object.id, position: { ...object.position, y: groundY(object.position.x, object.position.z) } });
+  };
+  $("btn-queue-speak").onclick = async () => {
+    const text = ($("speak-text") as HTMLTextAreaElement).value.trim();
+    const position = speakPoint ?? { x: player.x, y: player.y, z: player.z };
+    if (!text) return;
+    await api("/api/build-requests", { text, position });
+    $("speak-status").textContent = "Build request queued for Grok.";
+  };
+  for (const id of ["rig-azimuth", "rig-elevation", "rig-shoulder", "rig-distance"]) {
+    $(id).addEventListener("input", async () => {
+      rig.azimuth = Number(($("rig-azimuth") as HTMLInputElement).value);
+      rig.elevation = Number(($("rig-elevation") as HTMLInputElement).value);
+      rig.shoulder = Number(($("rig-shoulder") as HTMLInputElement).value);
+      rig.distance = Number(($("rig-distance") as HTMLInputElement).value);
+      await api("/api/prefs", { user: userKey, rig });
+    });
+  }
+  $("comfort-vignette").addEventListener("change", () => {
+    $("vignette").hidden = !($("comfort-vignette") as HTMLInputElement).checked;
+  });
+  $("turn-mode").addEventListener("change", () => { turnMode = ($("turn-mode") as HTMLSelectElement).value as "smooth" | "snap"; });
+  $("loco-mode").addEventListener("change", () => { loco = ($("loco-mode") as HTMLSelectElement).value as typeof loco; });
+
+  const map = $("jump-map") as HTMLCanvasElement;
+  map.addEventListener("pointerdown", (event) => {
+    const rect = map.getBoundingClientRect();
+    const span = 280 / mapScale;
+    const x = mapPan.x + ((event.clientX - rect.left) / rect.width - 0.5) * span;
+    const z = mapPan.z + ((event.clientY - rect.top) / rect.height - 0.5) * span;
+    $("map-coords").textContent = `${x.toFixed(1)}, ${z.toFixed(1)}`;
+    teleportTo(x, z);
+  });
+
+  canvas.addEventListener("pointerdown", async (event) => {
+    await audio.unlock();
+    if (consumeDoubleTap(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    dragging = true;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    const physicsClick = mode === "playing" || interact === "blast" || interact === "slash" || interact === "heat" || interact === "grab" || interact === "throw";
+    if (physicsClick && await handlePhysicsClick(event.clientX, event.clientY)) return;
+    if (mode === "playing") await interactPlay(event);
+    else if (tool !== "select" || event.shiftKey) await handleBuildClick(event);
+    else await handleBuildClick(event);
+  });
+  canvas.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    moveToScreen(event.clientX, event.clientY);
+  });
+  canvas.addEventListener("pointermove", async (event) => {
+    if (!dragging) return;
+    const dx = event.clientX - lastPointer.x;
+    const dy = event.clientY - lastPointer.y;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    if (mode === "building" && selectedId && tool === "select" && event.buttons === 1 && !event.altKey) {
+      const object = state?.objects.find((item) => item.id === selectedId);
+      if (object) {
+        const next = {
+          x: object.position.x + dx * 0.03,
+          y: object.position.y,
+          z: object.position.z + dy * 0.03,
+        };
+        if (snapGrid) {
+          next.x = Math.round(next.x);
+          next.z = Math.round(next.z);
+        }
+        next.y = groundY(next.x, next.z);
+        await api("/api/objects/move", { id: object.id, position: next });
+      }
+      return;
+    }
+    player.yaw -= dx * 0.005;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.005, -1.2, 1.2);
+  });
+  canvas.addEventListener("pointerup", () => { dragging = false; });
+  canvas.addEventListener("wheel", (event) => {
+    if (rig.mode === "third") {
+      rig.distance = THREE.MathUtils.clamp(rig.distance + event.deltaY * 0.01, 1.5, 12);
+    }
+  }, { passive: true });
+}
+
+function tickMove(dt: number) {
+  if (glide) {
+    const t = Math.min(1, (performance.now() - glide.start) / 300);
+    player.x = glide.fromX + (glide.toX - glide.fromX) * t;
+    player.z = glide.fromZ + (glide.toZ - glide.fromZ) * t;
+    if (t >= 1) {
+      glide = null;
+      sendPose(true);
+    }
+  }
+  const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt;
+  let forward = 0;
+  let strafe = 0;
+  if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
+  if (keys.has("KeyS") || keys.has("ArrowDown")) forward -= 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
+  forward += -stick.y;
+  strafe += stick.x;
+  if (keys.has("KeyQ")) player.yaw += (turnMode === "snap" ? 0 : 1.6) * dt;
+  if (keys.has("KeyE")) player.yaw -= (turnMode === "snap" ? 0 : 1.6) * dt;
+  if (forward || strafe) {
+    player.x += (-Math.sin(player.yaw) * forward + Math.cos(player.yaw) * strafe) * speed;
+    player.z += (-Math.cos(player.yaw) * forward - Math.sin(player.yaw) * strafe) * speed;
+  }
+  avatar.userData.moving = Boolean(forward || strafe || glide);
+  avatar.userData.speed = Math.hypot(forward, strafe) * (speed / Math.max(dt, 0.001));
+  if (!renderer.xr.isPresenting && (loco !== "fly" || mode === "playing")) standOnGround();
+  else if (keys.has("Space")) player.y += speed;
+  else if (keys.has("ShiftLeft")) player.y -= speed;
+  maybeShiftOrigin();
+  if (!renderer.xr.isPresenting) {
+    const pos = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+    if ($("status-pos").textContent !== pos) $("status-pos").textContent = pos;
+  }
+}
+
+addEventListener("keydown", (event) => {
+  keys.add(event.code);
+  if (event.code === "KeyQ" && turnMode === "snap") player.yaw += Math.PI / 6;
+  if (event.code === "KeyE" && turnMode === "snap") player.yaw -= Math.PI / 6;
+});
+addEventListener("keyup", (event) => keys.delete(event.code));
+addEventListener("resize", resizeRenderer);
+window.visualViewport?.addEventListener("resize", resizeRenderer);
+new ResizeObserver(resizeRenderer).observe(document.documentElement);
+resizeRenderer();
+
+const xrSystem = createXrSystem({
+  renderer,
+  scene,
+  camera,
+  xrRig,
+  terrainGroup,
+  objectGroup,
+  getMode: () => mode,
+  setMode: (next) => {
+    mode = next;
+    document.body.classList.toggle("playing", mode === "playing");
+    $("mode-toggle").textContent = mode === "building" ? "Building" : "Playing";
+    $("status-mode").textContent = mode === "building" ? "Building" : "Playing";
+  },
+  getTool: () => tool,
+  setTool: (next) => {
+    tool = next;
+    document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", (item as HTMLElement).dataset.tool === next));
+  },
+  getPlayer: () => player,
+  setPlayer: (patch) => {
+    Object.assign(player, patch);
+  },
+  getOrigin: () => origin,
+  groundY,
+  getTurnMode: () => turnMode,
+  getLoco: () => loco,
+  getBuildMode: () => mode,
+  isBuildingFly: () => loco === "fly" && mode === "building",
+  comfortVignette: () => ($("comfort-vignette") as HTMLInputElement).checked,
+  setVignette: (on) => {
+    $("vignette").hidden = !on;
+  },
+  canWrite: () => role !== "visitor",
+  templates: () => state?.templates.map((item) => ({ id: item.id, name: item.name })) ?? [],
+  paints: () => ["grass", "rock", "snow", "sand", "asphalt"],
+  getTemplateId: () => ($("template-select") as HTMLSelectElement).value,
+  setTemplateId: (id) => {
+    ($("template-select") as HTMLSelectElement).value = id;
+  },
+  getPaint: () => ($("paint-select") as HTMLSelectElement).value,
+  setPaint: (paint) => {
+    ($("paint-select") as HTMLSelectElement).value = paint;
+  },
+  snapGrid: () => snapGrid,
+  toggleSnap: () => {
+    snapGrid = !snapGrid;
+  },
+  selectedId: () => selectedId,
+  setSelectedId: (id) => {
+    selectedId = id;
+  },
+  applyTool: async (point) => {
+    if (!state || role === "visitor") return;
+    const originNow = origin;
+    const x = point.x + originNow.x;
+    const z = point.z + originNow.z;
+    if (tool === "place") {
+      const px = snapGrid ? Math.round(x) : x;
+      const pz = snapGrid ? Math.round(z) : z;
+      await api("/api/objects", { templateId: ($("template-select") as HTMLSelectElement).value, position: { x: px, y: groundY(px, pz), z: pz } });
+    } else if (tool === "raise" || tool === "lower" || tool === "smooth") {
+      await api("/api/terrain/sculpt", { x, z, radius: 6, amount: 1.3, mode: tool });
+    } else if (tool === "paint") {
+      await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+    } else if (tool === "water") {
+      await api("/api/water", { x, z, flow: 1 });
+    }
+  },
+  applyForce: (id, kind, force) => applyInteract(id, kind, force),
+  restoreWorld: async () => {
+    if (role === "visitor") return;
+    await api("/api/physics/restore", {});
+    const world = await api("/api/world");
+    applyState(world, world.waterPaths, true);
+  },
+  isGrabbable: (id) => {
+    const object = state?.objects.find((item) => item.id === id);
+    return object?.props.grabbable === true || object?.templateId === "crate" || object?.templateId === "granite-rock";
+  },
+  interactRoots: () => [christmasGroup, vegGroup],
+  raycastGround: (ox, oy, oz, dx, dy, dz) => {
+    for (let step = 1; step <= 48; step += 1) {
+      const dist = step * 0.45;
+      const x = ox + dx * dist;
+      const y = oy + dy * dist;
+      const z = oz + dz * dist;
+      const ground = groundY(x + origin.x, z + origin.z);
+      if (y <= ground + 0.08) return { x, y: ground, z, distance: dist };
+    }
+    return null;
+  },
+  localFloor: () => xrLocalFloor,
+  playInteract: async (id) => {
+    const object = state?.objects.find((item) => item.id === id);
+    if (!object) return;
+    if (object.templateId === "door") {
+      await api("/api/objects/update", { id, patch: { props: { ...object.props, open: !object.props.open } } });
+    } else if (object.templateId === "switch" || object.templateId === "lantern") {
+      const lantern = state?.objects.find((item) => item.templateId === "lantern");
+      if (lantern) await api("/api/objects/update", { id: lantern.id, patch: { props: { ...lantern.props, on: lantern.props.on === false } } });
+    } else if (object.templateId === "crate") {
+      await api("/api/objects/move", { id, position: { ...object.position, x: object.position.x + 0.4 } });
+    } else {
+      await applyInteract(id, "punch", 16);
+    }
+  },
+  moveSelected: async (position) => {
+    if (!selectedId) return;
+    await api("/api/objects/move", { id: selectedId, position });
+  },
+  duplicateSelected: async () => {
+    const object = state?.objects.find((item) => item.id === selectedId);
+    if (!object) return;
+    await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
+  },
+  deleteSelected: async () => {
+    if (selectedId) await api("/api/objects/delete", { id: selectedId });
+  },
+  undo: async () => {
+    await api("/api/undo", {});
+  },
+  redo: async () => {
+    await api("/api/redo", {});
+  },
+  cycleWorld: async () => {
+    if (!owner) return;
+    const data = await api("/api/worlds");
+    const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
+    const next = data.worlds[(index + 1) % data.worlds.length];
+    if (!next) return;
+    await api("/api/worlds/open", { id: next.id });
+    await enterActiveWorld();
+  },
+  setSpeakPoint: (point) => {
+    speakPoint = point;
+    $("speak-status").textContent = `Target ${point.x.toFixed(1)}, ${point.y.toFixed(1)}, ${point.z.toFixed(1)}`;
+    startSpeech();
+  },
+});
+
+function applyVrControllerConfig(raw: unknown) {
+  const next = normalizeVrControllerConfig(raw, vrControllerConfig.updatedAt);
+  if (next.updatedAt === vrControllerConfig.updatedAt && vrControllerConfig.updatedAt !== 0) return;
+  vrControllerConfig = next;
+  xrSystem.setVrConfig(next);
+}
+
+let last = performance.now();
+let mapTimer = 0;
+let lastChunk = "";
+let poseTimer = 0;
+const knownObjects = new Set<string>();
+
+const presenceId = sessionStorage.getItem("qxr-client") || crypto.randomUUID();
+sessionStorage.setItem("qxr-client", presenceId);
+
+function deviceLabel(): string {
+  const ua = navigator.userAgent;
+  if (/Quest|OculusBrowser/i.test(ua) || navigator.xr) {
+    if (/Quest|OculusBrowser/i.test(ua)) return "Quest 3";
+  }
+  if (/iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/iPhone/i.test(ua)) return "iPhone";
+  return "Desktop";
+}
+
+function accentFor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 33 + id.charCodeAt(i)) >>> 0;
+  const hue = hash % 360;
+  return `hsl(${hue} 42% 42%)`;
+}
+
+function accentHex(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 33 + id.charCodeAt(i)) >>> 0;
+  return `#${(hash & 0xffffff).toString(16).padStart(6, "0")}`;
+}
+
+type PeerPose = {
+  clientId: string;
+  name: string;
+  device: string;
+  accent: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  updatedAt: number;
+};
+
+const peers = new Map<string, {
+  avatar: THREE.Group;
+  label: THREE.Sprite;
+  from: PeerPose;
+  to: PeerPose;
+  receivedAt: number;
+  lastX: number;
+  lastZ: number;
+}>();
+
+function namePill(text: string, accent: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "rgba(12,16,22,0.72)";
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 48, 18);
+  ctx.fill();
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(36, 32, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#f4f7fb";
+  ctx.font = "600 26px sans-serif";
+  ctx.fillText(text.slice(0, 16), 54, 40);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+  sprite.scale.set(1.4, 0.35, 1);
+  sprite.position.y = 2.05;
+  return sprite;
+}
+
+function applyPeers(list: PeerPose[]) {
+  const seen = new Set(list.map((peer) => peer.clientId));
+  for (const [id, peer] of peers) {
+    if (seen.has(id)) continue;
+    peerGroup.remove(peer.avatar);
+    peers.delete(id);
+  }
+  for (const pose of list) {
+    const existing = peers.get(pose.clientId);
+    if (!existing) {
+      const remote = createCharacter(pose.accent || accentHex(pose.clientId));
+      const label = namePill(pose.name || pose.device, pose.accent || accentHex(pose.clientId));
+      remote.add(label);
+      peerGroup.add(remote);
+      peers.set(pose.clientId, { avatar: remote, label, from: pose, to: pose, receivedAt: performance.now(), lastX: pose.x, lastZ: pose.z });
+      continue;
+    }
+    existing.from = {
+      ...existing.to,
+      x: existing.avatar.position.x + origin.x,
+      y: existing.avatar.position.y,
+      z: existing.avatar.position.z + origin.z,
+      yaw: existing.avatar.rotation.y,
+    };
+    existing.to = pose;
+    existing.receivedAt = performance.now();
+  }
+  $("status-presence").textContent = `${peers.size + 1} here`;
+}
+
+function lerpAngle(from: number, to: number, t: number): number {
+  let delta = to - from;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return from + delta * t;
+}
+
+function updatePeers(dt: number, clock: number) {
+  for (const peer of peers.values()) {
+    const t = Math.min(1, (performance.now() - peer.receivedAt) / 800);
+    const x = peer.from.x + (peer.to.x - peer.from.x) * t;
+    const z = peer.from.z + (peer.to.z - peer.from.z) * t;
+    const y = groundY(x, z);
+    peer.avatar.position.set(x - origin.x, y, z - origin.z);
+    peer.avatar.rotation.y = lerpAngle(peer.from.yaw, peer.to.yaw, t);
+    const speed = Math.hypot(x - peer.lastX, z - peer.lastZ) / Math.max(dt, 0.001);
+    peer.lastX = x;
+    peer.lastZ = z;
+    animateCharacter(peer.avatar, clock, speed > 0.15, speed);
+    peer.avatar.visible = true;
+  }
+}
+
+let lastPosePost = 0;
+let lastWorldStamp = "";
+let lastTap = { t: 0, x: 0, y: 0 };
+let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: number } | null = null;
+const stick = { x: 0, y: 0 };
+
+function sendPose(force = false) {
+  if (!force && poseTimer < 0.35) return;
+  let fx = -Math.sin(player.yaw);
+  let fz = -Math.cos(player.yaw);
+  if (renderer.xr.isPresenting) {
+    const xrCam = renderer.xr.getCamera();
+    const forward = headsetWorldForward(xrCam.quaternion, xrRig.quaternion);
+    fx = forward.x;
+    fz = forward.z;
+  }
+  const length = Math.hypot(fx, fz) || 1;
+  const payload = {
+    type: "pose",
+    x: player.x,
+    y: player.y,
+    z: player.z,
+    position: { x: player.x, y: player.y, z: player.z },
+    yaw: player.yaw,
+    fx: fx / length,
+    fz: fz / length,
+    forward: { x: fx / length, z: fz / length },
+    worldId: state?.worldId ?? "",
+    mode: renderer.xr.isPresenting ? "vr" : mode,
+    clientId: presenceId,
+    name: deviceLabel(),
+    device: deviceLabel(),
+    accent: accentHex(presenceId),
+  };
+  if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
+  const now = performance.now();
+  if (force || now - lastPosePost > 350) {
+    lastPosePost = now;
+    void fetch("/api/pose", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(async (res) => {
+      if (res.status !== 401) return;
+      await fetch("/api/session", { credentials: "include" });
+      await fetch("/api/pose", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    }).catch(() => undefined);
+  }
+  poseTimer = 0;
+}
+
+function hitGround(clientX: number, clientY: number): { x: number; z: number } | null {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(terrainGroup.children, true);
+  if (hits[0]) return { x: hits[0].point.x + origin.x, z: hits[0].point.z + origin.z };
+  const originRay = raycaster.ray.origin;
+  const dir = raycaster.ray.direction;
+  for (let step = 1; step <= 80; step += 1) {
+    const dist = step * 2;
+    const x = originRay.x + dir.x * dist + origin.x;
+    const z = originRay.z + dir.z * dist + origin.z;
+    const y = originRay.y + dir.y * dist;
+    if (y <= groundY(x, z) + 0.4) return { x, z };
+  }
+  return null;
+}
+
+function showRipple(clientX: number, clientY: number) {
+  const ripple = document.createElement("div");
+  ripple.id = "move-ripple";
+  ripple.style.left = `${clientX}px`;
+  ripple.style.top = `${clientY}px`;
+  document.body.append(ripple);
+  setTimeout(() => ripple.remove(), 480);
+}
+
+function moveToScreen(clientX: number, clientY: number) {
+  const hit = hitGround(clientX, clientY);
+  if (!hit) return;
+  glide = { fromX: player.x, fromZ: player.z, toX: hit.x, toZ: hit.z, start: performance.now() };
+  showRipple(clientX, clientY);
+  sendPose(true);
+}
+
+function consumeDoubleTap(clientX: number, clientY: number): boolean {
+  const now = performance.now();
+  const doubled = now - lastTap.t < 320 && Math.hypot(clientX - lastTap.x, clientY - lastTap.y) < 28;
+  lastTap = { t: doubled ? 0 : now, x: clientX, y: clientY };
+  if (!doubled) return false;
+  moveToScreen(clientX, clientY);
+  return true;
+}
+
+function bindMoveRing() {
+  const ring = document.querySelector<HTMLElement>("#move-ring");
+  const knob = document.querySelector<HTMLElement>("#move-knob");
+  if (!ring || !knob) return;
+  const update = (event: PointerEvent) => {
+    const rect = ring.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const radius = rect.width / 2;
+    let dx = (event.clientX - cx) / radius;
+    let dy = (event.clientY - cy) / radius;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) {
+      dx /= mag;
+      dy /= mag;
+    }
+    stick.x = dx;
+    stick.y = dy;
+    knob.style.transform = `translate(${dx * radius * 0.42}px, ${dy * radius * 0.42}px)`;
+  };
+  const stop = (event: PointerEvent) => {
+    stick.x = 0;
+    stick.y = 0;
+    knob.style.transform = "";
+    if (ring.hasPointerCapture(event.pointerId)) ring.releasePointerCapture(event.pointerId);
+  };
+  ring.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    ring.setPointerCapture(event.pointerId);
+    update(event);
+  });
+  ring.addEventListener("pointermove", (event) => {
+    if (!ring.hasPointerCapture(event.pointerId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    update(event);
+  });
+  ring.addEventListener("pointerup", stop);
+  ring.addEventListener("pointercancel", stop);
+}
+renderer.setAnimationLoop((time) => {
+  const dt = Math.min(0.05, (time - last) / 1000);
+  last = time;
+  tickMove(dt);
+  xrSystem.update(dt);
+  updateCamera();
+  sky.position.copy(camera.getWorldPosition(sky.position));
+  sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
+  waterMaterial.uniforms.uTime.value = time * 0.001;
+  waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
+  waterMaterial.uniforms.uSunDir.value.copy(sun.position).normalize();
+  const boat = objectGroup.getObjectByName("rowboat");
+  if (boat) {
+    boat.matrixAutoUpdate = true;
+    boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
+  }
+  const cam = camera;
+  audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const clock = time * 0.001;
+  atmosphere = stepAtmosphere(atmosphere, dt);
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z);
+  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02;
+  if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
+    applyEnvironment(skyNow.lightning);
+    lastAtmosphereAt = time;
+    lastLightning = skyNow.lightning;
+  } else if (skyNow.lightning > 0) {
+    renderer.toneMappingExposure = atmosphereSnapshot(atmosphere).exposure + skyNow.lightning * 0.35;
+  }
+  setTreeWind(clock * skyNow.wind);
+  if (christmasWorld) updateChristmas(christmasWorld, clock, dt, player.x, player.z, renderer.xr.isPresenting);
+  if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
+  updatePeers(dt, clock);
+  debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
+    const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
+    if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));
+  });
+  if (heldId) {
+    const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
+    if (held) {
+      held.matrixAutoUpdate = true;
+      held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
+    }
+  }
+  for (const child of objectGroup.children) {
+    if (child.userData.composite) animateComposite(child, clock);
+  }
+  tickTransporters(performance.now(), scene);
+  renderer.render(scene, cam);
+  mapTimer += dt;
+  poseTimer += dt;
+  if (stick.x || stick.y) sendPose();
+  if (!renderer.xr.isPresenting && mapTimer > 0.35 && mode === "building") {
+    drawMap();
+    mapTimer = 0;
+  }
+  const chunk = worldToChunk(player.x, player.z);
+  const chunkId = `${chunk.chunkX},${chunk.chunkZ},${origin.x},${origin.z}`;
+  if (chunkId !== lastChunk) {
+    refreshChunks();
+    lastChunk = chunkId;
+  }
+  sendPose();
+});
+
+bindUi();
+boot().catch((error) => {
+  console.error(error);
+  setStatus("Failed to load world");
+});
