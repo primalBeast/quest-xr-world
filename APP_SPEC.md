@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.26**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.30**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.26`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.30`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -34,7 +34,7 @@ The experience must feel finished:
 
 - A lush starter island is visible around spawn on first load, including land, water, trees, cabin, dock, and a Christmas village within teleport range.
 - Desktop and mobile start in **Building Mode**, **third-person**, with the interactive **Island Jump Map expanded**.
-- Quest 3 VR grounds the player on the terrain, shows real controller models, and supports walk, snap turn, parabolic teleport, grab, and a left-hand menu that faces the eyes.
+- Quest 3 VR grounds the player on the terrain, shows real controller models, and supports walk, snap turn, parabolic teleport, grab, and a stationary spatial menu opened by left Y, three metres ahead of the headset.
 - New MCP spawns appear live, without a reload, and materialize with a Star Trek transporter beam-in.
 - Nights are dark and starry. Sun and moon follow the real sky for London, Ontario, on the date the world is played.
 - Every placed object is high detail and participates in physics, grabbing, fire, debris, and restore.
@@ -101,6 +101,10 @@ src/client/textures.ts
 src/client/avatar.ts
 src/client/props.ts
 src/client/christmas.ts
+src/client/christmasTree.ts
+src/client/festiveFigures.ts
+src/client/rowan.ts
+src/client/hearth.ts
 src/client/composite.ts
 src/client/transporter.ts
 src/client/debris.ts
@@ -112,6 +116,7 @@ src/client/styles.css
 src/server/index.ts
 src/server/runtime.ts
 src/server/world.ts
+src/server/festivePlacement.ts
 src/server/library.ts
 src/server/mcp.ts
 src/server/auth.ts
@@ -137,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.26"
+APP_VERSION = "0.5.30"
 SCHEMA_VERSION = 1
 ```
 
@@ -259,7 +264,7 @@ Paint kinds: `grass`, `rock`, `snow`, `sand`, `asphalt`.
 
 - `CHUNK_SIZE = 32`, `CHUNK_RES = 32`.
 - Height is a continuous function `sampleHeight(x, z, biomeRules, terrainDeltas)`.
-- Starter island uses `islandHeight`: island mask, meadow, alpine peak, beach, plus islets near `(210, -160)`, `(-240, 190)`, and `(180, 230)`.
+- Starter island uses `islandHeight`: island mask, meadow, alpine peak, beach, plus islets near `(210, -160)`, `(-240, 190)`, and `(180, 230)`. The alpine peak has sculpted ridges, exposed textured rock above the tree line, a snow-covered summit and snow-filled gullies; use natural irregular snow boundaries and continuous terrain.
 - Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`.
 - Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks, 24 within 4 chunks, otherwise 12.
 - Load chunks in a radius of ±4 around the player. Vegetation ±3 chunks, 10 samples per chunk. Ground detail ±2 chunks, 16 samples per chunk.
@@ -290,7 +295,10 @@ Landmarks: `spawn`, `cabin`, `dock`, `overlook` (Alpine Peak), `christmas`.
 On preset `starter-island` only:
 
 - Center `{ x: 6, z: 158, radius: 36 }`, snowy ground, reachable from the starter shore by Quest teleport. The default teleport arc reaches 52 m, so the crossing can take more than one hop.
-- Village Christmas tree, five cottages, four fire pits, lights, snow particles.
+- Snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star; retain its original location and destruction/restore behavior. Five cottages, lights and snow particles remain.
+- Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
+- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
+- Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
 - Stable object ids: `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
 
 ### Grounding invariant
@@ -465,28 +473,19 @@ Arc:
 
 Default binding: left `y_button` (`buttons[5]`) = `toggle_menu`.
 
-The menu is a `0.30 × 0.28` plane with a `1024 × 980` canvas. While visible it is parented to the world `scene`, positioned at the left grip world position plus `0.12` m on Y. It displays the live app version.
-
-Every frame, the menu front face (`+Z`) points at the headset eyes:
-
-1. Read `xrCam = renderer.xr.getCamera()`.
-2. Copy `xrCam.position` (local to the rig).
-3. Convert with `xrRig.localToWorld`.
-4. Direction = eye − menu position.
-5. `yaw = atan2(dx, dz)`, `pitch = -atan2(dy, hypot(dx, dz))`.
-6. Apply rotation order `YXZ`.
+The menu is a `2.1 × 2.01` metre plane with a `1024 × 980` canvas, parented to the scene. It displays the live app version. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
 
 WebXR `ArrayCamera` from `renderer.xr.getCamera()` has `parent === null`. Never call `updateMatrixWorld(true)` or `getWorldDirection()` on that camera. Those calls rebuild `matrixWorld` from local pose only, drop the rig transform, and aim the menu or the look vector at the wrong place. The same rule applies to pose forward: rotate `(0, 0, -1)` by `xrCam.quaternion`, then by `xrRig.quaternion`.
 
 Selection:
 
-- Right-controller laser ray hits the menu, or the right controller pokes it.
+- Right-controller laser ray hits the menu; use the hit UV to identify the command.
 - Hover draws a gold cursor sphere radius `0.012`.
-- Right trigger activates the hovered item.
+- Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. Exit VR must be available to visitors as well as builders.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds.
 - Footer lists the live binding summary.
 
-The menu must face the eyes when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
+The menu must face the eyes at opening when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
 
 ### Live VR controller rebinding
 
@@ -937,7 +936,7 @@ The rebuild is complete only when all of the following are true:
 4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights.
 5. Quest controllers appear as controller models, with no covering boxes.
 6. Left stick walks in the pushed direction relative to gaze. Right stick snap-turns. Hold right A to aim a farther arc by tilting up; release to land on the ground.
-7. Left Y opens a scene-parented menu that shows the live version, faces the eyes from any island pose, and is clickable with the right laser and trigger.
+7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR.
 8. MCP VR rebinding changes controls in the headset without reload.
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
@@ -952,4 +951,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.26`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.30`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
