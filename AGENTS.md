@@ -13,6 +13,10 @@ Also update:
 
 Do not ship a change without a new semver and a matching `RELEASE_NOTES.md` section.
 
+## Documentation rule (mandatory)
+
+Every code change must include a review of all relevant Markdown files. Keep `APP_SPEC.md` (rebuild specification, current version, implementation details and acceptance criteria), `README.md` (features, controls and usage), and `RELEASE_NOTES.md` (version history) synchronized with the implementation in the same change. Update `AGENTS.md` when development rules change. Check for stale or contradictory descriptions before merging. Documentation-only corrections that do not ship a new application build retain the existing app version.
+
 ## World schema
 
 - Current `schemaVersion` is `1`.
