@@ -731,7 +731,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { ...publicWorldState(world.getState(), writer), waterPaths: world.waterPaths(), prefsHint: true, activeWorldId: library.activeId });
     return true;
   }
-  if ((url.pathname === "/api/world/revision" || url.pathname === "/api/world/sync") && req.method === "GET") {
+  if ((url.pathname === "/api/world/revision" || url.pathname === "/api/world/sync" || url.pathname === "/api/revision") && req.method === "GET") {
     await refreshWorldIfStale();
     const clientId = cleanClientId(url.searchParams.get("clientId") ?? "");
     json(res, 200, {

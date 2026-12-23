@@ -1,5 +1,20 @@
 # Release Notes
 
+## v0.5.25 — 2026-12-23
+
+Live world polling works on the published app, so newly spawned objects appear in VR without a refresh.
+
+### Summary
+v0.5.25 restores `/api/world/revision` on the hosted app and fixes the VR look direction used for spawning in front of the player.
+
+### Live sync
+- Published routing now serves `/api/world/revision` and `/api/revision`
+- Revision and world responses stay uncached
+- If the revision poll fails, the client fetches `/api/world` directly and adds new objects with the transporter effect
+
+### VR
+- Headset forward direction is computed from the camera and rig rotations
+
 ## v0.5.24 — 2026-12-23
 
 The left-hand VR menu faces the headset even when the player is far from the island origin.

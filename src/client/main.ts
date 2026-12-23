@@ -29,6 +29,7 @@ import { DebrisField } from "./debris.ts";
 import type { DebrisBody, ForceKind } from "../shared/physics.ts";
 import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
 import { bodyDirection } from "../shared/ephemeris.ts";
+import { headsetWorldForward } from "../shared/xrControls.ts";
 import { createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
 import {
@@ -1293,19 +1294,31 @@ async function boot() {
   bindInteractBar();
   const pollWorld = async () => {
     try {
-      const revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
-      const changed = !state || revision.revision !== state.revision || revision.updatedAt !== lastWorldStamp || revision.activeWorldId !== state.worldId;
-      lastWorldStamp = revision.updatedAt;
+      let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
+      try {
+        revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
+      } catch {
+        revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}`);
+      }
+      const changed = !state || revision?.revision !== state.revision || revision?.updatedAt !== lastWorldStamp || revision?.activeWorldId !== state.worldId;
+      lastWorldStamp = revision?.updatedAt ?? lastWorldStamp;
       if (changed) {
         const world = await api("/api/world");
         applyState(world, world.waterPaths, true);
       }
-      applyPeers(revision.peers ?? []);
-      if (revision.vrControllerConfig) applyVrControllerConfig(revision.vrControllerConfig);
-      sendPose(true);
+      applyPeers((revision?.peers ?? []) as never[]);
+      if (revision?.vrControllerConfig) applyVrControllerConfig(revision.vrControllerConfig);
     } catch {
-      // polling keeps the open scene current when sockets are unavailable
+      try {
+        const world = await api("/api/world");
+        if (!state || world.revision !== state.revision || world.worldId !== state.worldId) {
+          applyState(world, world.waterPaths, true);
+        }
+      } catch {
+        // polling keeps the open scene current when sockets are unavailable
+      }
     }
+    sendPose(true);
   };
   setInterval(() => {
     const socketDown = !socket || socket.readyState !== WebSocket.OPEN;
@@ -1878,9 +1891,10 @@ function sendPose(force = false) {
   let fx = -Math.sin(player.yaw);
   let fz = -Math.cos(player.yaw);
   if (renderer.xr.isPresenting) {
-    renderer.xr.getCamera().getWorldDirection(scratchLook);
-    fx = scratchLook.x;
-    fz = scratchLook.z;
+    const xrCam = renderer.xr.getCamera();
+    const forward = headsetWorldForward(xrCam.quaternion, xrRig.quaternion);
+    fx = forward.x;
+    fz = forward.z;
   }
   const length = Math.hypot(fx, fz) || 1;
   const payload = {

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import {
   faceButtonAction,
   groundedRigY,
+  headsetWorldForward,
   menuFaceAngles,
   snapTurn,
   stickAxes,
@@ -65,6 +66,20 @@ describe("vr menu facing", () => {
     const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(menu.getWorldQuaternion(new THREE.Quaternion()));
     const towardEyes = eye.clone().sub(menu.position).normalize();
     expect(normal.dot(towardEyes)).toBeGreaterThan(0.9999);
+  });
+});
+
+describe("vr headset forward", () => {
+  it("rotates the look direction by the rig without using the camera world matrix", () => {
+    const rig = new THREE.Group();
+    rig.rotation.y = Math.PI;
+    rig.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera();
+    camera.quaternion.identity();
+    expect(camera.parent).toBeNull();
+    const forward = headsetWorldForward(camera.quaternion, rig.quaternion);
+    expect(forward.x).toBeCloseTo(0, 5);
+    expect(forward.z).toBeCloseTo(1, 5);
   });
 });
 
