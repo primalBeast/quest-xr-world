@@ -25,6 +25,18 @@ async function waitFor(url: string): Promise<void> {
   throw new Error(`server did not start: ${url}`);
 }
 
+async function waitUntilDown(url: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    try {
+      await fetch(url);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`server did not stop: ${url}`);
+}
+
 describe("owner and mcp locks", () => {
   it("does not let a random first visitor claim owner", () => {
     const world = tempWorld();
@@ -81,7 +93,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.25");
+    expect(health.version).toBe("0.5.26");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -191,6 +203,74 @@ describe("live server locks", () => {
     expect(live.result?.structuredContent?.connected).toBe(true);
     expect(live.result?.structuredContent?.x).toBeCloseTo(9);
   }, 20000);
+
+  it("does not spend an invite for an unsigned visitor", async () => {
+    const sqlite = join(mkdtempSync(join(tmpdir(), "qxr-invite-")), "world.sqlite");
+    const port = 3520 + Math.floor(Math.random() * 40);
+    const start = (extra: Record<string, string> = {}) => spawn("npx", ["tsx", "src/server/index.ts"], {
+      cwd: process.cwd(),
+      detached: true,
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        PORT: String(port),
+        HOST: "127.0.0.1",
+        MCP_BEARER_TOKEN: "test-mcp-token",
+        OWNER_EMAIL: "dev@example.com",
+        WORLD_SQLITE_PATH: sqlite,
+        ...extra,
+      },
+      stdio: "ignore",
+    });
+    const stop = (child: ChildProcess) => {
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        child.kill("SIGTERM");
+      }
+    };
+    let server = start();
+    try {
+      await waitFor(`http://127.0.0.1:${port}/api/version`);
+      const ownerSession = await fetch(`http://127.0.0.1:${port}/api/session`);
+      const ownerCookie = (ownerSession.headers.get("set-cookie") ?? "").split(";")[0];
+      const invite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: ownerCookie },
+        body: JSON.stringify({ role: "cobuilder" }),
+      });
+      expect(invite.status).toBe(200);
+      const token = (await invite.json() as { token: string }).token;
+      stop(server);
+      await waitUntilDown(`http://127.0.0.1:${port}/api/version`);
+
+      server = start({ VERCEL: "1" });
+      await waitFor(`http://127.0.0.1:${port}/api/version`);
+      for (let i = 0; i < 3; i++) {
+        const unsigned = await fetch(`http://127.0.0.1:${port}/api/session?invite=${encodeURIComponent(token)}`);
+        const body = await unsigned.json() as { role: string };
+        expect(body.role).toBe("visitor");
+      }
+      stop(server);
+      await waitUntilDown(`http://127.0.0.1:${port}/api/version`);
+
+      server = start();
+      await waitFor(`http://127.0.0.1:${port}/api/version`);
+      const again = await fetch(`http://127.0.0.1:${port}/api/session`);
+      const againCookie = (again.headers.get("set-cookie") ?? "").split(";")[0];
+      const listed = await fetch(`http://127.0.0.1:${port}/api/invites`, { headers: { cookie: againCookie } });
+      const invites = await listed.json() as { invites: Array<{ token: string; uses: number }> };
+      expect(invites.invites.find((entry) => entry.token === token)?.uses).toBe(0);
+      const redeemed = await fetch(`http://127.0.0.1:${port}/api/session?invite=${encodeURIComponent(token)}`);
+      expect((await redeemed.json() as { role: string }).role).toBe("cobuilder");
+      const after = await fetch(`http://127.0.0.1:${port}/api/invites`, { headers: { cookie: againCookie } });
+      const afterInvites = await after.json() as { invites: Array<{ token: string; uses: number }> };
+      expect(afterInvites.invites.find((entry) => entry.token === token)?.uses).toBe(1);
+    } finally {
+      stop(server);
+    }
+  }, 30000);
 
   it("serves production assets when NODE_ENV is unset", async () => {
     const port = 3492 + Math.floor(Math.random() * 40);

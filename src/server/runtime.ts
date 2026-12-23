@@ -879,14 +879,16 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   if (url.pathname === "/api/session" && req.method === "GET") {
     const identity = await getIdentity(req);
     const invite = url.searchParams.get("invite") ?? "";
-    const invited = invite ? world.consumeInvite(invite) : null;
-    const existing = readSession(req);
     const sub = identity.verified ? identity.sub : "local";
     const ownerMatch = isConfiguredOwner(identity);
     const localDev = !publishedApp() && identity.verified && identity.simulated === true;
-    const role: SessionRole = identity.verified || localDev ? world.resolveRole(identity.verified ? identity.sub : "local", invited, identity.verified, ownerMatch) : "visitor";
+    const canRedeem = identity.verified || localDev;
+    const invited = canRedeem && invite ? world.peekInvite(invite) : null;
+    const role: SessionRole = canRedeem ? world.resolveRole(identity.verified ? identity.sub : "local", invited, identity.verified, ownerMatch) : "visitor";
     const session = createSession(res, role, identity.verified ? identity.sub : sub);
-    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && (identity.verified || localDev), owner: ownerMatch });
+    const assigned = invited === "cobuilder" ? session.role === "cobuilder" : invited === "visitor" ? session.role === "visitor" : false;
+    if (assigned && invite) world.consumeInvite(invite);
+    json(res, 200, { role: session.role, canWrite: session.role !== "visitor" && canRedeem, owner: ownerMatch });
     return true;
   }
   if (url.pathname === "/api/invites" && (req.method === "POST" || req.method === "GET" || req.method === "DELETE")) {

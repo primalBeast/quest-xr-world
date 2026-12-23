@@ -888,7 +888,7 @@ export class WorldEngine {
     }
   }
 
-  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+  peekInvite(token: string): "visitor" | "cobuilder" | null {
     this.loadInvites();
     const record = this.invites.get(token);
     if (!record) return null;
@@ -897,9 +897,17 @@ export class WorldEngine {
       this.saveInvites();
       return null;
     }
+    return record.role;
+  }
+
+  consumeInvite(token: string): "visitor" | "cobuilder" | null {
+    const role = this.peekInvite(token);
+    if (!role) return null;
+    const record = this.invites.get(token);
+    if (!record) return null;
     record.uses += 1;
     this.saveInvites();
-    return record.role;
+    return role;
   }
 
   savePrefs(userKey: string, rig: CameraRig): CameraRig {

@@ -259,6 +259,15 @@ describe("object validation", () => {
     expect(world.resolveRole("owner-1", null, true, true)).toBe("builder");
     expect(world.resolveRole("intruder", null, false)).toBe("visitor");
   });
+
+  it("does not spend an invite until it is consumed", () => {
+    const { world } = tempWorld();
+    const invite = world.createInvite("cobuilder");
+    expect(world.peekInvite(invite.token)).toBe("cobuilder");
+    expect(world.listInvites()[0]?.uses).toBe(0);
+    expect(world.consumeInvite(invite.token)).toBe("cobuilder");
+    expect(world.listInvites()[0]?.uses).toBe(1);
+  });
 });
 
 describe("stable starter world", () => {
