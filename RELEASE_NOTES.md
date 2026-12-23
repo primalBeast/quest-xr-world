@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.27 — 2026-12-23
+
+Christmas Island has a new snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star. The tree keeps its existing location and destruction and restore behaviour.
+
 ## v0.5.26 — 2026-12-23
 
 Invite links are redeemed only after a signed-in visitor is given the invited role.

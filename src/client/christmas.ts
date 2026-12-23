@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { heroTree, updateTree } from "./christmasTree.ts";
 import { CHRISTMAS_ISLAND, sampleHeight } from "../shared/terrain.ts";
 import type { BiomeRules, TerrainChunkDelta } from "../shared/schema.ts";
 
@@ -108,50 +109,6 @@ function firePit(x: number, z: number, y: number): { group: THREE.Group; flame: 
   return { group, flame, light };
 }
 
-function heroTree(x: number, z: number, y: number): THREE.Group {
-  const group = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 2.2, 8), new THREE.MeshStandardMaterial({ color: "#5a3824", roughness: 0.9 }));
-  trunk.position.y = 1.1;
-  group.add(trunk);
-  for (let i = 0; i < 6; i++) {
-    const tier = new THREE.Mesh(
-      new THREE.ConeGeometry(1.7 - i * 0.22, 1.15, 10),
-      new THREE.MeshStandardMaterial({ color: i % 2 ? "#1f5a32" : "#184a2a", roughness: 0.82 }),
-    );
-    tier.position.y = 1.7 + i * 0.7;
-    group.add(tier);
-    const snow = new THREE.Mesh(new THREE.ConeGeometry(1.55 - i * 0.2, 0.18, 10), new THREE.MeshStandardMaterial({ color: "#f4f8fb", roughness: 0.75 }));
-    snow.position.y = 2.15 + i * 0.7;
-    group.add(snow);
-  }
-  const colors = ["#ffd36a", "#ff5d6c", "#6ad1ff", "#8dff9a"];
-  for (let i = 0; i < 28; i++) {
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.07, 8, 6),
-      new THREE.MeshStandardMaterial({ color: colors[i % colors.length], emissive: colors[i % colors.length], emissiveIntensity: 1.8 }),
-    );
-    const a = i * 0.7;
-    const yb = 1.8 + (i % 6) * 0.55;
-    const r = 1.35 - (i % 6) * 0.16;
-    bulb.position.set(Math.cos(a) * r, yb, Math.sin(a) * r);
-    group.add(bulb);
-  }
-  const star = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.22, 0),
-    new THREE.MeshStandardMaterial({ color: "#fff4c2", emissive: "#ffe08a", emissiveIntensity: 2.4 }),
-  );
-  star.position.y = 6.1;
-  group.add(star);
-  group.position.set(x, y, z);
-  group.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
-    child.castShadow = child.geometry.type !== "SphereGeometry" && child.geometry.type !== "OctahedronGeometry";
-    child.matrixAutoUpdate = false;
-    child.updateMatrix();
-  });
-  return group;
-}
-
 function smokeColumn(): THREE.Points {
   const count = 18;
   const positions = new Float32Array(count * 3);
@@ -243,8 +200,10 @@ export function buildChristmasVillage(
 }
 
 export function updateChristmas(world: ChristmasWorld, time: number, dt: number, playerX = 0, playerZ = 0, presenting = false): void {
-  const near = Math.hypot(playerX - 6, playerZ - 158) < 70;
+  const distance = Math.hypot(playerX - CHRISTMAS_ISLAND.x, playerZ - CHRISTMAS_ISLAND.z);
+  const near = distance < 70;
   world.group.visible = true;
+  updateTree(time, distance < 32);
   world.snow.visible = near;
   for (const light of world.lights) light.visible = near && !presenting;
   if (!near) return;
