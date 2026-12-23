@@ -1,3 +1,4 @@
+import { animateFigure } from "./festiveFigures.ts";
 import * as THREE from "three";
 import { APP_VERSION } from "../shared/version.ts";
 import {
@@ -2069,6 +2070,7 @@ renderer.setAnimationLoop((time) => {
   }
   for (const child of objectGroup.children) {
     if (child.userData.composite) animateComposite(child, clock);
+    if (child.userData.festive) animateFigure(child, clock, Math.hypot(child.position.x + origin.x - player.x, child.position.z + origin.z - player.z));
   }
   tickTransporters(performance.now(), scene);
   renderer.render(scene, cam);

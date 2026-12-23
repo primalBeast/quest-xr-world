@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.28 — 2026-12-23
+
+A harnessed reindeer and two elves carrying a lantern and a present join the original figures on Starter Island. A second trio greets visitors by the Christmas Village tree. All three are available as building templates.
+
 ## v0.5.27 — 2026-12-23
 
 Christmas Island has a new snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star. The tree keeps its existing location and destruction and restore behaviour.

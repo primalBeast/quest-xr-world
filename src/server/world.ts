@@ -23,7 +23,8 @@ import {
 import { SCHEMA_VERSION } from "../shared/version.ts";
 import { randomBytes } from "node:crypto";
 import { createId, nowIso } from "../shared/ids.ts";
-import { DEFAULT_TEMPLATES } from "../shared/templates.ts";
+import { festivePlacements } from "./festivePlacement.ts";
+import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES } from "../shared/templates.ts";
 import {
   biomeAt,
   canGrowTrees,
@@ -149,10 +150,11 @@ export class WorldEngine {
     if (this.templates.size === 0) this.seed();
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.ensureCompositeTemplate();
+    if (this.ensureFestiveFigures()) this.persistAll();
     this.loadAccess();
   }
 
-  private seed(): void {
+  private seed(includeFigures = true): void {
     this.templates.clear();
     this.objects.clear();
     this.landmarks.clear();
@@ -191,6 +193,7 @@ export class WorldEngine {
     this.landmarks.set("overlook", { id: "overlook", name: "Alpine Peak", position: overlook });
     this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y: sampleHeight(6, 158, this.biomeRules, this.terrain), z: 158 } });
     this.ensureChristmasDecor();
+    if (includeFigures) this.ensureFestiveFigures();
     const spring = { id: "spring-1", x: 18, z: -6, flow: 1.2 };
     this.waterSources.set(spring.id, spring);
     this.persistAll();
@@ -311,6 +314,7 @@ export class WorldEngine {
     this.thumbnail = state.thumbnail ?? this.thumbnail;
     this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
+    if (this.ensureFestiveFigures()) this.persistAll();
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -363,11 +367,34 @@ export class WorldEngine {
       this.landmarks.set("christmas", { id: "christmas", name: "Christmas Village", position: { x: 6, y, z: 158 } });
     }
     this.ensureChristmasDecor();
+    this.ensureFestiveFigures();
     for (const object of this.objects.values()) {
       if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
     }
     this.persistAll();
+  }
+
+  private ensureFestiveFigures(): boolean {
+    if (this.biomeRules.preset !== "starter-island") return false;
+    // Template registration marks an upgraded save. Respect later user deletions.
+    if (FESTIVE_TEMPLATES.every(template => this.templates.has(template.id))) return false;
+    let changed = false;
+    for (const template of FESTIVE_TEMPLATES) {
+      if (this.templates.has(template.id) || this.templates.size >= MAX_TEMPLATES) continue;
+      this.templates.set(template.id, structuredClone(template));
+      changed = true;
+    }
+    const height = (x: number, z: number) => sampleHeight(x, z, this.biomeRules, this.terrain);
+    for (const { id, template, position, yaw } of festivePlacements(this.objects, height, this.biomeRules.waterLevel)) {
+      if (this.objects.size >= MAX_OBJECTS || !this.templates.has(template.id)) continue;
+      const figure = this.makeObject(template.id, template.name, position);
+      figure.id = id;
+      figure.rotation = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+      this.putObject(figure);
+      changed = true;
+    }
+    return changed;
   }
 
   private ensureChristmasDecor(): void {
@@ -397,7 +424,7 @@ export class WorldEngine {
   private migrateToIsland(): void {
     const custom = [...this.objects.values()].filter((object) => object.props?.starter !== true && !STARTER_NAMES.has(object.name));
     this.biomeRules = defaultBiomeRules();
-    this.seed();
+    this.seed(false);
     for (const object of custom) {
       this.objects.set(object.id, object);
     }

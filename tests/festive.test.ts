@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { Mesh, Box3, Vector3 } from "three";
+import { openWorld } from "../src/server/world.ts";
+import { openSqlite } from "../src/server/sqlite.ts";
+import { FESTIVE_TEMPLATES } from "../src/shared/templates.ts";
+import { sampleHeight } from "../src/shared/terrain.ts";
+import { animateFigure, festiveFigure } from "../src/client/festiveFigures.ts";
+
+describe("Starlight figures", () => {
+  it("upgrades an old save beside existing figures without moving them, and keeps one trio by the tree", () => {
+    const db = openSqlite(":memory:");
+    const world = openWorld(db);
+    const state = world.getState();
+    state.objects = state.objects.filter((o) => !o.templateId.startsWith("starlight-"));
+    state.templates = state.templates.filter((t) => !t.id.startsWith("starlight-"));
+    const originals = ["Rudolph the Red-Nosed Reindeer", "Workshop Elf 1", "Elf #2"].map((name, i) => ({
+      ...state.objects[0],
+      templateId: "custom_composite",
+      id: "old-" + i,
+      name,
+      position: { x: -13 + i * 6, y: 7, z: 56 },
+    }));
+    state.objects.push(...originals);
+    world.restoreFromState(state);
+    const saved = world.getState();
+    world.restoreFromState(saved);
+    expect([...world.objects.values()].filter((o) => o.templateId.startsWith("starlight-"))).toHaveLength(6);
+    for (const [i, t] of FESTIVE_TEMPLATES.entries()) {
+      const old = originals[i];
+      expect(world.objects.get(old.id)?.position).toEqual(old.position);
+      const p = world.objects.get(t.id + "-shore")!.position;
+      expect(Math.hypot(p.x - old.position.x, p.z - old.position.z)).toBeCloseTo(1.9);
+      const q = world.objects.get(t.id + "-village")!.position;
+      expect(Math.hypot(q.x - 6, q.z - 158)).toBeLessThan(6);
+      for (const { x, y, z } of [p, q]) expect(y).toBe(sampleHeight(x, z, state.biomeRules, new Map()));
+    }
+    db.close();
+  });
+  it("handles a single combined elves object and an obstacle next to it", () => {
+    const db = openSqlite(":memory:");
+    const world = openWorld(db);
+    const saved = world.getState();
+    saved.templates = saved.templates.filter((t) => !t.id.startsWith("starlight-"));
+    saved.objects = saved.objects.filter((o) => !o.templateId.startsWith("starlight-"));
+    const original = {
+      ...saved.objects[0],
+      name: "Santa’s Elves",
+      templateId: "custom_composite",
+      id: "helpers",
+      position: { x: -8, y: 7, z: 56 },
+    };
+    const obstacle = { ...original, name: "Parcel", id: "box", position: { x: -6.1, y: 7, z: 56 } };
+    saved.objects.push(original, obstacle);
+    world.restoreFromState(saved);
+    const pair = ["lantern", "gift"].map((key) => world.objects.get("starlight-" + key + "-shore")!.position);
+    for (const p of pair) {
+      expect(Math.hypot(p.x + 8, p.z - 56)).toBeLessThan(3);
+      expect(Math.hypot(p.x + 6.1, p.z - 56)).toBeGreaterThan(1.3);
+    }
+    expect(Math.hypot(pair[0].x - pair[1].x, pair[0].z - pair[1].z)).toBeGreaterThan(1.3);
+    db.close();
+  });
+  it("keeps a fresh group at the cabin and respects later edits", () => {
+    const db = openSqlite(":memory:");
+    const world = openWorld(db);
+    const saved = world.getState();
+    const deer = saved.objects.find((o) => o.id === "starlight-stag-shore")!;
+    expect(deer.position.z).toBe(52);
+    deer.position.x = 21;
+    saved.objects = saved.objects.filter((o) => o.id !== "starlight-gift-village");
+    world.restoreFromState(saved);
+    expect(world.objects.get(deer.id)?.position.x).toBe(21);
+    expect(world.objects.has("starlight-gift-village")).toBe(false);
+    db.close();
+  });
+  for (const { id } of FESTIVE_TEMPLATES)
+    it(id + " shares geometry and switches detail independently", () => {
+      const a = festiveFigure(id),
+        b = festiveFigure(id);
+      const triangles = () => a.children.reduce((n, c) => n + (c as Mesh).geometry.index!.count / 3, 0);
+      const box = new Box3().setFromObject(a);
+      expect(Math.abs(box.min.y)).toBeLessThan(0.025);
+      expect(box.getSize(new Vector3()).y).toBeGreaterThan(1.3);
+      const near = triangles();
+      expect((a.children[0] as Mesh).geometry).toBe((b.children[0] as Mesh).geometry);
+      animateFigure(a, 1, 38);
+      expect(triangles()).toBeLessThan(near * 0.45);
+      expect((a.children[0] as Mesh).geometry).not.toBe((b.children[0] as Mesh).geometry);
+      animateFigure(a, 2, 2);
+      expect(triangles()).toEqual(near);
+    });
+});

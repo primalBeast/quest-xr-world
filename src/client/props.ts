@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { festiveFigure } from "./festiveFigures.ts";
+import { FESTIVE_TEMPLATES } from "../shared/templates.ts";
 import type { AssetTemplate, WorldObject } from "../shared/schema.ts";
 import type { makeSurfaceMaps } from "./textures.ts";
 import { createCharacter as buildCharacter } from "./avatar.ts";
@@ -29,6 +31,7 @@ export function createProp(
   maps: ReturnType<typeof makeSurfaceMaps>,
   lod: number,
 ): THREE.Group {
+  if (FESTIVE_TEMPLATES.some(t => t.id === template.id)) return festiveFigure(template.id);
   const group = new THREE.Group();
   group.userData.objectId = object.id;
   group.userData.templateId = template.id;
