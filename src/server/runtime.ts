@@ -101,7 +101,7 @@ function parseJson<T>(raw: string | undefined): T | null {
 }
 
 const POSE_KEY = "active";
-const POSE_LIVE_MS = 30_000;
+const POSE_LIVE_MS = 15_000;
 
 async function loadStoredPose(): Promise<void> {
   if (!usingPostgres()) {
@@ -342,19 +342,28 @@ async function hydrateFromPostgres(): Promise<void> {
   }
   const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
   const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
-  try {
-    if (imported?.worlds?.length) library.importCatalog(imported);
-    else {
-      library.migrate();
-      library.saveActive();
-    }
-  } catch {
+  if (imported?.worlds?.length) {
+    library.importCatalog(imported);
+  } else if (main) {
+    const recoveredId = typeof main.worldId === "string" && main.worldId ? main.worldId : "starter-island";
+    library.importCatalog({
+      activeId: recoveredId,
+      worlds: [{
+        id: recoveredId,
+        name: main.worldName || "Starter Island",
+        preset: (main.startPreset ?? "starter-island") as "starter-island",
+        updatedAt: main.updatedAt || new Date().toISOString(),
+        thumbnail: main.thumbnail ?? null,
+        payload: JSON.stringify({ ...main, worldId: recoveredId }),
+      }],
+    });
+  } else {
     library.migrate();
     library.saveActive();
   }
   world.ensureIslandPreset();
   world.repairStarterIsland();
-  library.saveActive();
+  if (library.activeId) library.saveActive();
   await loadVrControllerConfig(worldDb);
   if (!main) await persistPostgres();
   lastBlobStamp = await blobStamp();
@@ -561,6 +570,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
       const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
       await refreshWorldIfStale();
       await loadStoredPose();
+      if (!library.activeId) library.migrate();
       result = await callTool(world, name, args, {
         teleport: (position) => broadcast({ type: "teleport", position }),
         capture: requestClientCapture,
@@ -680,6 +690,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       revision: world.revision,
       updatedAt: lastBlobStamp || world.getState().updatedAt,
       objectCount: world.objects.size,
+      activeWorldId: library.activeId,
       peers: await listPresence(clientId),
       vrControllerUpdatedAt: getVrControllerConfig().updatedAt,
       vrControllerConfig: getVrControllerConfig(),
@@ -974,17 +985,19 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
           if (typeof message.worldId === "string") info.worldId = message.worldId.slice(0, 80);
           if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
           info.updatedAt = Date.now();
-          void saveStoredPose({
-            worldId: library.activeId,
-            x: info.position.x,
-            y: info.position.y,
-            z: info.position.z,
-            yaw: info.yaw,
-            fx: info.forward.x,
-            fz: info.forward.z,
-            mode: info.mode,
-            updatedAt: info.updatedAt,
-          });
+          if (info.role !== "visitor") {
+            void saveStoredPose({
+              worldId: library.activeId || "starter-island",
+              x: info.position.x,
+              y: info.position.y,
+              z: info.position.z,
+              yaw: info.yaw,
+              fx: info.forward.x,
+              fz: info.forward.z,
+              mode: info.mode,
+              updatedAt: info.updatedAt,
+            });
+          }
           broadcast({ type: "presence", presence: presence() }, socket);
         }
         if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {

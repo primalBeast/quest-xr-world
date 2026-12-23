@@ -14,6 +14,7 @@ export interface WorldCard {
 
 const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean"];
 const MAX_WORLDS = 24;
+export const STARTER_WORLD_ID = "starter-island";
 
 export class WorldLibrary {
   activeId = "";
@@ -24,10 +25,13 @@ export class WorldLibrary {
     const count = (this.db.prepare("select count(*) as n from saved_worlds").get() as { n: number }).n;
     if (count === 0) {
       this.world.repairStarterIsland();
-      const id = createId("world");
-      this.writeRecord(id, "Starter Island", (this.world.biomeRules.preset ?? "starter-island") as WorldPresetId, this.world.getState(), null);
+      const id = STARTER_WORLD_ID;
+      const state = this.world.getState();
+      state.worldId = id;
+      this.writeRecord(id, "Starter Island", (this.world.biomeRules.preset ?? "starter-island") as WorldPresetId, state, null);
       this.activeId = id;
       this.setMeta("activeWorldId", id);
+      this.world.worldId = id;
       return;
     }
     this.activeId = this.meta("activeWorldId") || (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;

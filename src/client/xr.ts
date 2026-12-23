@@ -71,6 +71,7 @@ interface ControllerState {
   controller: THREE.XRTargetRaySpace;
   grip: THREE.XRGripSpace;
   hand: THREE.XRHandSpace;
+  selectEdge: boolean;
   ray: THREE.Line;
   reticle: THREE.Mesh;
   selecting: boolean;
@@ -123,11 +124,23 @@ export function createXrSystem(ctx: XrContext) {
   menuTexture.colorSpace = THREE.SRGBColorSpace;
   const menu = new THREE.Mesh(
     new THREE.PlaneGeometry(0.3, 0.28),
-    new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, side: THREE.FrontSide }),
+    new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, side: THREE.DoubleSide }),
   );
   menu.visible = false;
   menu.name = "vr-tool-menu";
+  menu.frustumCulled = false;
   ctx.scene.add(menu);
+  const menuCursor = new THREE.Mesh(
+    new THREE.SphereGeometry(0.012, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xf0c27a, depthTest: false }),
+  );
+  menuCursor.visible = false;
+  menuCursor.renderOrder = 20;
+  ctx.scene.add(menuCursor);
+  const scratchMenuLocal = new THREE.Vector3();
+  const scratchMenuPoint = new THREE.Vector3();
+  const scratchMenuUv = new THREE.Vector2();
+  const scratchUp = new THREE.Vector3(0, 1, 0);
 
   const teleportPositions = new Float32Array(TELEPORT_ARC_POINTS * 3);
   const teleportGeometry = new THREE.BufferGeometry();
@@ -202,6 +215,7 @@ export function createXrSystem(ctx: XrContext) {
       ray,
       reticle,
       selecting: false,
+      selectEdge: false,
       squeezing: false,
       grabId: null,
       grabDistance: 2.4,
@@ -220,6 +234,7 @@ export function createXrSystem(ctx: XrContext) {
     controllers.push(state);
     const onSelectStart = () => {
       state.selecting = true;
+      state.selectEdge = true;
       pulse(controller);
     };
     const onSelectEnd = () => {
@@ -259,6 +274,20 @@ export function createXrSystem(ctx: XrContext) {
     return rayTargets;
   }
 
+  function pokeMenu(state: ControllerState): { uv: THREE.Vector2; point: THREE.Vector3 } | null {
+    if (!menu.visible) return null;
+    state.controller.getWorldPosition(scratchPos);
+    scratchMenuLocal.copy(scratchPos);
+    menu.worldToLocal(scratchMenuLocal);
+    if (Math.abs(scratchMenuLocal.z) > 0.045) return null;
+    const u = scratchMenuLocal.x / 0.3 + 0.5;
+    const v = scratchMenuLocal.y / 0.28 + 0.5;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+    scratchMenuUv.set(u, v);
+    scratchMenuPoint.copy(scratchPos);
+    return { uv: scratchMenuUv, point: scratchMenuPoint };
+  }
+
   function raycast(controller: THREE.Object3D) {
     ctx.xrRig.updateMatrixWorld(true);
     controller.updateMatrixWorld(true);
@@ -287,9 +316,14 @@ export function createXrSystem(ctx: XrContext) {
   async function handleInteract(state: ControllerState) {
     if (!ctx.canWrite() && ctx.getMode() === "building") return;
     const { menuHit, hit } = raycast(state.controller);
-    if (menuHit) {
-      const button = buttonAt(menuHit.uv);
-      if (button) await pressMenu(button);
+    const poke = menuHit ? null : pokeMenu(state);
+    const menuUv = menuHit?.uv ?? poke?.uv;
+    if (menu.visible && menuUv) {
+      const button = buttonAt(menuUv);
+      if (button) {
+        pulse(state.controller);
+        await pressMenu(button);
+      }
       return;
     }
     if (!hit) return;
@@ -689,15 +723,23 @@ export function createXrSystem(ctx: XrContext) {
     ctx.xrRig.rotation.y = ctx.getPlayer().yaw;
     ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
 
+    menuCursor.visible = false;
     if (menu.visible) {
       const grip = controllerFor("left").grip;
       grip.getWorldPosition(menu.position);
       menu.position.y += 0.12;
       const xrCam = ctx.renderer.xr.getCamera();
       xrCam.getWorldPosition(scratchHead);
+      menu.up.copy(scratchUp);
       menu.lookAt(scratchHead);
-      const hover = raycast(controllerFor("right").controller).menuHit ?? raycast(controllerFor("left").controller).menuHit;
-      hoverButton = hover ? buttonAt(hover.uv) : null;
+      menu.updateMatrixWorld(true);
+      const right = controllerFor("right");
+      const hoverHit = raycast(right.controller).menuHit ?? pokeMenu(right);
+      hoverButton = hoverHit ? buttonAt(hoverHit.uv) : null;
+      if (hoverHit) {
+        menuCursor.position.copy(hoverHit.point);
+        menuCursor.visible = true;
+      }
       if (hoverButton !== lastHoverDrawn) {
         lastHoverDrawn = hoverButton;
         drawMenu();
