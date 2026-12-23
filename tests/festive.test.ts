@@ -1,3 +1,4 @@
+import { firePit } from "../src/client/hearth.ts";
 import { describe, expect, it } from "vitest";
 import { Mesh, Box3, Vector3 } from "three";
 import { openWorld } from "../src/server/world.ts";
@@ -7,7 +8,7 @@ import { sampleHeight } from "../src/shared/terrain.ts";
 import { animateFigure, festiveFigure } from "../src/client/festiveFigures.ts";
 
 describe("Starlight figures", () => {
-  it("upgrades an old save beside existing figures without moving them, and keeps one trio by the tree", () => {
+  it("upgrades an old save beside existing figures without moving them, and keeps one village group", () => {
     const db = openSqlite(":memory:");
     const world = openWorld(db);
     const state = world.getState();
@@ -24,8 +25,9 @@ describe("Starlight figures", () => {
     world.restoreFromState(state);
     const saved = world.getState();
     world.restoreFromState(saved);
-    expect([...world.objects.values()].filter((o) => o.templateId.startsWith("starlight-"))).toHaveLength(6);
+    expect([...world.objects.values()].filter((o) => o.templateId.startsWith("starlight-"))).toHaveLength(7);
     for (const [i, t] of FESTIVE_TEMPLATES.entries()) {
+      if (t.id === "starlight-rowan") continue;
       const old = originals[i];
       expect(world.objects.get(old.id)?.position).toEqual(old.position);
       const p = world.objects.get(t.id + "-shore")!.position;
@@ -89,4 +91,33 @@ describe("Starlight figures", () => {
       animateFigure(a, 2, 2);
       expect(triangles()).toEqual(near);
     });
+});
+
+it("adds only Rowan to an existing v0.5.28 village and preserves earlier deletions", () => {
+  const db = openSqlite(":memory:");
+  const world = openWorld(db);
+  const old = world.getState();
+  old.objects = old.objects.filter((o) => o.templateId !== "starlight-rowan" && o.id !== "starlight-stag-shore");
+  old.templates = old.templates.filter((t) => t.id !== "starlight-rowan");
+  world.restoreFromState(old);
+  const rowan = world.objects.get("starlight-rowan-village")!;
+  expect(world.objects.size).toBe(old.objects.length + 1);
+  expect(world.objects.has("starlight-rowan-shore")).toBe(false);
+  for (const id of ["starlight-gift-village", "starlight-lantern-village"]) {
+    const p = world.objects.get(id)!.position;
+    expect(Math.hypot(p.x - rowan.position.x, p.z - rowan.position.z)).toBeLessThan(3);
+  }
+  expect(rowan.position.y).toBe(sampleHeight(rowan.position.x, rowan.position.z, old.biomeRules, new Map()));
+  db.close();
+});
+
+it("shares the stone geometry but gives each hearth its own clock and terrain reflection", () => {
+  const a = firePit(0, 0, 2, 0, (x, z) => 2 + 0.1 * x - 0.03 * z);
+  const b = firePit(0, 0, 1, 1, () => 1);
+  expect((a.group.children[0] as Mesh).geometry).toBe((b.group.children[0] as Mesh).geometry);
+  expect(a.flame.material.uniforms.seconds).not.toBe(b.flame.material.uniforms.seconds);
+  const p = a.spill.geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    expect(p.getY(i)).toBeCloseTo(0.034 + 0.1 * p.getX(i) - 0.03 * p.getZ(i));
+  }
 });

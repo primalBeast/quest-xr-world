@@ -1,3 +1,4 @@
+import { toymaker } from "./rowan.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -559,7 +560,7 @@ const models = new Map<string, T.Group[]>();
 export function festiveFigure(id: string) {
   let levels = models.get(id);
   if (!levels) {
-    levels = [false, true].map((far) => (id === "starlight-stag" ? reindeer(far) : elf(id === "starlight-gift", far)));
+    levels = [false, true].map((far) => (id==="starlight-rowan"?toymaker(far):id === "starlight-stag" ? reindeer(far) : elf(id === "starlight-gift", far)));
     models.set(id, levels);
   }
   const group = levels[0].clone();

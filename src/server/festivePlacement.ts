@@ -27,11 +27,12 @@ export function festivePlacements(
   const result = [];
   for (const village of [false, true]) {
     for (const [i, template] of FESTIVE_TEMPLATES.entries()) {
+      if (!village && template.id === "starlight-rowan") continue;
       const id = template.id + (village ? "-village" : "-shore");
       if (objects.has(id)) continue;
       const anchor = village ? undefined : anchors[i];
       const fallback = village
-        ? { x: [9.8, 8.15, 11.4][i], z: [155.6, 156.1, 156.2][i] }
+        ? { x: [9.8, 8.15, 11.4, 10.65][i], z: [155.6, 156.1, 156.2, 154.45][i] }
         : { x: [-2, -3.65, -0.4][i], z: [52, 52.5, 52.45][i] };
       const centre = anchor?.position ?? fallback;
       const candidates: Point[] = anchor ? [] : [fallback];
@@ -55,7 +56,7 @@ export function festivePlacements(
       });
       if (!point) continue;
       occupied.push(point);
-      const yaw = village ? Math.PI + [0.72, -0.24, 0.28][i] : [0.72, 0.24, -0.28][i];
+      const yaw = village ? Math.PI + [0.72, -0.24, 0.28, 0.16][i] : [0.72, 0.24, -0.28][i];
       result.push({ id, template, position: { ...point, y: height(point.x, point.z) }, yaw });
     }
   }

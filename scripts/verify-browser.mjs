@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.5.28")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.5.29")) errors.push(`version badge was ${version}`);
   const shot = await page.locator("#scene").screenshot({ type: "png" });
   const sample = await page.evaluate(async (b64) => {
     const image = new Image();

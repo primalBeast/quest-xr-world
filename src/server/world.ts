@@ -379,6 +379,7 @@ export class WorldEngine {
     if (this.biomeRules.preset !== "starter-island") return false;
     // Template registration marks an upgraded save. Respect later user deletions.
     if (FESTIVE_TEMPLATES.every(template => this.templates.has(template.id))) return false;
+    const installed = new Set(this.templates.keys());
     let changed = false;
     for (const template of FESTIVE_TEMPLATES) {
       if (this.templates.has(template.id) || this.templates.size >= MAX_TEMPLATES) continue;
@@ -387,6 +388,7 @@ export class WorldEngine {
     }
     const height = (x: number, z: number) => sampleHeight(x, z, this.biomeRules, this.terrain);
     for (const { id, template, position, yaw } of festivePlacements(this.objects, height, this.biomeRules.waterLevel)) {
+      if (installed.has(template.id)) continue;
       if (this.objects.size >= MAX_OBJECTS || !this.templates.has(template.id)) continue;
       const figure = this.makeObject(template.id, template.name, position);
       figure.id = id;

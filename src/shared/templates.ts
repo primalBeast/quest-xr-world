@@ -143,6 +143,7 @@ export const FESTIVE_TEMPLATES: AssetTemplate[] = [
   ["starlight-stag", "Bramble the Reindeer", "#985536"],
   ["starlight-lantern", "Holly the Lantern Elf", "#106046"],
   ["starlight-gift", "Pip the Gift Elf", "#aa1933"],
+  ["starlight-rowan", "Rowan the Toymaker Elf", "#145551"],
 ].map(([id, name, color]) => ({
   id, name, color, version: 1, category: "prop", movable: true, interactive: false,
   roughness: .75, metalness: 0, lod: [{ level: 0, maxDistance: 100, primitive: "box" }],

@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.29 — 2026-12-23
+
+Meet Rowan, the Christmas Village toymaker, beside Holly and Pip. Four stone hearths now burn with shifting flames, glowing coals, drifting smoke and rising sparks.
+
 ## v0.5.28 — 2026-12-23
 
 A harnessed reindeer and two elves carrying a lantern and a present join the original figures on Starter Island. A second trio greets visitors by the Christmas Village tree. All three are available as building templates.

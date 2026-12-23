@@ -1,3 +1,4 @@
+import { firePit } from "./hearth.ts";
 import * as THREE from "three";
 import { heroTree, updateTree } from "./christmasTree.ts";
 import { CHRISTMAS_ISLAND, sampleHeight } from "../shared/terrain.ts";
@@ -6,9 +7,9 @@ import type { BiomeRules, TerrainChunkDelta } from "../shared/schema.ts";
 export interface ChristmasWorld {
   group: THREE.Group;
   snow: THREE.Points;
-  flames: THREE.Mesh[];
+  hearths: ReturnType<typeof firePit>[];
   smoke: THREE.Points[];
-  lights: THREE.PointLight[];
+
 }
 
 function heightAt(x: number, z: number, rules: BiomeRules, deltas: Map<string, TerrainChunkDelta>): number {
@@ -70,45 +71,6 @@ function cottage(x: number, z: number, y: number, rot: number): THREE.Group {
   return group;
 }
 
-function firePit(x: number, z: number, y: number): { group: THREE.Group; flame: THREE.Mesh; light: THREE.PointLight } {
-  const group = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: "#6f6a64", roughness: 0.92 });
-  for (let i = 0; i < 8; i++) {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), stone);
-    const a = (i / 8) * Math.PI * 2;
-    rock.position.set(Math.cos(a) * 0.55, 0.12, Math.sin(a) * 0.55);
-    group.add(rock);
-  }
-  const logMat = new THREE.MeshStandardMaterial({ color: "#3a2418", roughness: 0.9 });
-  for (const rot of [0.4, -0.5, 1.2]) {
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.9, 6), logMat);
-    log.rotation.z = Math.PI / 2;
-    log.rotation.y = rot;
-    log.position.y = 0.16;
-    group.add(log);
-  }
-  const ember = new THREE.Mesh(
-    new THREE.CircleGeometry(0.32, 12),
-    new THREE.MeshStandardMaterial({ color: "#ff6a22", emissive: "#ff3b10", emissiveIntensity: 1.8 }),
-  );
-  ember.rotation.x = -Math.PI / 2;
-  ember.position.y = 0.08;
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.22, 0.7, 7),
-    new THREE.MeshStandardMaterial({ color: "#ffb347", emissive: "#ff6a1a", emissiveIntensity: 2.2, transparent: true, opacity: 0.88 }),
-  );
-  flame.position.y = 0.5;
-  const light = new THREE.PointLight("#ff8a3a", 2.4, 14, 2);
-  light.position.y = 0.8;
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.16, 0.32), new THREE.MeshStandardMaterial({ color: "#5a3b28", roughness: 0.86 }));
-  bench.position.set(0, 0.28, 1.15);
-  const benchSnow = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.05, 0.34), new THREE.MeshStandardMaterial({ color: "#f2f6fa", roughness: 0.8 }));
-  benchSnow.position.set(0, 0.38, 1.15);
-  group.add(ember, flame, light, bench, benchSnow);
-  group.position.set(x, y, z);
-  return { group, flame, light };
-}
-
 function smokeColumn(): THREE.Points {
   const count = 18;
   const positions = new Float32Array(count * 3);
@@ -129,9 +91,9 @@ export function buildChristmasVillage(
   originZ: number,
 ): ChristmasWorld {
   const group = new THREE.Group();
-  const flames: THREE.Mesh[] = [];
+  const hearths: ReturnType<typeof firePit>[] = [];
   const smoke: THREE.Points[] = [];
-  const lights: THREE.PointLight[] = [];
+
   const cx = CHRISTMAS_ISLAND.x;
   const cz = CHRISTMAS_ISLAND.z;
   const cy = heightAt(cx, cz, rules, deltas);
@@ -162,11 +124,10 @@ export function buildChristmasVillage(
   pits.forEach(([dx, dz], index) => {
     const x = cx + dx;
     const z = cz + dz;
-    const pit = firePit(x - originX, z - originZ, heightAt(x, z, rules, deltas));
+    const pit = firePit(x - originX, z - originZ, heightAt(x, z, rules, deltas), index,(dx,dz)=>heightAt(x+dx,z+dz,rules,deltas));
     pit.group.userData.objectId = `xmas-fire-${index}`;
     group.add(pit.group);
-    flames.push(pit.flame);
-    lights.push(pit.light);
+    hearths.push(pit);
   });
 
   for (let i = 0; i < 10; i++) {
@@ -196,7 +157,7 @@ export function buildChristmasVillage(
   snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
   const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: "#ffffff", size: 0.12, transparent: true, opacity: 0.85, depthWrite: false }));
   group.add(snow);
-  return { group, snow, flames, smoke, lights };
+  return { group, snow, hearths, smoke };
 }
 
 export function updateChristmas(world: ChristmasWorld, time: number, dt: number, playerX = 0, playerZ = 0, presenting = false): void {
@@ -205,18 +166,17 @@ export function updateChristmas(world: ChristmasWorld, time: number, dt: number,
   world.group.visible = true;
   updateTree(time, distance < 32);
   world.snow.visible = near;
-  for (const light of world.lights) light.visible = near && !presenting;
-  if (!near) return;
-  world.flames.forEach((flame, index) => {
-    flame.matrixAutoUpdate = true;
-    flame.scale.y = 0.85 + Math.sin(time * 9 + index) * 0.18;
-    flame.rotation.y += dt * 1.4;
+  world.hearths.forEach(({flame,light,spill},index)=>{
+    const t=time+index*4.23;
+    flame.material.uniforms.seconds.value=t;
+    flame.geometry.instanceCount=distance<25?48:distance<55?12:4;
+
+    light.visible=near && !presenting;
+    light.intensity=3.7+.62*Math.sin(t*11)+.47*Math.sin(t*7.31)+.36*Math.sin(t*18.9);
+    spill.visible=presenting && near;
+    spill.material.opacity=light.intensity*.108;
   });
-  if (!presenting) {
-    world.lights.forEach((light, index) => {
-      light.intensity = 2.1 + Math.sin(time * 11 + index) * 0.5;
-    });
-  }
+  if (!near) return;
   for (const puff of world.smoke) {
     const pos = puff.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
