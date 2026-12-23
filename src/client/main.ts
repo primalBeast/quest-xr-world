@@ -20,6 +20,7 @@ import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMe
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
+import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControllerConfig } from "../shared/vrControllerConfig.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
@@ -196,6 +197,7 @@ let mapScale = 0.65;
 let mapDrawTries = 0;
 let socket: WebSocket | null = null;
 let loco: "smooth" | "teleport" | "fly" = "smooth";
+let vrControllerConfig: VrControllerConfig = defaultVrControllerConfig();
 let turnMode: "smooth" | "snap" = "smooth";
 const userKey = localStorage.getItem("qxr-user") ?? `user_${Math.random().toString(36).slice(2, 8)}`;
 localStorage.setItem("qxr-user", userKey);
@@ -1055,6 +1057,8 @@ function connectSocket() {
     }
     if (message.type === "world" && message.state) applyState(message.state);
     if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
+    if (message.vrControllerConfig) applyVrControllerConfig(message.vrControllerConfig);
+    if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
     if (message.type === "presence") $("status-presence").textContent = `${message.presence.length} here`;
     if (message.type === "capture") {
       renderer.render(scene, camera);
@@ -1241,6 +1245,11 @@ async function boot() {
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");
   applyState(world, world.waterPaths);
+  try {
+    applyVrControllerConfig(await api("/api/vr-controller-config"));
+  } catch {
+    applyVrControllerConfig(defaultVrControllerConfig());
+  }
   const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
   if (spawn) {
     player.x = spawn.position.x;
@@ -1278,6 +1287,7 @@ async function boot() {
         applyState(world, world.waterPaths, true);
       }
       applyPeers(revision.peers ?? []);
+      if (revision.vrControllerConfig) applyVrControllerConfig(revision.vrControllerConfig);
       sendPose(true);
     } catch {
       // polling keeps the open scene current when sockets are unavailable
@@ -1698,6 +1708,13 @@ const xrSystem = createXrSystem({
     startSpeech();
   },
 });
+
+function applyVrControllerConfig(raw: unknown) {
+  const next = normalizeVrControllerConfig(raw, vrControllerConfig.updatedAt);
+  if (next.updatedAt === vrControllerConfig.updatedAt && vrControllerConfig.updatedAt !== 0) return;
+  vrControllerConfig = next;
+  xrSystem.setVrConfig(next);
+}
 
 let last = performance.now();
 let mapTimer = 0;

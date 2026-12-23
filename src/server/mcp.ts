@@ -179,6 +179,47 @@ export const MCP_TOOLS: McpTool[] = [
   },
   { name: "restore_destroyed_objects", description: "Restore every damaged or destroyed world object.", inputSchema: { type: "object", properties: {} } },
   {
+    name: "get_vr_controller_config",
+    description: "Return the active left and right VR controller bindings, tunable settings, and available actions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_vr_controller_actions",
+    description: "List supported VR controller inputs, actions, and tunable settings with plain descriptions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "set_vr_controller_binding",
+    description: "Rebind one VR controller input and broadcast the change live to active sessions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        hand: { type: "string", enum: ["left", "right"] },
+        input: { type: "string", enum: ["trigger", "squeeze", "thumbstick_press", "a_button", "b_button", "x_button", "y_button", "thumbstick"] },
+        action: { type: "string", enum: ["teleport", "move", "snap_turn", "smooth_turn", "interact_select", "destroy_impulse", "toggle_menu", "fly_up", "fly_down", "reset_ground", "none"] },
+      },
+      required: ["hand", "input", "action"],
+    },
+  },
+  {
+    name: "update_vr_controller_config",
+    description: "Update multiple VR controller bindings and/or tunable settings and broadcast the change live.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        left: { type: "object" },
+        right: { type: "object" },
+        settings: { type: "object" },
+        bindings: { type: "array" },
+      },
+    },
+  },
+  {
+    name: "reset_vr_controller_config",
+    description: "Reset VR controller bindings and settings to defaults and broadcast the change live.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "capture_viewpoint",
     description: "Inspect the scene from a camera pose. Returns structured metadata and, when a client is connected, a rendered viewport snapshot.",
     inputSchema: {
@@ -212,6 +253,11 @@ export async function callTool(
     getPose?: () => { worldId: string; x: number; y: number; z: number; yaw: number; fx: number; fz: number; connected: boolean } | null;
     spawnInFront?: (args: Record<string, unknown>) => unknown;
     spawnComposite?: (args: Record<string, unknown>) => unknown;
+    getVrConfig?: () => unknown;
+    listVrActions?: () => unknown;
+    setVrBinding?: (hand: unknown, input: unknown, action: unknown) => Promise<unknown> | unknown;
+    updateVrConfig?: (patch: Record<string, unknown>) => Promise<unknown> | unknown;
+    resetVrConfig?: () => Promise<unknown> | unknown;
   },
 ) {
   if (typeof args.worldId === "string" && hooks?.library && args.worldId !== hooks.library.activeId && name !== "open_world" && name !== "delete_world") {
@@ -344,6 +390,16 @@ export async function callTool(
       }));
     case "restore_destroyed_objects":
       return textResult(world.restoreDestroyedObjects());
+    case "get_vr_controller_config":
+      return textResult(hooks?.getVrConfig?.() ?? {});
+    case "list_vr_controller_actions":
+      return textResult(hooks?.listVrActions?.() ?? {});
+    case "set_vr_controller_binding":
+      return textResult(await hooks?.setVrBinding?.(args.hand, args.input, args.action));
+    case "update_vr_controller_config":
+      return textResult(await hooks?.updateVrConfig?.(args));
+    case "reset_vr_controller_config":
+      return textResult(await hooks?.resetVrConfig?.());
     case "capture_viewpoint": {
       const summary = world.captureViewpoint({
         position: asVec3(args.position, "position"),

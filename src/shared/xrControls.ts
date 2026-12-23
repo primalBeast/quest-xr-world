@@ -17,8 +17,9 @@ export function stickAxes(axes: ArrayLike<number> | undefined): Stick {
   return { x: applyDeadzone(x ?? 0), y: applyDeadzone(y ?? 0) };
 }
 
-export function snapTurn(axisX: number, armed: boolean): { yawDelta: number; armed: boolean } {
-  if (Math.abs(axisX) > 0.7 && armed) return { yawDelta: axisX > 0 ? -SNAP_TURN : SNAP_TURN, armed: false };
+export function snapTurn(axisX: number, armed: boolean, degrees = 30): { yawDelta: number; armed: boolean } {
+  const step = (Math.abs(degrees) * Math.PI) / 180;
+  if (Math.abs(axisX) > 0.7 && armed) return { yawDelta: axisX > 0 ? -step : step, armed: false };
   if (Math.abs(axisX) < 0.3) return { yawDelta: 0, armed: true };
   return { yawDelta: 0, armed };
 }
