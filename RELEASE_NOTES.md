@@ -1,5 +1,17 @@
 # Release Notes
 
+## v0.5.26 — 2026-12-23
+
+Invite links are redeemed only after a signed-in visitor is given the invited role.
+
+### Summary
+v0.5.26 stops unsigned visits from using up an invite before anyone can redeem it.
+
+### Invites
+- An invite is checked only after the visitor is signed in
+- The use count increases only after that visitor receives the invited role
+- Unsigned visitors still open the world as visitors
+
 ## v0.5.25 — 2026-12-23
 
 Live world polling works on the published app, so newly spawned objects appear in VR without a refresh.
