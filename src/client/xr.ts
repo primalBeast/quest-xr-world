@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
+import { APP_VERSION } from "../shared/version.ts";
 import { withinRayRange } from "../shared/xrPerf.ts";
 import {
   TELEPORT_ARC_POINTS,
@@ -129,6 +130,7 @@ export function createXrSystem(ctx: XrContext) {
   menu.visible = false;
   menu.name = "vr-tool-menu";
   menu.frustumCulled = false;
+  menu.rotation.set(0, 0, 0);
   ctx.scene.add(menu);
   const menuCursor = new THREE.Mesh(
     new THREE.SphereGeometry(0.012, 10, 10),
@@ -140,7 +142,6 @@ export function createXrSystem(ctx: XrContext) {
   const scratchMenuLocal = new THREE.Vector3();
   const scratchMenuPoint = new THREE.Vector3();
   const scratchMenuUv = new THREE.Vector2();
-  const scratchUp = new THREE.Vector3(0, 1, 0);
 
   const teleportPositions = new Float32Array(TELEPORT_ARC_POINTS * 3);
   const teleportGeometry = new THREE.BufferGeometry();
@@ -428,6 +429,11 @@ export function createXrSystem(ctx: XrContext) {
     summary.forEach((line, index) => {
       g.fillText(line, 46, MENU_BUTTON_AREA + 78 + index * 28);
     });
+    g.fillStyle = "rgba(12,16,22,0.92)";
+    g.fillRect(menuCanvas.width - 168, 16, 140, 36);
+    g.fillStyle = "#f0c27a";
+    g.font = "26px Inter, sans-serif";
+    g.fillText(`v${APP_VERSION}`, menuCanvas.width - 156, 42);
     menuTexture.needsUpdate = true;
   }
 
@@ -725,13 +731,19 @@ export function createXrSystem(ctx: XrContext) {
 
     menuCursor.visible = false;
     if (menu.visible) {
+      if (menu.parent !== ctx.scene) ctx.scene.add(menu);
       const grip = controllerFor("left").grip;
       grip.getWorldPosition(menu.position);
       menu.position.y += 0.12;
       const xrCam = ctx.renderer.xr.getCamera();
+      xrCam.updateMatrixWorld(true);
       xrCam.getWorldPosition(scratchHead);
-      menu.up.copy(scratchUp);
-      menu.lookAt(scratchHead);
+      scratchDir.copy(scratchHead).sub(menu.position);
+      const horiz = Math.hypot(scratchDir.x, scratchDir.z) || 1e-4;
+      menu.rotation.order = "YXZ";
+      menu.rotation.y = Math.atan2(scratchDir.x, scratchDir.z);
+      menu.rotation.x = -Math.atan2(scratchDir.y, horiz);
+      menu.rotation.z = 0;
       menu.updateMatrixWorld(true);
       const right = controllerFor("right");
       const hoverHit = raycast(right.controller).menuHit ?? pokeMenu(right);

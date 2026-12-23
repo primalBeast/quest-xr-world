@@ -1,5 +1,25 @@
 # Release Notes
 
+## v0.5.23 — 2026-12-23
+
+An unsigned Quest browser can report the live player pose, and the left-hand VR menu faces the headset.
+
+### Summary
+v0.5.23 lets Bradley's Quest 3 session drive `get_player_pose` without signing in, and makes the Y-button menu readable in VR.
+
+### Pose
+- The page bootstraps a session, and an unsigned Quest pose is accepted with rate limiting
+- A fresh VR pose is kept ahead of idle desktop tabs
+- `get_player_pose` and `spawn_in_front_of_player` use that live Quest pose
+
+### VR menu
+- The menu stays on the scene and turns its front face toward the headset
+- The menu shows v0.5.23
+- The right-controller laser still highlights and selects menu buttons
+
+### Caching
+- `index.html` is served with `Cache-Control: no-store, no-cache, must-revalidate`
+
 ## v0.5.22 — 2026-12-23
 
 Server hydrate accepts existing saved worlds and no longer fails health checks on legacy catalog or pose data.
