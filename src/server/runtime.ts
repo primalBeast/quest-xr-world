@@ -119,7 +119,14 @@ async function loadStoredPose(): Promise<void> {
   }
 }
 
+function shouldKeepStoredPose(next: StoredPose): boolean {
+  if (!storedPose) return false;
+  const storedFresh = Date.now() - storedPose.updatedAt < POSE_LIVE_MS;
+  return storedFresh && storedPose.mode === "vr" && next.mode !== "vr";
+}
+
 async function saveStoredPose(pose: StoredPose): Promise<void> {
+  if (shouldKeepStoredPose(pose)) return;
   storedPose = { ...pose, worldId: POSE_KEY };
   if (!usingPostgres()) {
     worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("playerPose", JSON.stringify(storedPose));
@@ -757,12 +764,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     }
     const body = JSON.parse(raw || "{}") as Record<string, unknown>;
     const clientId = cleanClientId(body.clientId);
-    const session = readSession(req);
+    let session = readSession(req);
     if (!session) {
-      json(res, 401, { error: "session required" });
-      return true;
+      session = createSession(res, "visitor", "local");
     }
-    const rateKey = session.id;
+    const rateKey = session.id || clientId || "pose";
     const now = Date.now();
     const last = poseWrites.get(rateKey) ?? 0;
     if (now - last < 200) {
@@ -787,19 +793,17 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const length = Math.hypot(fx, fz) || 1;
     const mode = body.mode === "playing" || body.mode === "vr" ? body.mode : "building";
     const updatedAt = Date.now();
-    if (session.role !== "visitor") {
-      await saveStoredPose({
-        worldId: POSE_KEY,
-        x: position.x,
-        y: position.y,
-        z: position.z,
-        yaw,
-        fx: fx / length,
-        fz: fz / length,
-        mode,
-        updatedAt,
-      });
-    }
+    await saveStoredPose({
+      worldId: POSE_KEY,
+      x: position.x,
+      y: position.y,
+      z: position.z,
+      yaw,
+      fx: fx / length,
+      fz: fz / length,
+      mode,
+      updatedAt,
+    });
     if (clientId) {
       const device = cleanLabel(body.device, "Desktop", 24);
       await savePresence({
@@ -1026,19 +1030,17 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
           if (typeof message.worldId === "string") info.worldId = message.worldId.slice(0, 80);
           if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
           info.updatedAt = Date.now();
-          if (info.role !== "visitor") {
-            void saveStoredPose({
-              worldId: library.activeId || "starter-island",
-              x: info.position.x,
-              y: info.position.y,
-              z: info.position.z,
-              yaw: info.yaw,
-              fx: info.forward.x,
-              fz: info.forward.z,
-              mode: info.mode,
-              updatedAt: info.updatedAt,
-            });
-          }
+          void saveStoredPose({
+            worldId: library.activeId || "starter-island",
+            x: info.position.x,
+            y: info.position.y,
+            z: info.position.z,
+            yaw: info.yaw,
+            fx: info.forward.x,
+            fz: info.forward.z,
+            mode: info.mode,
+            updatedAt: info.updatedAt,
+          });
           broadcast({ type: "presence", presence: presence() }, socket);
         }
         if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {

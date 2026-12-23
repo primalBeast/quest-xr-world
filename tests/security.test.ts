@@ -81,7 +81,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.22");
+    expect(health.version).toBe("0.5.23");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -169,7 +169,27 @@ describe("live server locks", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_player_pose", arguments: {} } }),
     }).then((res) => res.json()) as { result?: { structuredContent?: { x?: number }; content?: Array<{ text?: string }> } };
     const poseBody = pose.result?.structuredContent ?? JSON.parse(pose.result?.content?.[0]?.text ?? "{}");
-    expect(poseBody.x).toBeCloseTo(4);
+    expect(poseBody.x).toBeCloseTo(40);
+    const unsigned = await fetch(`http://127.0.0.1:${port}/api/pose`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ x: 9, y: 6, z: 12, yaw: 0, fx: 0, fz: 1, mode: "vr", clientId: "quest-unsigned" }),
+    });
+    expect(unsigned.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const desktop = await fetch(`http://127.0.0.1:${port}/api/pose`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({ x: 1, y: 6, z: 1, yaw: 0, fx: 0, fz: 1, mode: "building" }),
+    });
+    expect(desktop.status).toBe(200);
+    const live = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-mcp-token" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_player_pose", arguments: {} } }),
+    }).then((res) => res.json()) as { result?: { structuredContent?: { x?: number; connected?: boolean } } };
+    expect(live.result?.structuredContent?.connected).toBe(true);
+    expect(live.result?.structuredContent?.x).toBeCloseTo(9);
   }, 20000);
 
   it("serves production assets when NODE_ENV is unset", async () => {

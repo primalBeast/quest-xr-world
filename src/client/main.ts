@@ -1909,6 +1909,15 @@ function sendPose(force = false) {
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
+    }).then(async (res) => {
+      if (res.status !== 401) return;
+      await fetch("/api/session", { credentials: "include" });
+      await fetch("/api/pose", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
     }).catch(() => undefined);
   }
   poseTimer = 0;

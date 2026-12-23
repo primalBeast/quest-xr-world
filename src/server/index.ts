@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { APP_VERSION } from "../shared/version.ts";
 import { ensureRuntime, handleAppRequest, attachSockets } from "./runtime.ts";
 
@@ -18,17 +18,29 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const NO_STORE = "no-store, no-cache, must-revalidate";
+
+function safeDistPath(pathname: string): string | null {
+  const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const root = resolve("dist");
+  const resolved = resolve(root, normalize(relative));
+  if (resolved !== root && !resolved.startsWith(root + sep)) return null;
+  return resolved;
+}
+
 async function serveStatic(url: URL, res: import("node:http").ServerResponse): Promise<void> {
-  const file = url.pathname === "/" ? "/index.html" : url.pathname;
-  const path = join("dist", file);
-  if (!existsSync(path)) {
-    const html = await readFile(join("dist", "index.html"));
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  const path = safeDistPath(url.pathname);
+  const htmlPath = resolve("dist", "index.html");
+  if (!path || !existsSync(path)) {
+    const html = await readFile(htmlPath);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": NO_STORE });
     res.end(html);
     return;
   }
   const data = await readFile(path);
-  res.writeHead(200, { "content-type": MIME[extname(path)] ?? "application/octet-stream" });
+  const headers: Record<string, string> = { "content-type": MIME[extname(path)] ?? "application/octet-stream" };
+  if (path === htmlPath || extname(path) === ".html") headers["cache-control"] = NO_STORE;
+  res.writeHead(200, headers);
   res.end(data);
 }
 
