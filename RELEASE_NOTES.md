@@ -1,5 +1,17 @@
 # Release Notes
 
+## v0.5.24 — 2026-12-23
+
+The left-hand VR menu faces the headset even when the player is far from the island origin.
+
+### Summary
+v0.5.24 fixes the menu aim that was pointing at the world origin instead of the player's eyes.
+
+### VR menu
+- Headset position is taken from the XR rig, without resetting the WebXR camera matrix
+- The menu front face points at the eyes after the rig moves and turns
+- The menu still shows the live app version
+
 ## v0.5.23 — 2026-12-23
 
 An unsigned Quest browser can report the live player pose, and the left-hand VR menu faces the headset.

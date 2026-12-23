@@ -69,6 +69,11 @@ export function buttonPressed(buttons: ArrayLike<{ pressed?: boolean } | undefin
 
 export type QuestAction = "jump" | "blast" | "spawn" | "island" | null;
 
+export function menuFaceAngles(dx: number, dy: number, dz: number): { yaw: number; pitch: number } {
+  const horiz = Math.hypot(dx, dz) || 1e-4;
+  return { yaw: Math.atan2(dx, dz), pitch: -Math.atan2(dy, horiz) };
+}
+
 export function faceButtonAction(hand: "left" | "right", buttons: ArrayLike<{ pressed?: boolean } | undefined> | undefined): QuestAction {
   if (hand === "right" && buttonPressed(buttons, 4)) return "jump";
   if (hand === "right" && buttonPressed(buttons, 5)) return "blast";

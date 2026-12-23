@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
-import { buttonPressed, groundedRigY, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
+import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
 import { APP_VERSION } from "../shared/version.ts";
 import { withinRayRange } from "../shared/xrPerf.ts";
 import {
@@ -727,6 +727,7 @@ export function createXrSystem(ctx: XrContext) {
     const desktopLift = ctx.camera.position.y > 3 ? ctx.camera.position.y : 0;
     ctx.xrRig.position.y = groundedRigY(ground, jumpOffset, ctx.localFloor(), desktopLift);
     ctx.xrRig.rotation.y = ctx.getPlayer().yaw;
+    ctx.xrRig.updateMatrixWorld(true);
     ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
 
     menuCursor.visible = false;
@@ -736,13 +737,13 @@ export function createXrSystem(ctx: XrContext) {
       grip.getWorldPosition(menu.position);
       menu.position.y += 0.12;
       const xrCam = ctx.renderer.xr.getCamera();
-      xrCam.updateMatrixWorld(true);
-      xrCam.getWorldPosition(scratchHead);
+      scratchHead.copy(xrCam.position);
+      ctx.xrRig.localToWorld(scratchHead);
       scratchDir.copy(scratchHead).sub(menu.position);
-      const horiz = Math.hypot(scratchDir.x, scratchDir.z) || 1e-4;
+      const facing = menuFaceAngles(scratchDir.x, scratchDir.y, scratchDir.z);
       menu.rotation.order = "YXZ";
-      menu.rotation.y = Math.atan2(scratchDir.x, scratchDir.z);
-      menu.rotation.x = -Math.atan2(scratchDir.y, horiz);
+      menu.rotation.y = facing.yaw;
+      menu.rotation.x = facing.pitch;
       menu.rotation.z = 0;
       menu.updateMatrixWorld(true);
       const right = controllerFor("right");
