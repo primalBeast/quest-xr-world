@@ -316,8 +316,22 @@ async function refreshWorldIfStale(): Promise<void> {
   if (usingPostgres()) {
     await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
     const stamp = await blobStamp();
-    if (!lastBlobStamp || !stamp || stamp !== lastBlobStamp) await hydrateFromPostgres();
-    await loadVrControllerConfig(worldDb);
+    if (!lastBlobStamp || !stamp || stamp !== lastBlobStamp) {
+      try {
+        await hydrateFromPostgres();
+      } catch (error) {
+        console.error("[hydrate] postgres hydrate failed", error);
+        if (!library.activeId) {
+          library.migrate();
+          library.saveActive();
+        }
+      }
+    }
+    try {
+      await loadVrControllerConfig(worldDb);
+    } catch (error) {
+      console.error("[hydrate] controller config refresh failed", error);
+    }
     return;
   }
   const stored = Number((worldDb?.prepare("select value from world_meta where key = ?").get("revision") as { value?: string } | undefined)?.value ?? world.revision);
@@ -332,7 +346,13 @@ async function hydrateFromPostgres(): Promise<void> {
   await sql(`create table if not exists world_blob (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
   const rows = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["main"]);
   const main = parseJson<Parameters<WorldEngine["restoreFromState"]>[0]>(rows[0]?.payload);
-  if (main) world.restoreFromState(main);
+  if (main) {
+    try {
+      world.restoreFromState(main);
+    } catch (error) {
+      console.error("[hydrate] main world restore failed", error);
+    }
+  }
   const access = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["access"]);
   const parsed = parseJson<{ ownerSub?: string; roleGrants?: Array<[string, "builder" | "visitor" | "cobuilder"]> }>(access[0]?.payload);
   if (parsed) {
@@ -342,29 +362,50 @@ async function hydrateFromPostgres(): Promise<void> {
   }
   const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
   const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
+  let restored = false;
   if (imported?.worlds?.length) {
-    library.importCatalog(imported);
-  } else if (main) {
-    const recoveredId = typeof main.worldId === "string" && main.worldId ? main.worldId : "starter-island";
-    library.importCatalog({
-      activeId: recoveredId,
-      worlds: [{
-        id: recoveredId,
-        name: main.worldName || "Starter Island",
-        preset: (main.startPreset ?? "starter-island") as "starter-island",
-        updatedAt: main.updatedAt || new Date().toISOString(),
-        thumbnail: main.thumbnail ?? null,
-        payload: JSON.stringify({ ...main, worldId: recoveredId }),
-      }],
-    });
-  } else {
+    try {
+      library.importCatalog(imported);
+      restored = true;
+    } catch (error) {
+      console.error("[hydrate] catalog import failed", error);
+    }
+  }
+  if (!restored && main) {
+    try {
+      const recoveredId = typeof main.worldId === "string" && main.worldId ? main.worldId : "starter-island";
+      library.importCatalog({
+        activeId: recoveredId,
+        worlds: [{
+          id: recoveredId,
+          name: main.worldName || "Starter Island",
+          preset: main.startPreset ?? "starter-island",
+          updatedAt: main.updatedAt || new Date().toISOString(),
+          thumbnail: main.thumbnail ?? null,
+          payload: JSON.stringify({ ...main, worldId: recoveredId }),
+        }],
+      });
+      restored = true;
+    } catch (error) {
+      console.error("[hydrate] main world recovery failed", error);
+    }
+  }
+  if (!restored) {
     library.migrate();
     library.saveActive();
   }
-  world.ensureIslandPreset();
-  world.repairStarterIsland();
-  if (library.activeId) library.saveActive();
-  await loadVrControllerConfig(worldDb);
+  try {
+    world.ensureIslandPreset();
+    world.repairStarterIsland();
+    if (library.activeId) library.saveActive();
+  } catch (error) {
+    console.error("[hydrate] island repair failed", error);
+  }
+  try {
+    await loadVrControllerConfig(worldDb);
+  } catch (error) {
+    console.error("[hydrate] controller config load failed", error);
+  }
   if (!main) await persistPostgres();
   lastBlobStamp = await blobStamp();
   lastHydrateAt = Date.now();
@@ -1056,8 +1097,16 @@ export async function ensureRuntime(): Promise<void> {
   runtimePhase = "hydrate";
   await refreshWorldIfStale();
   runtimePhase = "pose";
-  await loadStoredPose();
-  await loadVrControllerConfig(worldDb);
+  try {
+    await loadStoredPose();
+  } catch (error) {
+    console.error("[hydrate] pose load failed", error);
+  }
+  try {
+    await loadVrControllerConfig(worldDb);
+  } catch (error) {
+    console.error("[hydrate] controller config load failed", error);
+  }
 }
 
 export async function handleHealth(res: ServerResponse): Promise<void> {
