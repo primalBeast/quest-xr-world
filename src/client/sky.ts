@@ -111,8 +111,14 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
 
   const cloudCount = 22;
   const puffsPerCloud = 6;
-  const cloudMat = new THREE.MeshBasicMaterial({ color: "#f4f7fb", transparent: true, opacity: 0.82, depthWrite: false, fog: false });
-  const clouds = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), cloudMat, cloudCount * puffsPerCloud);
+  const cloudMat = new THREE.MeshBasicMaterial({
+    color: "#f4f7fb",
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    fog: false,
+  });
+  const clouds = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), cloudMat, cloudCount * puffsPerCloud);
   clouds.frustumCulled = false;
   clouds.castShadow = false;
   clouds.receiveShadow = false;
@@ -120,10 +126,11 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   clouds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const cloudState = Array.from({ length: cloudCount }, (_, i) => {
     const angle = (i / cloudCount) * Math.PI * 2;
+    const radius = 168 + (i % 5) * 16;
     return {
-      x: Math.cos(angle) * (70 + (i % 4) * 18),
-      y: 36 + (i % 4) * 6,
-      z: Math.sin(angle) * (70 + (i % 3) * 16),
+      x: Math.cos(angle) * radius,
+      y: 92 + (i % 4) * 8,
+      z: Math.sin(angle) * radius,
       puffs: 4 + (i % 3),
     };
   });
@@ -134,8 +141,9 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       const cloud = cloudState[i];
       for (let p = 0; p < puffsPerCloud; p++) {
         if (i < active && p < cloud.puffs) {
-          puffDummy.position.set(cloud.x + (p - 2) * 8, cloud.y + (p % 2) * 2, cloud.z + (p % 3) * 3);
-          puffDummy.scale.set((14 + (p % 3) * 5) * 1.6, (14 + (p % 3) * 5) * 0.7, (14 + (p % 3) * 5) * 1.1);
+          const radius = 7.5 + (p % 3) * 1.8;
+          puffDummy.position.set(cloud.x + (p - 2) * 5.5, cloud.y + (p % 2) * 1.4, cloud.z + (p % 3) * 2.2);
+          puffDummy.scale.set(radius * 1.45, radius * 0.62, radius * 1.15);
         } else {
           puffDummy.position.set(0, -999, 0);
           puffDummy.scale.setScalar(0.001);
@@ -156,13 +164,13 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
     rainPos[i * 6] = (Math.random() - 0.5) * 40;
     rainPos[i * 6 + 1] = Math.random() * 24;
     rainPos[i * 6 + 2] = (Math.random() - 0.5) * 40;
-    rainPos[i * 6 + 3] = rainPos[i * 6] + 0.15;
-    rainPos[i * 6 + 4] = rainPos[i * 6 + 1] - 0.7;
+    rainPos[i * 6 + 3] = rainPos[i * 6] + 0.04;
+    rainPos[i * 6 + 4] = rainPos[i * 6 + 1] - 0.38;
     rainPos[i * 6 + 5] = rainPos[i * 6 + 2];
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
-  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: "#c5d7e6", transparent: true, opacity: 0 }));
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: "#c5d7e6", transparent: true, opacity: 0, depthWrite: false }));
   group.add(rain);
 
   const snowCount = 500;
@@ -230,17 +238,17 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       const dusk = frame.sun.altitude < 12 && frame.sun.altitude > -4;
       const night = frame.sun.altitude < -4;
       const storm = weather === "overcast" || weather === "rainstorm" || weather === "light_rain";
-      cloudMat.opacity = 0.5 + cover * 0.4;
-      if (storm) cloudMat.color.set("#8d97a3");
-      else if (night) cloudMat.color.set("#9aadc0");
-      else if (dusk) cloudMat.color.set("#f0b39a");
+      cloudMat.opacity = 0.34 + cover * 0.28;
+      if (storm) cloudMat.color.set("#9aa3ad");
+      else if (night) cloudMat.color.set("#8ea0b3");
+      else if (dusk) cloudMat.color.set("#f3d2c0");
       else cloudMat.color.set("#f7fbff");
 
       const raining = weather === "light_rain" || weather === "rainstorm";
       const snowing = weather === "snow_flurry";
       rain.visible = raining;
       snow.visible = snowing;
-      (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.7 : 0.4) * Math.max(state.blend, 0.35) : 0;
+      (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.38 : 0.22) * Math.max(state.blend, 0.35) : 0;
       (snow.material as THREE.PointsMaterial).opacity = snowing ? 0.8 : 0;
       if (raining) {
         const rainAttr = rain.geometry.attributes.position;
@@ -249,7 +257,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
           if (y < 0) y = 22;
           const x = rainAttr.getX(i * 2) + dt * 3;
           rainAttr.setXYZ(i * 2, x, y, rainAttr.getZ(i * 2));
-          rainAttr.setXYZ(i * 2 + 1, x + 0.2, y - 0.8, rainAttr.getZ(i * 2));
+          rainAttr.setXYZ(i * 2 + 1, x + 0.05, y - 0.38, rainAttr.getZ(i * 2));
         }
         rainAttr.needsUpdate = true;
       }
@@ -278,16 +286,31 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
 
 export function skyPalette(sunAltitude: number, weather: WeatherState, cover: number) {
   const night = sunAltitude < -6;
-  const twilight = sunAltitude < 6;
-  let top = night ? "#02040a" : twilight ? "#24344e" : "#6ea8d8";
-  let bottom = night ? "#070b14" : sunAltitude < 2 ? "#c45a32" : twilight ? "#d7a07a" : "#d7e6f2";
+  const twilight = sunAltitude < 8;
+  const sunset = sunAltitude > -4 && sunAltitude < 8;
+  let top = night ? "#02040a" : twilight ? "#3d5d86" : "#6ea8d8";
+  let bottom = night ? "#070b14" : sunset ? "#e7b089" : twilight ? "#c5d4e4" : "#d7e6f2";
+  let horizon = night ? "#0b1220" : sunset ? "#f0a06a" : "#e7f1f8";
+  let horizonStrength = sunset ? 0.72 : night ? 0.18 : 0.28;
   if (cover > 0.6) {
     top = night ? "#070b12" : "#6d7c8a";
     bottom = night ? "#10161e" : "#b7c2ca";
+    horizon = night ? "#121820" : "#c5ced6";
+    horizonStrength = 0.22;
   }
   if (weather === "misty_fog") {
     top = "#9aafc0";
     bottom = "#d5dee4";
+    horizon = "#e4ecef";
+    horizonStrength = 0.35;
   }
-  return { top, bottom, night, dawn: sunAltitude > -2 && sunAltitude < 8, dusk: sunAltitude > -2 && sunAltitude < 8 };
+  return {
+    top,
+    bottom,
+    horizon,
+    horizonStrength,
+    night,
+    dawn: sunAltitude > -2 && sunAltitude < 8,
+    dusk: sunAltitude > -2 && sunAltitude < 8,
+  };
 }

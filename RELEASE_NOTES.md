@@ -1,5 +1,30 @@
 # Release Notes
 
+## v0.5.19 — 2026-12-22
+
+The MCP bearer token stays on the server. The app no longer fetches, displays, or copies it.
+
+### Summary
+v0.5.19 keeps the horizon ocean fix and removes the browser path that returned `MCP_BEARER_TOKEN`.
+
+### Security
+- Removed `GET /api/mcp-token` and the Copy MCP Token control
+- MCP clients still authenticate to `/mcp` with the server-side bearer token
+
+## v0.5.18 — 2026-12-22
+
+World switching and deletion stay with the owner, and visitor sessions can no longer move the shared builder pose.
+
+### Summary
+v0.5.18 keeps the horizon ocean fix and tightens who can manage saved worlds or the shared player pose.
+
+## v0.5.17 — 2026-12-22
+
+The sky is a smooth day, sunset, and night gradient again, with smaller distant clouds and softer rain.
+
+### Summary
+v0.5.17 puts the ocean back on the horizon. A frozen transform had stood the sea up as a vertical sheet, which painted half the sky and drew moving wave bands across it.
+
 ## v0.5.16 — 2026-12-22
 
 Quest VR stays smoother by cutting stereo shadow cost, per-frame sky math, and controller raycast work.

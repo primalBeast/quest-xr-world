@@ -17,6 +17,7 @@ import {
   mcpAuthorized,
   mcpToken,
   publishedApp,
+  bearerMatches,
   isConfiguredOwner,
   readSession,
   requireWriter,
@@ -277,7 +278,7 @@ async function bootStore(): Promise<void> {
   library = new WorldLibrary(db, world);
   if (!usingPostgres()) library.migrate();
   world.onChange((event) => {
-    broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? world.getState() : undefined });
+    broadcast({ type: event.type, payload: event.payload, revision: world.revision, state: event.type === "world" ? publicWorldState(world.getState(), false) : undefined });
   });
 }
 
@@ -599,6 +600,31 @@ async function requireSignedIn(
   return true;
 }
 
+async function requireOwner(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<boolean> {
+  if (bearerMatches(req)) return true;
+  const identity = await getIdentity(req);
+  const session = readSession(req);
+  if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
+    json(res, 403, { error: "owner only" });
+    return false;
+  }
+  return true;
+}
+
+function publicWorldState(state: ReturnType<typeof world.getState>, writer: boolean) {
+  if (writer) return state;
+  return { ...state, buildRequests: [] };
+}
+
+async function sessionCanWrite(req: IncomingMessage): Promise<boolean> {
+  if (bearerMatches(req)) return true;
+  const session = readSession(req);
+  return Boolean(session && session.role !== "visitor");
+}
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname === "/api/version" && req.method === "GET") {
     json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
@@ -606,7 +632,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
     await refreshWorldIfStale();
-    json(res, 200, { ...world.getState(), waterPaths: world.waterPaths(), prefsHint: true, activeWorldId: library.activeId });
+    const writer = await sessionCanWrite(req);
+    json(res, 200, { ...publicWorldState(world.getState(), writer), waterPaths: world.waterPaths(), prefsHint: true, activeWorldId: library.activeId });
     return true;
   }
   if ((url.pathname === "/api/world/revision" || url.pathname === "/api/world/sync") && req.method === "GET") {
@@ -626,7 +653,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
-    if (!(await requireSignedIn(req, res))) return true;
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
     json(res, 200, { activeId: library.activeId, worlds: library.list() });
     return true;
   }
@@ -668,17 +696,19 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const length = Math.hypot(fx, fz) || 1;
     const mode = body.mode === "playing" || body.mode === "vr" ? body.mode : "building";
     const updatedAt = Date.now();
-    await saveStoredPose({
-      worldId: POSE_KEY,
-      x: position.x,
-      y: position.y,
-      z: position.z,
-      yaw,
-      fx: fx / length,
-      fz: fz / length,
-      mode,
-      updatedAt,
-    });
+    if (session.role !== "visitor") {
+      await saveStoredPose({
+        worldId: POSE_KEY,
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        yaw,
+        fx: fx / length,
+        fz: fz / length,
+        mode,
+        updatedAt,
+      });
+    }
     if (clientId) {
       const device = cleanLabel(body.device, "Desktop", 24);
       await savePresence({
@@ -705,17 +735,19 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   if (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates") && req.method === "GET") {
     await refreshWorldIfStale();
     const since = Number(url.searchParams.get("since") ?? "0");
+    const writer = await sessionCanWrite(req);
     json(res, 200, {
       revision: world.revision,
       changed: world.revision > since,
-      state: world.revision > since ? world.getState() : undefined,
+      state: world.revision > since ? publicWorldState(world.getState(), writer) : undefined,
       waterPaths: world.revision > since ? world.waterPaths() : undefined,
     });
     return true;
   }
   if (url.pathname === "/api/worlds/preview" && req.method === "GET") {
-    if (!(await requireSignedIn(req, res))) return true;
-    json(res, 200, library.preview(url.searchParams.get("id") ?? library.activeId));
+    const writer = await requireWriter(req, res, json);
+    if (!writer) return true;
+    json(res, 200, publicWorldState(library.preview(url.searchParams.get("id") ?? library.activeId), true));
     return true;
   }
   if (url.pathname === "/api/grants" && (req.method === "GET" || req.method === "DELETE")) {
@@ -733,16 +765,6 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const revoked = world.revokeGrant(String(body.sub ?? url.searchParams.get("sub") ?? ""));
     await persistOrThrow();
     json(res, 200, { revoked });
-    return true;
-  }
-  if (url.pathname === "/api/mcp-token" && req.method === "GET") {
-    const identity = await getIdentity(req);
-    const session = readSession(req);
-    if (!identity.verified || !isConfiguredOwner(identity) || session?.sub !== identity.sub || session.role !== "builder") {
-      json(res, 403, { error: "owner only" });
-      return true;
-    }
-    json(res, 200, { token: mcpToken() });
     return true;
   }
   if (url.pathname === "/api/mcp-info" && req.method === "GET") {
@@ -807,6 +829,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       json(res, 403, { error: "co-builder access removed" });
       return true;
     }
+    const libraryMutation = url.pathname === "/api/worlds"
+      || url.pathname === "/api/worlds/open"
+      || url.pathname === "/api/worlds/close"
+      || url.pathname === "/api/worlds/rename"
+      || url.pathname === "/api/worlds/duplicate"
+      || url.pathname === "/api/worlds/delete";
+    if (libraryMutation && !(await requireOwner(req, res))) return true;
     const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
     try {
       let result: unknown;
@@ -879,7 +908,7 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
       socket,
     };
     clients.set(socket, info);
-    socket.send(JSON.stringify({ type: "hello", id: info.id, role, state: world.getState(), waterPaths: world.waterPaths(), presence: presence() }));
+    socket.send(JSON.stringify({ type: "hello", id: info.id, role, state: publicWorldState(world.getState(), role !== "visitor"), waterPaths: world.waterPaths(), presence: presence() }));
     broadcast({ type: "presence", presence: presence() }, socket);
     socket.on("message", (raw) => {
       try {

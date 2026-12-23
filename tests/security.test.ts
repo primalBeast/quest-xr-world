@@ -65,7 +65,7 @@ describe("live server locks", () => {
   });
 
   it("rejects cobuilder invite minting and MCP calls without the bearer token", async () => {
-    const port = 3451;
+    const port = 3451 + Math.floor(Math.random() * 40);
     child = spawn("npx", ["tsx", "src/server/index.ts"], {
       cwd: process.cwd(),
       env: {
@@ -80,6 +80,8 @@ describe("live server locks", () => {
       stdio: "ignore",
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
+    const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
+    expect(health.version).toBe("0.5.19");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -98,6 +100,19 @@ describe("live server locks", () => {
     const ownerSession = await fetch(`http://127.0.0.1:${port}/api/session`);
     const ownerCookie = (ownerSession.headers.get("set-cookie") ?? "").split(";")[0];
     expect(ownerCookie.startsWith("qxr_session=")).toBe(true);
+    const tokenGone = await fetch(`http://127.0.0.1:${port}/api/mcp-token`, { headers: { cookie: ownerCookie } });
+    expect(tokenGone.status).toBe(404);
+    const tokenGoneBody = await tokenGone.text();
+    expect(tokenGoneBody).not.toContain("test-mcp-token");
+    const publicBodies = await Promise.all([
+      fetch(`http://127.0.0.1:${port}/api/mcp-info`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/version`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/session`, { headers: { cookie: ownerCookie } }).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/api/release-notes`).then((res) => res.text()),
+      fetch(`http://127.0.0.1:${port}/`).then((res) => res.text()),
+    ]);
+    for (const body of publicBodies) expect(body).not.toContain("test-mcp-token");
     const invite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: ownerCookie },
@@ -116,10 +131,49 @@ describe("live server locks", () => {
       body: JSON.stringify({ role: "cobuilder" }),
     });
     expect(denied.status).toBe(403);
+
+    const listed = await fetch(`http://127.0.0.1:${port}/api/worlds`, { headers: { cookie: cobuilderCookie } });
+    expect(listed.status).toBe(200);
+    const worlds = await listed.json() as { activeId: string };
+    const blockedDelete = await fetch(`http://127.0.0.1:${port}/api/worlds/delete`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cobuilderCookie },
+      body: JSON.stringify({ id: worlds.activeId }),
+    });
+    expect(blockedDelete.status).toBe(403);
+
+    const visitorInvite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({ role: "visitor" }),
+    });
+    const visitorToken = (await visitorInvite.json() as { token: string }).token;
+    const visitorSession = await fetch(`http://127.0.0.1:${port}/api/session?invite=${encodeURIComponent(visitorToken)}`);
+    const visitorCookie = (visitorSession.headers.get("set-cookie") ?? "").split(";")[0];
+    const visitorWorlds = await fetch(`http://127.0.0.1:${port}/api/worlds`, { headers: { cookie: visitorCookie } });
+    expect(visitorWorlds.status).toBe(403);
+    await fetch(`http://127.0.0.1:${port}/api/pose`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({ x: 4, y: 6, z: 10, yaw: 0, fx: 0, fz: 1 }),
+    });
+    const visitorPose = await fetch(`http://127.0.0.1:${port}/api/pose`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: visitorCookie },
+      body: JSON.stringify({ x: 40, y: 6, z: 40, yaw: 0, fx: 0, fz: 1, clientId: "visitor-pose" }),
+    });
+    expect(visitorPose.status).toBe(200);
+    const pose = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-mcp-token" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_player_pose", arguments: {} } }),
+    }).then((res) => res.json()) as { result?: { structuredContent?: { x?: number }; content?: Array<{ text?: string }> } };
+    const poseBody = pose.result?.structuredContent ?? JSON.parse(pose.result?.content?.[0]?.text ?? "{}");
+    expect(poseBody.x).toBeCloseTo(4);
   }, 20000);
 
   it("serves production assets when NODE_ENV is unset", async () => {
-    const port = 3452;
+    const port = 3492 + Math.floor(Math.random() * 40);
     const prod = spawn("npx", ["tsx", "src/server/index.ts"], {
       cwd: process.cwd(),
       env: {

@@ -45,6 +45,7 @@ const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const params = new URLSearchParams(location.search);
 const invite = params.get("invite") ?? "";
 let role = "builder";
+let owner = false;
 const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
 
 const renderer = new THREE.WebGLRenderer({
@@ -115,18 +116,21 @@ let atmosphere: AtmosphereState = createAtmosphere();
 let seenAtmosphereEpoch = 0;
 let atmosphereReady = false;
 const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(700, 24, 16),
+  new THREE.SphereGeometry(700, 48, 32),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
       top: { value: new THREE.Color("#6f9ec8") },
-      bottom: { value: new THREE.Color("#f0c89a") },
+      bottom: { value: new THREE.Color("#d7e6f2") },
+      horizon: { value: new THREE.Color("#e7f1f8") },
+      horizonStrength: { value: 0.28 },
     },
-    vertexShader: `precision highp float; varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `precision highp float; varying vec3 vPos; uniform vec3 top; uniform vec3 bottom; void main(){ float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.85)), 1.0); }`,
+    vertexShader: `precision highp float; varying vec3 vView; void main(){ vec4 viewPos = modelViewMatrix * vec4(position, 1.0); vView = viewPos.xyz; gl_Position = projectionMatrix * viewPos; }`,
+    fragmentShader: `precision highp float; varying vec3 vView; uniform vec3 top; uniform vec3 bottom; uniform vec3 horizon; uniform float horizonStrength; void main(){ vec3 viewDir = normalize(vView); vec3 dir = normalize(vec3(dot(viewDir, vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])), dot(viewDir, vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])), dot(viewDir, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])))); float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0); vec3 color = mix(bottom, top, smoothstep(0.42, 0.92, h)); float band = pow(1.0 - abs(dir.y), 3.4); color = mix(color, horizon, band * horizonStrength); gl_FragColor = vec4(color, 1.0); }`,
   }),
 );
+sky.frustumCulled = false;
 scene.add(sky);
 
 const maps = makeSurfaceMaps();
@@ -148,8 +152,9 @@ const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
-ocean.matrixAutoUpdate = false;
 ocean.rotation.x = -Math.PI / 2;
+ocean.updateMatrix();
+ocean.matrixAutoUpdate = false;
 ocean.receiveShadow = false;
 ocean.castShadow = false;
 const vegGroup = new THREE.Group();
@@ -310,6 +315,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
+  ocean.updateMatrix();
   const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
   rebuildObjects();
   syncDestruction(previous, next);
@@ -390,7 +396,9 @@ function applyEnvironment(lightning = 0) {
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
   top.uniforms.bottom.value.set(palette.bottom);
-  (scene.fog as THREE.FogExp2).color.set(palette.bottom);
+  top.uniforms.horizon.value.set(palette.horizon);
+  top.uniforms.horizonStrength.value = palette.horizonStrength;
+  (scene.fog as THREE.FogExp2).color.set(palette.horizon);
   if (!renderer.xr.isPresenting) {
     const badge = document.getElementById("sky-badge");
     if (badge) {
@@ -745,6 +753,7 @@ function maybeShiftOrigin() {
   if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
   origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
   ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
+  ocean.updateMatrix();
   refreshChunks(true);
   rebuildObjects();
   rebuildWater();
@@ -1159,43 +1168,45 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
     info.textContent = `${world.preset} · ${world.objectCount} objects · ${new Date(world.updatedAt).toLocaleString()}`;
     const actions = document.createElement("div");
     actions.className = "world-actions";
-    const open = document.createElement("button");
-    open.type = "button";
-    open.textContent = "Open";
-    open.onclick = async (event) => {
-      event.stopPropagation();
-      await api("/api/worlds/open", { id: world.id });
-      await enterActiveWorld();
-      ($("world-manager") as HTMLDialogElement).close();
-    };
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.textContent = "Rename";
-    rename.onclick = async (event) => {
-      event.stopPropagation();
-      const name = prompt("Rename world", world.name);
-      if (!name) return;
-      await api("/api/worlds/rename", { id: world.id, name });
-      await openWorldManager();
-    };
-    const dup = document.createElement("button");
-    dup.type = "button";
-    dup.textContent = "Duplicate";
-    dup.onclick = async (event) => {
-      event.stopPropagation();
-      await api("/api/worlds/duplicate", { id: world.id });
-      await openWorldManager();
-    };
-    const del = document.createElement("button");
-    del.type = "button";
-    del.textContent = "Delete";
-    del.onclick = async (event) => {
-      event.stopPropagation();
-      if (!confirm(`Delete ${world.name}?`)) return;
-      await api("/api/worlds/delete", { id: world.id });
-      await openWorldManager();
-    };
-    actions.append(open, rename, dup, del);
+    if (owner) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open";
+      open.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/open", { id: world.id });
+        await enterActiveWorld();
+        ($("world-manager") as HTMLDialogElement).close();
+      };
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.textContent = "Rename";
+      rename.onclick = async (event) => {
+        event.stopPropagation();
+        const name = prompt("Rename world", world.name);
+        if (!name) return;
+        await api("/api/worlds/rename", { id: world.id, name });
+        await openWorldManager();
+      };
+      const dup = document.createElement("button");
+      dup.type = "button";
+      dup.textContent = "Duplicate";
+      dup.onclick = async (event) => {
+        event.stopPropagation();
+        await api("/api/worlds/duplicate", { id: world.id });
+        await openWorldManager();
+      };
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Delete";
+      del.onclick = async (event) => {
+        event.stopPropagation();
+        if (!confirm(`Delete ${world.name}?`)) return;
+        await api("/api/worlds/delete", { id: world.id });
+        await openWorldManager();
+      };
+      actions.append(open, rename, dup, del);
+    }
     meta.append(title, info, actions);
     card.append(meta);
     card.onclick = async () => {
@@ -1208,6 +1219,10 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
 }
 
 async function closeWorld() {
+  if (!owner) {
+    await openWorldManager();
+    return;
+  }
   await api("/api/worlds/close", { thumbnail: captureThumb() });
   await openWorldManager();
 }
@@ -1217,7 +1232,11 @@ async function boot() {
   $("mcp-url").textContent = `${location.origin}/mcp`;
   const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
   role = session.role;
+  owner = session.owner === true;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
+  ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
+  ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
+  ($("new-world-form") as HTMLFormElement).hidden = !owner;
   const version = await api("/api/version");
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");
@@ -1242,38 +1261,10 @@ async function boot() {
   const notes = await api("/api/release-notes");
   $("notes-body").textContent = notes.markdown;
   const mcp = await api("/api/mcp-info");
-  $("mcp-auth-state").textContent = mcp.auth === "bearer" ? "This server expects a bearer token from app secrets." : "Local/dev mode: MCP is open on this origin.";
-  const copy = $("btn-copy-mcp") as HTMLButtonElement;
-  const tokenField = $("mcp-token-field") as HTMLInputElement;
-  const tokenWrap = $("mcp-token-wrap");
-  copy.hidden = session.owner !== true;
-  tokenWrap.hidden = session.owner !== true;
-  if (session.owner) {
-    try {
-      const payload = await api("/api/mcp-token");
-      tokenField.value = payload.token ?? "";
-    } catch {
-      $("mcp-copy-status").textContent = "Could not load MCP token";
-    }
-  }
+  $("mcp-auth-state").textContent = mcp.auth === "bearer"
+    ? "The MCP bearer token is configured server-side in app secrets and is never sent to the browser."
+    : "Local/dev mode: MCP is open on this origin.";
   if (session.owner) await renderGrants();
-  copy.onclick = async () => {
-    const value = tokenField.value;
-    if (!value) {
-      $("mcp-copy-status").textContent = "No MCP token set";
-      return;
-    }
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-      else throw new Error("clipboard unavailable");
-    } catch {
-      tokenField.focus();
-      tokenField.select();
-      document.execCommand("copy");
-    }
-    $("mcp-copy-status").textContent = "Copied!";
-    copy.textContent = "Copied!";
-  };
   connectSocket();
   bindMoveRing();
   bindInteractBar();
@@ -1380,6 +1371,7 @@ function bindUi() {
   $("btn-close-world").onclick = () => closeWorld();
   $("new-world-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (!owner) return;
     const name = ($("new-world-name") as HTMLInputElement).value;
     const preset = ($("new-world-preset") as HTMLSelectElement).value;
     await api("/api/worlds", { name, preset });
@@ -1692,6 +1684,7 @@ const xrSystem = createXrSystem({
     await api("/api/redo", {});
   },
   cycleWorld: async () => {
+    if (!owner) return;
     const data = await api("/api/worlds");
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
@@ -1971,6 +1964,7 @@ renderer.setAnimationLoop((time) => {
   tickMove(dt);
   xrSystem.update(dt);
   updateCamera();
+  sky.position.copy(camera.getWorldPosition(sky.position));
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
   waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
