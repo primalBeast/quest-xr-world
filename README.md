@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.29**
+Current version: **0.5.30**
 
 ## What you get
 
@@ -46,9 +46,9 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- Quest 3 trigger: interact with the aimed object or the left-controller menu
+- Quest 3 trigger: interact with the aimed object or the VR menu
 - Quest 3 grip: grab and throw a grabbable object
-- Quest 3 Y: show or hide the left-controller menu, which faces the headset and lists the live bindings
+- Quest 3 Y: show or hide the stationary menu three metres ahead. Aim with the right controller and use its trigger to select, including Exit VR
 - MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger
 

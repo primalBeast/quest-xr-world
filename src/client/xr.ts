@@ -115,6 +115,20 @@ const MENU_BUTTON_HEIGHT = 58;
 const MENU_BUTTON_GAP = 8;
 const MENU_BUTTON_AREA = MENU_BUTTON_TOP + MENU_BUTTON_ROWS * (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP);
 
+export function menuCommand(u: number, v: number) {
+  const col = u < .5 ? 0 : 1;
+  const x = u * 1024 - 28 - col * 490;
+  const y = (1 - v) * 980 - MENU_BUTTON_TOP;
+  const stride = MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP;
+  if (x < 0 || x >= 470 || y < 0 || y % stride >= MENU_BUTTON_HEIGHT) return null;
+  return MENU_BUTTONS[Math.floor(y / stride) * 2 + col] ?? null;
+}
+
+export function menuPosition(rig: THREE.Object3D, camera: THREE.Object3D, target: THREE.Vector3) {
+  target.set(0, 0, -3).applyQuaternion(camera.quaternion).add(camera.position);
+  return rig.localToWorld(target);
+}
+
 export function createXrSystem(ctx: XrContext) {
   const factory = new XRControllerModelFactory();
   const controllers: ControllerState[] = [];
@@ -124,9 +138,10 @@ export function createXrSystem(ctx: XrContext) {
   const menuTexture = new THREE.CanvasTexture(menuCanvas);
   menuTexture.colorSpace = THREE.SRGBColorSpace;
   const menu = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.3, 0.28),
-    new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(2.1, 2.01),
+    new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
   );
+  menu.renderOrder = 18;
   menu.visible = false;
   menu.name = "vr-tool-menu";
   menu.frustumCulled = false;
@@ -134,14 +149,12 @@ export function createXrSystem(ctx: XrContext) {
   ctx.scene.add(menu);
   const menuCursor = new THREE.Mesh(
     new THREE.SphereGeometry(0.012, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xf0c27a, depthTest: false }),
+    new THREE.MeshBasicMaterial({ color: 0xf0c27a, transparent: true, depthTest: false }),
   );
   menuCursor.visible = false;
   menuCursor.renderOrder = 20;
   ctx.scene.add(menuCursor);
-  const scratchMenuLocal = new THREE.Vector3();
-  const scratchMenuPoint = new THREE.Vector3();
-  const scratchMenuUv = new THREE.Vector2();
+  const menuAnchor = new THREE.Vector3();
 
   const teleportPositions = new Float32Array(TELEPORT_ARC_POINTS * 3);
   const teleportGeometry = new THREE.BufferGeometry();
@@ -275,20 +288,6 @@ export function createXrSystem(ctx: XrContext) {
     return rayTargets;
   }
 
-  function pokeMenu(state: ControllerState): { uv: THREE.Vector2; point: THREE.Vector3 } | null {
-    if (!menu.visible) return null;
-    state.controller.getWorldPosition(scratchPos);
-    scratchMenuLocal.copy(scratchPos);
-    menu.worldToLocal(scratchMenuLocal);
-    if (Math.abs(scratchMenuLocal.z) > 0.045) return null;
-    const u = scratchMenuLocal.x / 0.3 + 0.5;
-    const v = scratchMenuLocal.y / 0.28 + 0.5;
-    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
-    scratchMenuUv.set(u, v);
-    scratchMenuPoint.copy(scratchPos);
-    return { uv: scratchMenuUv, point: scratchMenuPoint };
-  }
-
   function raycast(controller: THREE.Object3D) {
     ctx.xrRig.updateMatrixWorld(true);
     controller.updateMatrixWorld(true);
@@ -316,17 +315,7 @@ export function createXrSystem(ctx: XrContext) {
 
   async function handleInteract(state: ControllerState) {
     if (!ctx.canWrite() && ctx.getMode() === "building") return;
-    const { menuHit, hit } = raycast(state.controller);
-    const poke = menuHit ? null : pokeMenu(state);
-    const menuUv = menuHit?.uv ?? poke?.uv;
-    if (menu.visible && menuUv) {
-      const button = buttonAt(menuUv);
-      if (button) {
-        pulse(state.controller);
-        await pressMenu(button);
-      }
-      return;
-    }
+    const { hit } = raycast(state.controller);
     if (!hit) return;
     const id = objectIdFrom(hit.object);
     if (!id) return;
@@ -352,15 +341,6 @@ export function createXrSystem(ctx: XrContext) {
     if (state.velocity.lengthSq() > 0.01) scratchDir.copy(state.velocity).normalize();
     else scratchDir.set(0, 0.2, -1);
     await ctx.applyForce(id, "throw", Math.max(12, speed * 8), { x: scratchDir.x, y: Math.max(0.15, scratchDir.y), z: scratchDir.z });
-  }
-
-  function buttonAt(uv?: THREE.Vector2): string | null {
-    if (!uv) return null;
-    const canvasY = (1 - uv.y) * menuCanvas.height;
-    if (canvasY < MENU_BUTTON_TOP || canvasY > MENU_BUTTON_AREA) return null;
-    const col = uv.x < 0.5 ? 0 : 1;
-    const row = Math.floor((canvasY - MENU_BUTTON_TOP) / (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP));
-    return MENU_BUTTONS[row * 2 + col] ?? null;
   }
 
   async function pressMenu(button: string) {
@@ -405,7 +385,7 @@ export function createXrSystem(ctx: XrContext) {
         label.toLowerCase() === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||
         label === hoverButton;
-      g.fillStyle = active ? "rgba(143,224,194,0.28)" : "rgba(255,255,255,0.08)";
+      g.fillStyle = label === hoverButton ? "#976021" : label === "Exit VR" ? "#993948" : active ? "rgba(143,224,194,0.28)" : "rgba(255,255,255,0.08)";
       g.fillRect(x, y, 470, MENU_BUTTON_HEIGHT);
       g.fillStyle = "#f4f7fb";
       g.font = "30px Inter, sans-serif";
@@ -415,7 +395,7 @@ export function createXrSystem(ctx: XrContext) {
           : label === "◀ Paint" || label === "Paint ▶"
             ? `${label} ${ctx.getPaint()}`
             : label;
-      g.fillText(text, x + 18, y + 38);
+      g.fillText(text, x + 18, y + 38, 434);
     });
     const summary = vrBindingSummary(vrConfig);
     lastSummary = summary.join("|");
@@ -642,7 +622,7 @@ export function createXrSystem(ctx: XrContext) {
 
   function update(dt: number) {
     const presenting = ctx.renderer.xr.isPresenting;
-    menu.visible = presenting && menuOpen;
+    if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
     hint.visible = presenting && performance.now() < hintUntil;
     if (!presenting) {
       hintUntil = 0;
@@ -671,6 +651,7 @@ export function createXrSystem(ctx: XrContext) {
       for (let i = 0; i < VR_BUTTON_INPUTS.length; i++) {
         const input = VR_BUTTON_INPUTS[i];
         const action = actionFor(hand, input);
+        if (menuOpen && input === "trigger" && action !== "toggle_menu") continue;
         if (action === "toggle_menu" && justPressed(hand, input)) menuOpen = !menuOpen;
         if (action === "destroy_impulse" && justPressed(hand, input)) destroyAimed(hand);
         if (action === "reset_ground" && justPressed(hand, input)) {
@@ -731,12 +712,12 @@ export function createXrSystem(ctx: XrContext) {
     ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
 
     menuCursor.visible = false;
-    if (menu.visible) {
-      if (menu.parent !== ctx.scene) ctx.scene.add(menu);
-      const grip = controllerFor("left").grip;
-      grip.getWorldPosition(menu.position);
-      menu.position.y += 0.12;
+    if (menuOpen && !menu.visible) {
       const xrCam = ctx.renderer.xr.getCamera();
+      menuPosition(ctx.xrRig, xrCam, menu.position);
+      menuAnchor.copy(menu.position);
+      menuAnchor.x += origin.x;
+      menuAnchor.z += origin.z;
       scratchHead.copy(xrCam.position);
       ctx.xrRig.localToWorld(scratchHead);
       scratchDir.copy(scratchHead).sub(menu.position);
@@ -745,10 +726,19 @@ export function createXrSystem(ctx: XrContext) {
       menu.rotation.y = facing.yaw;
       menu.rotation.x = facing.pitch;
       menu.rotation.z = 0;
+    }
+    menu.visible = menuOpen;
+    if (menu.visible) {
+      menu.position.set(menuAnchor.x - origin.x, menuAnchor.y, menuAnchor.z - origin.z);
       menu.updateMatrixWorld(true);
       const right = controllerFor("right");
-      const hoverHit = raycast(right.controller).menuHit ?? pokeMenu(right);
-      hoverButton = hoverHit ? buttonAt(hoverHit.uv) : null;
+      const hoverHit = raycast(right.controller).menuHit;
+      hoverButton = hoverHit?.uv ? menuCommand(hoverHit.uv.x, hoverHit.uv.y) : null;
+      if (hoverButton && justPressed("right", "trigger") &&
+          (ctx.canWrite() || ["Exit VR", "Playing", "Building", "Select"].includes(hoverButton))) {
+        pulse(right.controller);
+        void pressMenu(hoverButton);
+      }
       if (hoverHit) {
         menuCursor.position.copy(hoverHit.point);
         menuCursor.visible = true;
@@ -760,13 +750,13 @@ export function createXrSystem(ctx: XrContext) {
     }
 
     controllers.forEach((state) => {
-      const { hit } = raycast(state.controller);
+      const { hit, menuHit } = raycast(state.controller);
       const hand = state.handedness === "left" || state.handedness === "right" ? state.handedness : null;
       const aiming = Boolean(hand && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
       const showRay = aiming && (state.selecting || state.squeezing || Boolean(hit && objectIdFrom(hit.object)));
-      state.ray.visible = showRay;
-      state.reticle.visible = Boolean(hit) && (showRay || teleportHeld);
-      const rayLength = hit ? Math.max(0.2, hit.distance) : 6;
+      state.ray.visible = menuOpen ? hand === "right" : showRay;
+      state.reticle.visible = !menuOpen && Boolean(hit) && (showRay || teleportHeld);
+      const rayLength = menuOpen ? (menuHit?.distance ?? 6) : hit ? Math.max(0.2, hit.distance) : 6;
       const rayPos = state.ray.geometry.getAttribute("position");
       rayPos.setXYZ(1, 0, 0, -rayLength);
       rayPos.needsUpdate = true;
@@ -779,7 +769,7 @@ export function createXrSystem(ctx: XrContext) {
       state.controller.getWorldPosition(scratchPos);
       if (state.lastPos.lengthSq() > 0 && dt > 0) state.velocity.copy(scratchPos).sub(state.lastPos).multiplyScalar(1 / dt);
       state.lastPos.copy(scratchPos);
-      if (state.velocity.length() > 2.4) {
+      if (!menuOpen && state.velocity.length() > 2.4) {
         const punch = hit;
         const punchId = punch && punch.distance < 1.1 ? objectIdFrom(punch.object) : null;
         if (punchId && performance.now() - state.lastToolAt > 280) {

@@ -144,6 +144,10 @@ export function makeSurfaceMaps() {
 }
 
 export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): THREE.MeshStandardMaterial {
+  const cliff = new THREE.TextureLoader().load("/gneiss.webp");
+  cliff.wrapS = cliff.wrapT = THREE.RepeatWrapping;
+  cliff.colorSpace = THREE.SRGBColorSpace;
+  cliff.anisotropy = 4;
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: maps.grass,
@@ -154,6 +158,14 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
     envMapIntensity: 0.35,
   });
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.cliffMap = { value: cliff };
+    const varyings = "varying vec3 terrainNormal; varying vec3 terrainPos; varying vec2 elevation;\n";
+    shader.vertexShader = varyings + "attribute vec2 alpine;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", `#include <begin_vertex>
+       terrainNormal = normal;
+       terrainPos = vec3(uv.x*8.,position.y,uv.y*8.);
+       elevation = alpine;`);
+    shader.fragmentShader = varyings + "uniform sampler2D cliffMap;\n" + shader.fragmentShader;
     shader.uniforms.rockMap = { value: maps.rock };
     shader.uniforms.snowMap = { value: maps.snow };
     shader.uniforms.sandMap = { value: maps.sand };
@@ -175,15 +187,33 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
          vec4 rockSample = texture2D(rockMap, vMapUv * 0.7);
          vec4 snowSample = texture2D(snowMap, vMapUv * 0.85);
          vec4 sandSample = texture2D(sandMap, vMapUv * 1.1);
-         float slope = 1.0 - clamp(vNormal.y, 0.0, 1.0);
+         vec3 tn = normalize(terrainNormal);
+         float slope = 1.0 - clamp(tn.y, 0.0, 1.0);
          float snowMix = smoothstep(0.72, 0.9, vColor.b) * (1.0 - slope * 0.45);
          float sandMix = smoothstep(0.62, 0.78, vColor.r) * (1.0 - smoothstep(0.5, 0.7, vColor.b)) * (1.0 - slope);
          float rockMix = smoothstep(0.18, 0.55, slope);
          diffuseColor.rgb = mix(diffuseColor.rgb, sandSample.rgb, sandMix * 0.9);
          diffuseColor.rgb = mix(diffuseColor.rgb, rockSample.rgb, rockMix * 0.85);
-         diffuseColor.rgb = mix(diffuseColor.rgb, snowSample.rgb, snowMix);`,
+         diffuseColor.rgb = mix(diffuseColor.rgb, snowSample.rgb, snowMix);
+         if(elevation.x > -10.) {
+           // Project in three planes to keep texture scale on near-vertical faces.
+           vec3 w = pow(abs(tn),vec3(4.));
+           w /= max(dot(w,vec3(1.)),.001);
+           vec3 p = terrainPos / 7.;
+           p.y += .19*p.x-.11*p.z;
+           vec3 stone = texture2D(cliffMap,p.zy).rgb*w.x
+                      + texture2D(cliffMap,p.xz).rgb*w.y
+                      + texture2D(cliffMap,p.xy).rgb*w.z;
+           float fault = sin(terrainPos.y*1.4+terrainPos.x*.77+stone.r*4.);
+           float drift = (stone.g-.22)*14. + fault*.55;
+           float cap = smoothstep(-2.,5.,elevation.y+drift)
+                     * smoothstep(.29,.68,tn.y+.015*elevation.y+drift*.045);
+           vec3 ice = mix(vec3(.48,.66,.86),vec3(1.,.99,.96),clamp(tn.y+drift*.08,0.,1.));
+           vec3 crags = stone*vec3(.76,.83,.94)*(.89+.11*fault);
+           diffuseColor.rgb = mix(diffuseColor.rgb,mix(crags,ice,cap),smoothstep(-10.,0.,elevation.x+drift+3.*slope));
+         }`,
       );
   };
-  material.customProgramCacheKey = () => "terrain-pbr-v2";
+  material.customProgramCacheKey = () => "terrain-pbr-v3";
   return material;
 }

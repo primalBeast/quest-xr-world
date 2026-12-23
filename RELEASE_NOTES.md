@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.30 — 2026-12-23
+
+Y opens a stationary menu three metres ahead. Aim the right laser and squeeze the trigger to select a command, including Exit VR. Starter Island has a craggy alpine summit with exposed rock and snow-filled gullies.
+
 ## v0.5.29 — 2026-12-23
 
 Meet Rowan, the Christmas Village toymaker, beside Holly and Pip. Four stone hearths now burn with shifting flames, glowing coals, drifting smoke and rising sparks.

@@ -21,6 +21,7 @@ export function buildChunkGeometry(
   const positions = new Float32Array(verts * verts * 3);
   const colors = new Float32Array(verts * verts * 3);
   const uvs = new Float32Array(verts * verts * 2);
+  const alpine = new Float32Array(verts * verts * 2);
   const normals = new Float32Array(verts * verts * 3);
   const eps = CHUNK_SIZE / resolution;
 
@@ -35,6 +36,9 @@ export function buildChunkGeometry(
       positions[i * 3 + 2] = wz - originZ;
       const biome = biomeAt(wx, wz, rules, deltas);
       const [r, g, b] = biomeColor(biome.biome, height, rules);
+      const summit = (rules.preset ?? "starter-island") === "starter-island" && !biome.paint && Math.hypot(wx-18,wz+8)<36;
+      alpine[i*2] = summit ? height-rules.treeLine : -100;
+      alpine[i*2+1] = summit ? height-rules.snowLine : -100;
       colors[i * 3] = r;
       colors[i * 3 + 1] = g;
       colors[i * 3 + 2] = b;
@@ -68,6 +72,7 @@ export function buildChunkGeometry(
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("alpine", new THREE.BufferAttribute(alpine, 2));
   geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));

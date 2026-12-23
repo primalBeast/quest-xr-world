@@ -57,6 +57,25 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+// Overlapping buttresses form a broken crest. Fade into the original
+// foothills before reaching the cabin, beaches or neighbouring islands.
+function mountainRelief(x: number, z: number, seed: number, foothill: number) {
+  const r = Math.sqrt(x*x + z*z);
+  if (r >= 35) return foothill;
+  const warp = (fbm(x/9, z/9, seed+44, 3)-.5)*4;
+  const u = x + warp, v = z + .26*x;
+  const crest = Math.max(
+    60 - Math.hypot(1.76*u, 2.18*v),
+    47 - Math.hypot(1.67*(u+12), 2.25*(v+4)),
+    42 - Math.hypot(1.87*(u-13), 1.84*(v-1))
+  );
+  const angle = Math.atan2(v,u);
+  const ribs = Math.abs(Math.sin(5*angle + warp*.15 + r*.064));
+  const ravines = Math.abs(fbm(u/4,v/8,seed+71,3)-.5);
+  const rock = crest + smoothstep(0,9,r)*(3.2-7*ribs) + 2-10*ravines;
+  return foothill + (Math.max(foothill*(.92-.19*ribs)+2-7*ravines,rock)-foothill)*(1-smoothstep(24,35,r));
+}
+
 function islandHeight(x: number, z: number, rules: BiomeRules): number {
   const nx = x / 86;
   const nz = z / 86;
@@ -65,7 +84,7 @@ function islandHeight(x: number, z: number, rules: BiomeRules): number {
   const mask = islandMask(x, z);
   const peak = Math.exp(-(((x - 18) ** 2 + (z + 8) ** 2) / 540));
   const meadow = 4.4 + rolling * 6.2 + detail * 1.4;
-  const alpine = peak * 38;
+  const alpine = mountainRelief(x - 18, z + 8, rules.seed, peak * 38);
   const beach = smoothstep(0.08, 0.42, mask) * (1 - smoothstep(0.42, 0.72, mask));
   const land = meadow + alpine - beach * 2.6;
   const oceanFloor = rules.waterLevel - 6.2 - fbm(x / 40, z / 40, rules.seed + 17, 3) * 2.4;

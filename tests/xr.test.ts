@@ -1,3 +1,4 @@
+import { menuCommand, menuPosition } from "../src/client/xr.ts";
 import { describe, expect, it } from "vitest";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { sampleHeight } from "../src/shared/terrain.ts";
@@ -122,4 +123,41 @@ describe("quest controller mapping", () => {
     expect(rig.z).toBeCloseTo(145.9, 5);
     expect(groundedRigY(height, 0, true)).toBeCloseTo(height, 5);
   });
+});
+
+describe("stationary VR panel", () => {
+  it("opens three metres along headset gaze including rig yaw and physical head offset", () => {
+    const rig = new THREE.Group();
+    rig.position.set(-74, 8, 32);
+    rig.rotation.y = 1.2;
+    const camera = new THREE.Camera();
+    camera.position.set(.6, 1.7, -.4);
+    camera.rotation.set(.25, -.4, 0);
+    const centre = menuPosition(rig, camera, new THREE.Vector3());
+    const eye = rig.localToWorld(camera.position.clone());
+    expect(centre.distanceTo(eye)).toBeCloseTo(3);
+    const gaze = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).applyQuaternion(rig.quaternion);
+    expect(centre.sub(eye).normalize().dot(gaze)).toBeCloseTo(1);
+  });
+
+  it("hits Exit VR with the right ray and ignores padding and inter-row gaps", () => {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.1,2.01));
+    panel.position.z = -3;
+    panel.updateMatrixWorld();
+    const origin = new THREE.Vector3(.35,-.25,0);
+    const target = new THREE.Vector3((753/1024-.5)*2.1,(.5-641/980)*2.01,-3);
+    const uv = new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObject(panel)[0].uv!;
+    expect(menuCommand(uv.x,uv.y)).toBe("Exit VR");
+    expect(menuCommand(.5,.96)).toBeNull();
+    expect(menuCommand(.25,1-80/980)).toBeNull();
+    expect(menuCommand(.75,1-47/980)).toBe("Playing");
+  });
+});
+
+it("keeps a rocky alpine shoulder below a snow-covered summit", () => {
+  const rules = defaultBiomeRules();
+  const heights = Array.from({length:36},(_,i)=>sampleHeight(18,-8+i,rules,new Map()));
+  expect(heights[0]).toBeGreaterThan(rules.snowLine+16);
+  expect(heights.some(h=>h>rules.treeLine && h<rules.snowLine)).toBe(true);
+  expect(heights[35]).toBeLessThan(rules.treeLine);
 });
