@@ -63,7 +63,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     scene.add(xrRig,objectGroup);
     const camera = new THREE.PerspectiveCamera();
     camera.position.y=1.6;
-    const inputSources = ["left","right"].map(handedness=>({handedness,gamepad:{axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false,value:0}))}}));
+    const inputSources = ["left","right"].map(handedness=>({handedness,gamepad:{hapticActuators:[{pulse:vi.fn()}],axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false,value:0}))}}));
     const group = ()=>new THREE.Group();
     const commitMove = vi.fn(), applyForce = vi.fn();
     const explode=vi.fn(async()=>{});
@@ -176,12 +176,19 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(system.controllers[0].controller.getObjectByName("Gravity")?.visible).toBe(false);
     expect(effect).not.toHaveBeenCalled();
     const left = system.controllers[0].controller;
+    const leftPulse = pad(0).hapticActuators[0].pulse.mockClear();
+    const rightPulse = pad(1).hapticActuators[0].pulse.mockClear();
+    const aim = left.quaternion.clone();
     const selectEvent = (type:"selectstart"|"selectend") => {
       left.dispatchEvent({type,data:inputSources[1] as unknown as XRInputSource});
     };
     selectEvent("selectstart");
     selectEvent("selectend");
     tick(); tick();
+    expect(leftPulse).toHaveBeenCalledExactlyOnceWith(.62,42);
+    expect(rightPulse).not.toHaveBeenCalled();
+    expect(left.getObjectByName("Pulse")!.rotation.x).toBeGreaterThan(0);
+    expect(left.quaternion.equals(aim)).toBe(true);
     expect(effect).toHaveBeenCalledExactlyOnceWith("pulse",expect.any(THREE.Vector3));
     expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
     expect(scene.getObjectByName("weapon-beam")?.visible).toBe(true);
@@ -222,8 +229,13 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(system.controllers[0].controller.getObjectByName("Pulse")?.visible).toBe(true);
     expect(explode).not.toHaveBeenCalled();
     right.quaternion.identity();
+    rightPulse.mockClear();
+    leftPulse.mockClear();
     click(1,0);
     click(1,0);
+    expect(rightPulse).toHaveBeenCalledExactlyOnceWith(.95,135);
+    expect(leftPulse).not.toHaveBeenCalled();
+    expect(right.getObjectByName("Rocket Launcher")!.position.z).toBeGreaterThan(.045);
     for(let i=0;i<20;i++) tick();
     expect(effect.mock.calls.map(c=>c[0])).toEqual(["pulse","gravity","pulse","launch","boom","boom","boom"]);
     expect(explode).toHaveBeenCalledTimes(3);

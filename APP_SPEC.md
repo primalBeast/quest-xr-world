@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.40**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.41**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.40`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.41`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.40"
+APP_VERSION = "0.5.41"
 SCHEMA_VERSION = 1
 ```
 
@@ -443,7 +443,17 @@ When both guns are Gravity and only one holds an object, squeezing the free grip
 
 Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity of a point 0.65 m along the controller ray and hold the faster sample for up to 90 ms to capture wrist flicks. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. The carrying hand’s grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the pivot path 12 cm above the base against other objects and sample terrain. Save the impact position, then apply throw force to the projectile and struck object (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
 
-A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Haptics pulse `0.35` for 30 ms.
+A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Menu and rotation feedback use a 0.35 pulse for 30 ms.
+
+Each hand independently animates the weapon model with a critically damped spring. Move it back and pitch its muzzle up while preserving tracked poses, aim, hit tests and projectile paths. Limit rapid kicks to 125% travel and reset when hidden, disconnected, changing worlds or leaving XR. Use one vibration per successful action on the corresponding controller, with dual-rumble fallback. Suppress feedback for shots blocked by reload.
+
+| Action | Travel (mm) | Pitch (rad) | Spring rate (/s) | Vibration | Duration (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gravity pickup | 8 | 0.012 | 35 | 0.35 | 45 |
+| Object launch | 46 | 0.101 | 23 | 0.80 | 85 |
+| Pulse | 32 | 0.075 | 34 | 0.62 | 42 |
+| Igniter | 14 | 0.028 | 20 | 0.40 | 115 |
+| Rocket salvo | 65 | 0.145 | 18 | 0.95 | 135 |
 
 Hand tracking is optional. Pinch/select on a hand uses the same select path as the trigger. Controller gameplay does not depend on hand meshes.
 
@@ -965,7 +975,7 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, three separate rocket impacts, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, three separate rocket impacts, one kick per salvo, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
@@ -975,4 +985,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.40`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.41`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

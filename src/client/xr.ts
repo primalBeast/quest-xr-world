@@ -1,3 +1,4 @@
+import { Recoil, vibrate, type Kick } from "./recoil.ts";
 import { weaponBeam } from "./weaponBeam.ts";
 import type { Effect } from "./audio.ts";
 import { rockets } from "./rockets.ts";
@@ -96,6 +97,7 @@ interface ControllerState {
   reach: number;
   position: THREE.Vector3;
   models: THREE.Group[];
+  recoil: Recoil;
   flashUntil: number;
   reloadAt: number;
   lastToolAt: number;
@@ -270,6 +272,7 @@ export function createXrSystem(ctx: XrContext) {
       reach: 2.4,
       position: new THREE.Vector3(),
       models: weapons.map(handModel),
+      recoil: new Recoil(),
       flashUntil: 0, reloadAt: 0,
       lastToolAt: 0,
       handedness: "none",
@@ -287,6 +290,7 @@ export function createXrSystem(ctx: XrContext) {
     });
     controller.addEventListener("disconnected", () => {
       if (state.grabId) release(state, null);
+      state.recoil.reset();
       state.lastPos.setScalar(0);
       state.velocity.setScalar(0);
       state.selectPending = state.selecting = state.squeezing = false;
@@ -295,7 +299,6 @@ export function createXrSystem(ctx: XrContext) {
     controllers.push(state);
     const onSelectStart = () => {
       state.selectPending = state.selecting = true;
-      pulse(controller);
     };
     const onSelectEnd = () => {
       state.selecting = false;
@@ -315,9 +318,15 @@ export function createXrSystem(ctx: XrContext) {
   function pulse(controller: THREE.XRTargetRaySpace) {
     const hand = controllers.find(item=>item.controller===controller)?.handedness;
     if (!hand || hand==="none") return;
-    const source = sourceFor(hand);
-    const actuator = source?.gamepad?.hapticActuators?.[0];
-    void actuator?.pulse?.(0.35, 30);
+    void vibrate(gamepad(hand), .35, 30);
+  }
+
+  function kick(state: ControllerState, kind: Kick) {
+    const hand = state.handedness;
+    if (hand === "none") return;
+    const model = state.models.find(m => m.name === equipped[hand]);
+    if (model) state.recoil.kick(model, kind, gamepad(hand));
+    else pulse(state.controller);
   }
 
   function collectRayTargets(origin: THREE.Vector3) {
@@ -409,13 +418,13 @@ export function createXrSystem(ctx: XrContext) {
       if (!launcher.salvo(origin,direction)) return;
       state.reloadAt=now+850;
       ctx.effect("launch",worldPoint(origin));
-      pulse(state.controller);
+      kick(state, weapon);
       return;
     }
     if ((weapon === "Pulse" || weapon === "Igniter") && !pickup) {
       ctx.effect(weapon === "Pulse" ? "pulse" : "ignite", worldPoint(origin));
       state.flashUntil = performance.now() + 140;
-      pulse(state.controller);
+      kick(state, weapon);
       state.beam.fire(worldPoint(origin), direction, hit?.distance ?? 14, weapon === "Igniter");
       if (id) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone(),worldPoint(hit.point));
       return;
@@ -425,6 +434,7 @@ export function createXrSystem(ctx: XrContext) {
     state.turning = false;
     flights.delete(id);
     state.grabId = id;
+    kick(state, "Gravity");
     ctx.setSelectedId(id);
     state.reach = hit.distance;
     state.grabDistance = Math.max(1.5, Math.min(hit.distance, 3));
@@ -462,7 +472,10 @@ export function createXrSystem(ctx: XrContext) {
     if (!id || world !== ctx.worldId()) return;
     state.turning = false;
     state.beam.clear();
-    if (velocity) ctx.effect("launch", state.position);
+    if (velocity) {
+      ctx.effect("launch", state.position);
+      kick(state, "launch");
+    }
     // Sample the rotated lower extent once, rather than traversing every
     // decorative mesh on every frame of the fall.
     let clearance = 0;
@@ -872,7 +885,7 @@ export function createXrSystem(ctx: XrContext) {
       world = ctx.worldId();
       flights.clear();
       launcher.clear();
-      controllers.forEach(c=>{ c.grabId=null; c.beam.clear(); });
+      controllers.forEach(c=>{ c.grabId=null; c.beam.clear(); c.recoil.reset(); });
     }
     if (presenting) launcher.tick(dt,collectRayTargets);
     else launcher.clear();
@@ -884,6 +897,7 @@ export function createXrSystem(ctx: XrContext) {
       hintUntil = 0;
       controllers.forEach((item) => {
         if (item.grabId) release(item,null);
+        item.recoil.reset();
         item.models.forEach(m=>m.visible=false);
         item.reticle.visible = false;
         item.ray.visible = false;
@@ -1048,6 +1062,7 @@ export function createXrSystem(ctx: XrContext) {
       const { hit, menuHit } = raycast(state.controller);
       const hand = state.handedness === "left" || state.handedness === "right" ? state.handedness : null;
       state.models.forEach(model=>model.visible=!!hand && equipped[hand]===model.name);
+      state.recoil.update(dt);
       const flash = performance.now()<state.flashUntil;
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);
       const aiming = Boolean(hand && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));

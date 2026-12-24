@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.41 — 2026-12-24
+
+Weapons now kick back and settle independently in each hand. Gravity pickups, object launches, Pulse, Igniter and rocket salvos each have distinct recoil and controller vibrations. Recoil preserves aim and shots blocked by reload produce no kick.
+
 ## v0.5.40 — 2026-12-24
 
 Gravity guns link to held objects with three translucent teal tendrils. Hold the free Gravity gun’s grip and turn your wrist to rotate the object. Release the grip to keep its angle. Gentle drops fall to terrain and save the landing pose. Pulse and Igniter shots now have spiralling light and impact rings. Rockets have metal shells, bright exhaust, smoke, sparks and expanding shockwaves.
