@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.35**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.36**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.35`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.36`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.35"
+APP_VERSION = "0.5.36"
 SCHEMA_VERSION = 1
 ```
 
@@ -493,7 +493,8 @@ Selection:
 
 - Right-controller laser ray hits the menu; use the hit UV to identify the command.
 - Hover draws a gold cursor sphere radius `0.012`.
-- Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. Exit VR must be available to visitors as well as builders.
+- Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching worlds.
+- Choosing a tool clears right-hand equipment. Non-Select tools enter Building mode. After Y closes the menu, the bare right trigger over terrain applies the selected building tool once per press. Speak targets world coordinates. Object hits retain grab and selection behaviour.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds, Weapons.
 - Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Hold grip first to use pickup with any shooter. Equipment is local to this page session.
 - Footer lists the live binding summary.
@@ -955,7 +956,7 @@ The rebuild is complete only when all of the following are true:
 4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights.
 5. Quest controllers appear as controller models, with no covering boxes.
 6. Left stick walks in the pushed direction relative to gaze. Right stick snap-turns. Hold right A to aim a farther arc by tilting up; release to land on the ground.
-7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR.
+7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR. Check visitor equipment and Grid Snap, denied visitor Undo with visible feedback, and builder Place on terrain after closing the menu.
 8. MCP VR rebinding changes controls in the headset without reload.
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
@@ -970,4 +971,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.35`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.36`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

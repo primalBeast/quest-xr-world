@@ -53,7 +53,8 @@ it("persists moved vegetation and village decor, destroys and restores them in p
 });
 
 it("grabs with either controller, saves world coordinates and routes menu clicks only to the selected hand",async ()=>{
-  const g = new Proxy({}, {get:()=>()=>{}});
+  const fillText = vi.fn();
+  const g = new Proxy({}, {get:(_, key)=>key === "fillText" ? fillText : ()=>{}});
   vi.stubGlobal("document",{createElement:()=>({getContext:()=>g})});
   try {
     const scene = new THREE.Scene(), xrRig = new THREE.Group(), objectGroup = new THREE.Group();
@@ -64,12 +65,17 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const group = ()=>new THREE.Group();
     const commitMove = vi.fn(), applyForce = vi.fn();
     const explode=vi.fn(async()=>{});
-    const system = createXrSystem({explode,
+    let writable = true, snap = false, mode = "playing", tool = "select";
+    const undo = vi.fn(async()=>{}), applyTool = vi.fn(async()=>{});
+    const raycastGround = vi.fn<XrContext["raycastGround"]>(()=>null);
+    const system = createXrSystem({explode, undo, applyTool,
+      snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
+      setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
       renderer:{xr:{isPresenting:true,getSession:()=>({inputSources}),getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
-      worldId:()=>"a",canWrite:()=>true,getMode:()=>"playing",getTool:()=>"select",
+      worldId:()=>"a",canWrite:()=>writable,getMode:()=>mode,getTool:()=>tool,
       getPaint:()=>"grass",templates:()=>[],paints:()=>[],getPlayer:()=>({yaw:0}),setPlayer:()=>{},getOrigin:()=>({x:80,z:-70}),
-      interactRoots:()=>[],groundY:()=>0,raycastGround:()=>null,localFloor:()=>true,selectedId:()=>null,setSelectedId:()=>{},
+      interactRoots:()=>[],groundY:()=>0,raycastGround,localFloor:()=>true,selectedId:()=>null,setSelectedId:()=>{},
     } as unknown as XrContext);
     const tick=()=>system.update(.01);
     const click=(i:number,b:number)=>{
@@ -114,14 +120,27 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     applyForce.mockClear();
     click(0,5);
     const right=system.controllers[1].controller;
-    for(const [x,y] of [[753,707],[753,47],[263,47]]) {
+    const choose = (x:number,y:number)=>{
       right.lookAt((x/1024-.5)*2.1,1.6+(.5-y/980)*2.01,-3);
       right.rotateY(Math.PI);
       click(1,0);
-    }
+    };
+    writable=false;
+    choose(263,509); // Grid Snap
+    expect(snap).toBe(true);
+    fillText.mockClear();
+    choose(753,575); // Undo
+    expect(undo).not.toHaveBeenCalled();
+    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("Read-only"),46,786,930);
+    choose(753,707);
+    choose(753,47);
+    choose(263,47);
     expect(applyForce).not.toHaveBeenCalled();
     expect(system.controllers[0].controller.getObjectByName("Pulse")?.visible).toBe(true);
     expect(right.getObjectByName("Pulse")?.visible).toBe(false);
+    click(0,0);
+    expect(applyForce).not.toHaveBeenCalled();
+    writable=true;
     click(0,0);
     expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
     click(0,5);
@@ -138,5 +157,15 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(1,0);
     for(let i=0;i<20;i++) tick();
     expect(explode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({x:81}),"projectile");
+    click(0,5);
+    choose(753,575);
+    expect(undo).toHaveBeenCalledTimes(1);
+    choose(753,113); // Place
+    expect([mode,tool]).toEqual(["building","place"]);
+    expect(applyTool).not.toHaveBeenCalled();
+    click(0,5);
+    raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
+    click(1,0);
+    expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false);
   } finally { vi.unstubAllGlobals(); }
 });

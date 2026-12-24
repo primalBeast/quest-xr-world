@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.36 — 2026-12-24
+
+Fixed VR menu clicks that silently failed for visitors. Local settings and weapon selection work for all roles. Checkmarks and messages show selections and explain restricted actions. Builders can now use the right trigger on terrain after choosing a tool and closing the menu with Y.
+
 ## v0.5.35 — 2026-12-23
 
 Four elves now staff the Christmas market. Watch them stir cocoa, present a gift, polish a bauble and light a candle. They glance up at nearby visitors and move, disappear and return with their booths.

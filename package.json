@@ -1,6 +1,6 @@
 {
   "name": "quest-xr-world",
-  "version": "0.5.35",
+  "version": "0.5.36",
   "private": true,
   "type": "module",
   "description": "Stereoscopic WebXR infinite world for Meta Quest 3, controllable live via MCP.",

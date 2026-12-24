@@ -184,6 +184,8 @@ export function createXrSystem(ctx: XrContext) {
 
   let vrConfig = defaultVrControllerConfig();
   let menuOpen = false;
+  let menuMessage = "";
+  const readOnly = "Read-only • Builder access required to change the world";
   const equipped: Record<VrHand, Weapon | null> = { left: null, right: null };
   let page: "main" | "weapons" | "hands" = "main";
   let choice: Weapon | null = null;
@@ -363,6 +365,17 @@ export function createXrSystem(ctx: XrContext) {
     const id = hit?.id;
     const weapon = equipped[hand];
     if (state.handedness !== hand) return;
+    if (hand === "right" && !weapon && hit && !id && ctx.getMode() === "building" && ctx.getTool() !== "select") {
+      pulse(state.controller);
+      if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(hit.point));
+      else void ctx.applyTool(hit.point.clone(), false).catch(() => {
+        menuMessage = "Edit failed • Check your connection and edit access";
+        menuOpen = true;
+        page = "main";
+        drawMenu();
+      });
+      return;
+    }
     if (weapon === "Rocket Launcher" && !pressed(hand,"squeeze")) {
       const now=performance.now();
       if(now<state.reloadAt) return;
@@ -443,38 +456,59 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   async function pressMenu(button: string) {
+    menuMessage = "";
+    if (button === "Exit VR") {
+      await ctx.renderer.xr.getSession()?.end();
+      return;
+    }
     if (button === "Weapons") page = "weapons";
     else if (button === "Back") page = page === "hands" ? "weapons" : "main";
-    else if (page === "weapons" && button !== "Exit VR") {
-      choice = weapons.find(w=>w===button) ?? null;
+    else if (page === "weapons") {
+      choice = weapons.find(w => w === button) ?? null;
       page = "hands";
     } else if (button === "Left" || button === "Right") {
       equipped[button === "Left" ? "left" : "right"] = choice;
       page = "main";
       menuOpen = false;
-    }
-    const templates = ctx.templates();
-    const paints = ctx.paints();
-    if (button === "Building" || button === "Playing") ctx.setMode(button === "Building" ? "building" : "playing");
-    if (["Select", "Place", "Raise", "Lower", "Smooth", "Paint", "Water", "Speak"].includes(button)) {
+    } else if (button === "Building" || button === "Playing") {
+      ctx.setMode(button === "Building" ? "building" : "playing");
+      menuMessage = button + " mode selected";
+    } else if (["Select", "Place", "Raise", "Lower", "Smooth", "Paint", "Water", "Speak"].includes(button)) {
       ctx.setTool(button.toLowerCase() as Tool);
-    }
-    if (button === "◀ Template" || button === "Template ▶") {
-      const index = Math.max(0, templates.findIndex((item) => item.id === ctx.getTemplateId()));
+      if (button !== "Select") ctx.setMode("building");
+      equipped.right = null;
+      menuMessage = !ctx.canWrite() ? readOnly : button === "Select"
+        ? "Select • Close with Y and grab an object to select it"
+        : button + " • Close with Y and pull the right trigger over terrain";
+    } else if (button === "◀ Template" || button === "Template ▶") {
+      const templates = ctx.templates();
+      const index = Math.max(0, templates.findIndex(item => item.id === ctx.getTemplateId()));
       const next = templates[(index + (button === "Template ▶" ? 1 : templates.length - 1)) % templates.length];
       if (next) ctx.setTemplateId(next.id);
-    }
-    if (button === "◀ Paint" || button === "Paint ▶") {
+      menuMessage = next ? "Template • " + next.name : "No templates available";
+    } else if (button === "◀ Paint" || button === "Paint ▶") {
+      const paints = ctx.paints();
       const index = Math.max(0, paints.indexOf(ctx.getPaint()));
-      ctx.setPaint(paints[(index + (button === "Paint ▶" ? 1 : paints.length - 1)) % paints.length]);
+      const next = paints[(index + (button === "Paint ▶" ? 1 : paints.length - 1)) % paints.length];
+      if (next) ctx.setPaint(next);
+      menuMessage = next ? "Paint • " + next : "No paints available";
+    } else if (button === "Grid Snap") {
+      ctx.toggleSnap();
+      menuMessage = ctx.snapGrid() ? "Grid snap on" : "Grid snap off";
+    } else if (!ctx.canWrite()) {
+      menuMessage = readOnly;
+    } else if ((button === "Duplicate" || button === "Delete") && !ctx.selectedId()) {
+      menuMessage = "Grab an object to select it first";
+    } else {
+      const commands: Record<string, () => Promise<void>> = {
+        Duplicate: ctx.duplicateSelected, Delete: ctx.deleteSelected,
+        Undo: ctx.undo, Redo: ctx.redo, Worlds: ctx.cycleWorld,
+      };
+      menuMessage = button + "…";
+      drawMenu();
+      await commands[button]();
+      if (menuMessage === button + "…") menuMessage = button + " complete";
     }
-    if (button === "Grid Snap") ctx.toggleSnap();
-    if (button === "Duplicate") await ctx.duplicateSelected();
-    if (button === "Delete") await ctx.deleteSelected();
-    if (button === "Undo") await ctx.undo();
-    if (button === "Redo") await ctx.redo();
-    if (button === "Exit VR") await ctx.renderer.xr.getSession()?.end();
-    if (button === "Worlds") await ctx.cycleWorld();
     drawMenu();
   }
 
@@ -493,7 +527,7 @@ export function createXrSystem(ctx: XrContext) {
       const active =
         label.toLowerCase() === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||
-        label === hoverButton;
+        (label === "Grid Snap" && ctx.snapGrid());
       g.fillStyle = label === hoverButton ? "#976021" : label === "Exit VR" ? "#993948" : active ? "rgba(143,224,194,0.28)" : "rgba(255,255,255,0.08)";
       g.fillRect(x, y, 470, MENU_BUTTON_HEIGHT);
       g.fillStyle = "#f4f7fb";
@@ -504,7 +538,7 @@ export function createXrSystem(ctx: XrContext) {
           : label === "◀ Paint" || label === "Paint ▶"
             ? `${label} ${ctx.getPaint()}`
             : label;
-      g.fillText(text, x + 18, y + 38, 434);
+      g.fillText(active ? "✓ " + text : text, x + 18, y + 38, 434);
     });
     if (page !== "main") {
       g.fillStyle = "#9fffe1";
@@ -520,7 +554,7 @@ export function createXrSystem(ctx: XrContext) {
     g.fillRect(28, MENU_BUTTON_AREA + 8, 968, 168);
     g.fillStyle = "#d7efe6";
     g.font = "26px Inter, sans-serif";
-    g.fillText("Live controller bindings", 46, MENU_BUTTON_AREA + 42);
+    g.fillText(menuMessage || (ctx.canWrite() ? "Live controller bindings" : readOnly), 46, MENU_BUTTON_AREA + 42, 930);
     g.fillStyle = "#f4f7fb";
     g.font = "24px Inter, sans-serif";
     summary.forEach((line, index) => {
@@ -778,6 +812,7 @@ export function createXrSystem(ctx: XrContext) {
         if (menuOpen && input === "trigger" && action !== "toggle_menu") continue;
         if (action === "toggle_menu" && justPressed(hand, input)) {
           menuOpen = !menuOpen;
+          menuMessage = "";
           page = "main";
           if (menuOpen) controllers.forEach(c=>release(c,null));
           drawMenu();
@@ -864,10 +899,12 @@ export function createXrSystem(ctx: XrContext) {
       const right = controllerFor("right");
       const hoverHit = right.handedness === "right" ? raycast(right.controller).menuHit : null;
       hoverButton = hoverHit?.uv ? menuCommand(hoverHit.uv.x, hoverHit.uv.y, buttons()) : null;
-      if (hoverButton && justPressed("right", "trigger") &&
-          (ctx.canWrite() || ["Exit VR", "Playing", "Building", "Select"].includes(hoverButton))) {
+      if (hoverButton && justPressed("right", "trigger")) {
         pulse(right.controller);
-        void pressMenu(hoverButton);
+        void pressMenu(hoverButton).catch(error => {
+          menuMessage = error instanceof Error ? error.message : "Command failed";
+          drawMenu();
+        });
       }
       if (hoverHit) {
         menuCursor.position.copy(hoverHit.point);
@@ -886,7 +923,8 @@ export function createXrSystem(ctx: XrContext) {
       const flash = performance.now()<state.flashUntil;
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);
       const aiming = Boolean(hand && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
-      const showRay = aiming && (flash || state.grabId !== null || state.selecting || state.squeezing || Boolean(hit?.id));
+      const building = hand === "right" && !equipped.right && ctx.getMode() === "building" && ctx.getTool() !== "select";
+      const showRay = aiming && (building || flash || state.grabId !== null || state.selecting || state.squeezing || Boolean(hit?.id));
       state.ray.visible = menuOpen ? hand === "right" : showRay;
       state.reticle.visible = !menuOpen && Boolean(hit) && (showRay || teleportHeld);
       const rayLength = menuOpen ? (menuHit?.distance ?? 6) : state.grabId ? state.reach : hit ? Math.max(0.2, hit.distance) : 6;

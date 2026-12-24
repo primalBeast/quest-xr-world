@@ -1710,6 +1710,7 @@ const xrSystem = createXrSystem({
   snapGrid: () => snapGrid,
   toggleSnap: () => {
     snapGrid = !snapGrid;
+    $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move";
   },
   selectedId: () => selectedId,
   setSelectedId: (id) => {
@@ -1807,7 +1808,7 @@ const xrSystem = createXrSystem({
   },
   duplicateSelected: async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
-    if (!object) return;
+    if (!object) throw new Error("Select a placed object first");
     await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
   },
   deleteSelected: async () => {
@@ -1820,11 +1821,11 @@ const xrSystem = createXrSystem({
     await api("/api/redo", {});
   },
   cycleWorld: async () => {
-    if (!owner) return;
+    if (!owner) throw new Error("Only the owner can switch worlds");
     const data = await api("/api/worlds");
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
-    if (!next) return;
+    if (!next || next.id === data.activeId) throw new Error("No other worlds available");
     await api("/api/worlds/open", { id: next.id });
     await enterActiveWorld();
   },
