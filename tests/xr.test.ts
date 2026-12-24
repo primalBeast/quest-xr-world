@@ -141,16 +141,16 @@ describe("stationary VR panel", () => {
   });
 
   it("hits Exit VR with the right ray and ignores padding and inter-row gaps", () => {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.1,2.01));
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.1,2.13));
     panel.position.z = -3;
     panel.updateMatrixWorld();
     const origin = new THREE.Vector3(.35,-.25,0);
-    const target = new THREE.Vector3((753/1024-.5)*2.1,(.5-641/980)*2.01,-3);
+    const target = new THREE.Vector3((753/1024-.5)*2.1,(.5-701/1040)*2.13,-3);
     const uv = new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObject(panel)[0].uv!;
     expect(menuCommand(uv.x,uv.y)).toBe("Exit VR");
-    expect(menuCommand(.5,.96)).toBeNull();
-    expect(menuCommand(.25,1-80/980)).toBeNull();
-    expect(menuCommand(.75,1-47/980)).toBe("Playing");
+    expect(menuCommand(.25,.96)).toBeNull();
+    expect(menuCommand(.25,1-140/1040)).toBeNull();
+    expect(menuCommand(.75,1-107/1040)).toBe("Playing");
   });
 });
 

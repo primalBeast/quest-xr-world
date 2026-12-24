@@ -27,6 +27,7 @@ type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water
 type Mode = "building" | "playing";
 
 export interface XrContext {
+  menuStatus:()=>{location:string;time:string;weather:string};
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -62,7 +63,7 @@ export interface XrContext {
   applyTool: (point: THREE.Vector3, held: boolean) => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
   explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
-  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
+  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "torch" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
   restoreWorld: () => Promise<void>;
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
   rotationFor: (id: string) => THREE.Quaternion;
@@ -137,7 +138,7 @@ const MENU_BUTTONS = [
 ] as const;
 
 const MENU_BUTTON_ROWS = Math.ceil(MENU_BUTTONS.length / 2);
-const MENU_BUTTON_TOP = 18;
+const MENU_BUTTON_TOP = 78;
 const MENU_BUTTON_HEIGHT = 58;
 const MENU_BUTTON_GAP = 8;
 const MENU_BUTTON_AREA = MENU_BUTTON_TOP + MENU_BUTTON_ROWS * (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP);
@@ -145,7 +146,7 @@ const MENU_BUTTON_AREA = MENU_BUTTON_TOP + MENU_BUTTON_ROWS * (MENU_BUTTON_HEIGH
 export function menuCommand(u: number, v: number, buttons: readonly string[] = MENU_BUTTONS) {
   const col = u < .5 ? 0 : 1;
   const x = u * 1024 - 28 - col * 490;
-  const y = (1 - v) * 980 - MENU_BUTTON_TOP;
+  const y = (1 - v) * 1040 - MENU_BUTTON_TOP;
   const stride = MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP;
   if (x < 0 || x >= 470 || y < 0 || y % stride >= MENU_BUTTON_HEIGHT) return null;
   return buttons[Math.floor(y / stride) * 2 + col] ?? null;
@@ -161,11 +162,11 @@ export function createXrSystem(ctx: XrContext) {
   const controllers: ControllerState[] = [];
   const menuCanvas = document.createElement("canvas");
   menuCanvas.width = 1024;
-  menuCanvas.height = 980;
+  menuCanvas.height = 1040;
   const menuTexture = new THREE.CanvasTexture(menuCanvas);
   menuTexture.colorSpace = THREE.SRGBColorSpace;
   const menu = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.1, 2.01),
+    new THREE.PlaneGeometry(2.1, 2.13),
     new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
   );
   menu.renderOrder = 18;
@@ -217,6 +218,8 @@ export function createXrSystem(ctx: XrContext) {
   let lastHoverDrawn: string | null = null;
   let lastSummary = "";
   const raycaster = new THREE.Raycaster();
+  // Check the rising part of the flame as well as the forward stroke.
+  const plume=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,1,0),0,.22);
   raycaster.far = 14;
   const rayOrigin = new THREE.Vector3();
   const rayDir = new THREE.Vector3();
@@ -296,6 +299,7 @@ export function createXrSystem(ctx: XrContext) {
       state.lastPos.setScalar(0);
       state.velocity.setScalar(0);
       state.selectPending = state.selecting = state.squeezing = false;
+      state.models.find(m=>m instanceof TorchModel)?.reset();
       state.handedness = "none";
     });
     controllers.push(state);
@@ -398,7 +402,11 @@ export function createXrSystem(ctx: XrContext) {
     const {hit, direction, origin} = raycast(state.controller);
     const id = hit?.id;
     const weapon = equipped[hand];
-    if (state.handedness !== hand || weapon === "Torch") return;
+    if (state.handedness !== hand) return;
+    if (weapon==="Torch") {
+      state.models.find(m=>m instanceof TorchModel)?.startThrust();
+      return;
+    }
     const pickup = pressed(hand, "squeeze") || weapon === "Gravity";
     if (weapon && pickup) {
       ctx.effect("gravity", worldPoint(origin));
@@ -622,7 +630,10 @@ export function createXrSystem(ctx: XrContext) {
     drawMenu();
   }
 
-  function drawMenu() {
+  let statusKey="", statusTimer=0;
+  function drawMenu(status=ctx.menuStatus()) {
+    statusKey=JSON.stringify(status);
+    statusTimer=0;
     const g = menuCanvas.getContext("2d")!;
     g.clearRect(0, 0, menuCanvas.width, menuCanvas.height);
     g.fillStyle = "rgba(12,16,22,0.82)";
@@ -653,10 +664,10 @@ export function createXrSystem(ctx: XrContext) {
     if (page !== "main") {
       g.fillStyle = "#9fffe1";
       g.font = "bold 40px sans-serif";
-      g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,318);
+      g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,378);
       g.font = "30px sans-serif";
-      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Torch  •  Always lit while equipped", "Unequip  •  Return to bare-hand pickup",
-       "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,366+i*54));
+      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Torch  •  Hold trigger to extend and ignite on contact", "Unequip  •  Return to bare-hand pickup",
+       "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,426+i*54));
     }
     const summary = vrBindingSummary(vrConfig);
     lastSummary = summary.join("|");
@@ -670,11 +681,19 @@ export function createXrSystem(ctx: XrContext) {
     summary.forEach((line, index) => {
       g.fillText(line, 46, MENU_BUTTON_AREA + 78 + index * 28);
     });
-    g.fillStyle = "rgba(12,16,22,0.92)";
-    g.fillRect(menuCanvas.width - 168, 16, 140, 36);
-    g.fillStyle = "#f0c27a";
-    g.font = "26px Inter, sans-serif";
-    g.fillText(`v${APP_VERSION}`, menuCanvas.width - 156, 42);
+    g.fillStyle = "#163137";
+    g.fillRect(28, 15, 968, 54);
+    g.fillStyle = "#aaf7df";
+    g.font = "bold 33px Inter, sans-serif";
+    g.fillText(status.location,46,53,356);
+    g.fillStyle = "#ffe1a4";
+    g.fillText(status.time,426,53,117);
+    g.fillStyle = "#f4f7fb";
+    g.font = "30px Inter, sans-serif";
+    g.fillText(status.weather,572,52,250);
+    g.fillStyle = "#b4c6ce";
+    g.font = "24px Inter, sans-serif";
+    g.fillText(`v${APP_VERSION}`,858,51,127);
     menuTexture.needsUpdate = true;
   }
 
@@ -887,6 +906,7 @@ export function createXrSystem(ctx: XrContext) {
     const presenting = ctx.renderer.xr.isPresenting;
     if (world !== ctx.worldId()) {
       world = ctx.worldId();
+      torches.forEach(t=>t.reset());
       flights.clear();
       launcher.clear();
       controllers.forEach(c=>{ c.grabId=null; c.beam.clear(); c.recoil.reset(); });
@@ -902,7 +922,7 @@ export function createXrSystem(ctx: XrContext) {
       controllers.forEach((item) => {
         if (item.grabId) release(item,null);
         item.recoil.reset();
-        item.models.forEach(m=>m.visible=false);
+        item.models.forEach(m=>{ if (m instanceof TorchModel) m.reset(); m.visible=false; });
         item.reticle.visible = false;
         item.ray.visible = false;
       });
@@ -1054,6 +1074,12 @@ export function createXrSystem(ctx: XrContext) {
         menuCursor.position.copy(hoverHit.point);
         menuCursor.visible = true;
       }
+      statusTimer+=dt;
+      if (statusTimer>=.25) {
+        statusTimer=0;
+        const status=ctx.menuStatus();
+        if (JSON.stringify(status)!==statusKey) drawMenu(status);
+      }
       if (hoverButton !== lastHoverDrawn) {
         lastHoverDrawn = hoverButton;
         drawMenu();
@@ -1063,11 +1089,30 @@ export function createXrSystem(ctx: XrContext) {
     controllers.forEach((state) => {
       const helperTarget = state.handedness === "none" ? null : rotationTarget(state.handedness);
       const tether = (state.grabId && state.handedness !== "none" && equipped[state.handedness] === "Gravity") || helperTarget?.turning;
-      const { hit, menuHit } = raycast(state.controller);
+      const { hit, menuHit, direction } = raycast(state.controller);
       const hand = state.handedness === "left" || state.handedness === "right" ? state.handedness : null;
       const now=performance.now();
       for (const model of state.models) {
         model.visible=!!hand && equipped[hand]===model.weapon;
+        if (model instanceof TorchModel) {
+          if (!model.visible || !hand || menu.visible || menuOpen) {
+            model.reset();
+          } else {
+            let contact=hit;
+            const ignite=model.extend(dt,pressed(hand,"trigger"),hit?.distance ?? Infinity,hit?.id ?? null,()=>{
+              model.flame.getWorldPosition(plume.ray.origin);
+              const upper=plume.intersectObjects(rayTargets,true).find(h=>targetId(h));
+              if (!upper) return null;
+              contact={...upper,id:targetId(upper)};
+              return contact.id ?? null;
+            });
+            if (ignite && contact?.id) {
+              const point=worldPoint(contact.point);
+              ctx.effect("ignite",point);
+              void ctx.applyForce(contact.id,"torch",24,direction.clone(),point).catch(console.warn);
+            }
+          }
+        }
         if (model.visible) model.animate(dt,now,!!tether);
       }
       state.recoil.update(dt);
@@ -1088,7 +1133,7 @@ export function createXrSystem(ctx: XrContext) {
         const id = hit.id;
         (state.reticle.material as THREE.MeshBasicMaterial).color.set(id ? 0xf0c27a : 0x8fe0c2);
       }
-      if (hand && ctx.canWrite() && !menuOpen && !tether && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
+      if (hand && equipped[hand]!=="Torch" && ctx.canWrite() && !menuOpen && !tether && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
         const punch = hit;
         const punchId = punch && punch.distance < 1.1 ? punch.id : null;
         if (punchId && performance.now() - state.lastToolAt > 280) {

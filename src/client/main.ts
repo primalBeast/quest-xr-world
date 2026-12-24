@@ -1,3 +1,4 @@
+import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
 import { livePosition, nearRunnerPath, onRoute, runnerId } from "../shared/runner.ts";
 import { LocalPhysics } from "./localPhysics.ts";
@@ -18,7 +19,7 @@ import {
   type WorldObject,
   type WorldState,
 } from "../shared/schema.ts";
-import { CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -303,14 +304,6 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const mesh = object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
     : createProp(object, template!, maps, lod);
-  if (object.props.burning === true) {
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.25, 0.7, 6),
-      new THREE.MeshStandardMaterial({ color: "#ff9a3c", emissive: "#ff5a12", emissiveIntensity: 1.8 }),
-    );
-    flame.position.y = 1.2;
-    mesh.add(flame);
-  }
   const isNew = !knownObjects.has(object.id);
   knownObjects.add(object.id);
   placeMesh(object, mesh);
@@ -356,8 +349,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
           prior.rotation.x !== o.rotation.x || prior.rotation.y !== o.rotation.y ||
           prior.rotation.z !== o.rotation.z || prior.rotation.w !== o.rotation.w)) {
         const mesh = objectGroup.children.find(c => c.userData.objectId === o.id);
-        if (mesh && prior.props.burning !== o.props.burning) objectGroup.remove(mesh);
-        else if (mesh) placeMesh(o, mesh);
+        if (mesh) placeMesh(o, mesh);
       }
       if (!framed(o)) continue;
       const root=(o.props.decor ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
@@ -394,6 +386,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
   }
+  syncBurns(next);
   adoptServerAtmosphere();
   applyEnvironment();
   fillTemplates();
@@ -716,10 +709,66 @@ function localDebris(object: WorldObject): DebrisBody[] {
   }));
 }
 
+// Keep fire outside the raycast roots so it cannot shield a burning object.
+const burns=new Map<string,{flame:ReturnType<typeof combustion>; offset:THREE.Vector3;
+  until:number; retry:number; slot:number}>();
+let burnSlot=6;
+function syncBurns(next:WorldState) {
+  const active=new Set<string>();
+  for (const o of next.objects) {
+    if (!o.props.burning || o.props.destroyed) continue;
+    active.add(o.id);
+    const until=Number(o.props.torchUntil ?? 0);
+    let burn=burns.get(o.id);
+    if (!burn) {
+      const flame=combustion();
+      flame.visible=false;
+      scene.add(flame);
+      burn={flame,offset:new THREE.Vector3(),until,retry:0,slot:burnSlot++};
+      burns.set(o.id,burn);
+    }
+    burn.until=until;
+    const offset=o.props.torchOffset as Vec3|undefined;
+    if (offset && Number.isFinite(offset.x+offset.y+offset.z)) burn.offset.copy(offset);
+    else burn.offset.set(0,.5,0);
+  }
+  for (const [id,burn] of burns) {
+    if (active.has(id)) continue;
+    scene.remove(burn.flame);
+    burn.flame.geometry.dispose();
+    burn.flame.material.dispose();
+    audio.fire(burn.slot,null,0);
+    burns.delete(id);
+  }
+}
+
+function animateBurns(clock:number) {
+  if (!burns.size) return;
+  const now=Date.now();
+  for (const [id,burn] of burns) {
+    const root=objectGroup.children.find(o=>o.userData.objectId===id) ??
+      christmasWorld?.group.children.find(o=>o.userData.objectId===id);
+    const {flame,until}=burn;
+    flame.visible=!!root?.visible;
+    if (root && flame.visible) {
+      flame.position.copy(root.position).add(burn.offset);
+      flame.position.y-=.055;
+      flame.material.uniforms.seconds.value=clock+burn.slot;
+      flame.scale.setScalar(until ? .55+.95*THREE.MathUtils.clamp(1-(until-now)/4000,0,1) : .68);
+    }
+    if (until && now>=until && now>=burn.retry && (role!=="visitor" || localPhysics.ownsBurn(id))) {
+      burn.retry=now+3000;
+      void applyInteract(id,"burnout",20).catch(console.warn);
+    }
+  }
+}
+
 async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3) {
+  const worldId=state?.worldId;
+  if (kind==="torch" && burns.get(objectId)?.until) return;
   if (role === "visitor") {
     if (!state) return;
-    const hit = localPhysics.hit(state, objectId, {kind, force, direction, point:impact});
+    const hit = localPhysics.hit(state, objectId, {kind, force, direction, point:impact},groundY);
     if (hit && !hit.destroyed) debrisField.spawn(hit.debris, origin.x, origin.z, performance.now());
     if (!hit && impact && objectId.startsWith("veg:")) audio.effect("break", impact);
     renderLocalChanges();
@@ -727,9 +776,9 @@ async function applyInteract(objectId: string, kind: ForceKind, force: number, d
   }
   const source = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(objectId);
   const x = Number(source?.[1]), z = Number(source?.[2]);
-  const point = source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : impact;
+  const point = kind!=="torch" && source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : impact;
   const result = await api("/api/physics/force", {
-    point,
+    worldId, point,
     objectId,
     force,
     kind,
@@ -737,7 +786,7 @@ async function applyInteract(objectId: string, kind: ForceKind, force: number, d
   });
   if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
   const world = await api("/api/world");
-  applyState(world, world.waterPaths, true);
+  if (state && world.worldId===worldId && state.worldId===worldId && world.revision>=state.revision) applyState(world, world.waterPaths, true);
 }
 
 function bindInteractBar() {
@@ -1708,6 +1757,11 @@ new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
 const xrSystem = createXrSystem({
+  menuStatus:()=>({
+    location:state ? locationName(player.x,player.z,state.biomeRules,meshHeightAt(player.x,player.z)) : "Loading…",
+    time:formatClock(atmosphere.timeOfDay),
+    weather:weatherLabel(normalizeWeather(atmosphere.blend<1 ? atmosphere.targetWeather : atmosphere.weather)),
+  }),
   renderer,
   scene,
   camera,
@@ -2186,6 +2240,12 @@ let nextFireUpdate=0;
 function syncFireAudio(time:number) {
   if (time<nextFireUpdate) return;
   nextFireUpdate=time+50;
+  for (const {flame,slot} of burns.values()) {
+    firePosition.copy(flame.position);
+    firePosition.x+=origin.x;
+    firePosition.z+=origin.z;
+    audio.fire(slot,flame.visible ? firePosition : null,Math.hypot(firePosition.x-player.x,firePosition.y-player.y-1.6,firePosition.z-player.z));
+  }
   for (let slot=0;slot<6;slot++) {
     const torch=slot>=4 ? xrSystem.torches[slot-4] : null;
     const pit=christmasWorld?.hearths[slot];
@@ -2225,7 +2285,7 @@ renderer.setAnimationLoop((time) => {
   } else {
     audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   }
-  syncFireAudio(time);
+
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
@@ -2271,6 +2331,8 @@ renderer.setAnimationLoop((time) => {
     if (child.userData.composite) animateComposite(child, clock);
     if (child.userData.festive) animateFigure(child, clock, Math.hypot(child.position.x + origin.x - player.x, child.position.z + origin.z - player.z));
   }
+  animateBurns(clock);
+  syncFireAudio(time);
   tickTransporters(performance.now(), scene);
   renderer.render(scene, cam);
   mapTimer += dt;

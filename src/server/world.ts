@@ -625,7 +625,19 @@ export class WorldEngine {
   }
 
   applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
-    if (id.startsWith("veg:") && !this.objects.has(id)) {
+    const instance=/^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
+    if (input.kind==="torch" && instance && !this.objects.has(id)) {
+      if (this.destroyedVeg.has(id) || this.objects.size>=MAX_OBJECTS) throw new Error("Instance unavailable");
+      const x=Number(instance[2]),z=Number(instance[3]),kind=instance[1];
+      const template=kind==="oak" || kind==="pine" ? kind+"-tree" : "granite-rock";
+      return this.mutate(()=>{
+        const object=this.makeObject(template,kind,{x,y:sampleHeight(x,z,this.biomeRules,this.terrain),z});
+        object.id=id;
+        this.putObject(object);
+        return {...applyPhysicalForce(object,input),objectId:id,chained:[]};
+      });
+    }
+    if (id.startsWith("veg:") && !this.objects.has(id) && input.kind!=="burnout" && input.kind!=="torch") {
       return this.mutate(() => {
         this.destroyedVeg.add(id);
         const body = defaultPhysics("pine-tree", "Forest Tree");
@@ -637,9 +649,17 @@ export class WorldEngine {
     }
     const object = this.objects.get(id);
     if (!object) throw new Error(`Object ${id} not found`);
+    // Multiple connected builders can observe the same deadline.
+    if ((input.kind==="torch" || input.kind==="burnout") && object.props.destroyed) {
+      return {body:readPhysics(object),damage:0,destroyed:true,debris:[],impulse:{x:0,y:0,z:0},objectId:id,chained:[]};
+    }
     return this.mutate(() => {
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
       const result = applyPhysicalForce(object, input);
+      if (id===runnerId && input.kind==="torch" && input.point) {
+        const p=this.livePosition(object);
+        object.props.torchOffset={x:input.point.x-p.x,y:input.point.y-p.y,z:input.point.z-p.z};
+      }
       const chained: string[] = [];
       if (result.destroyed) {
         const radius = object.templateId.includes("tree") || object.name.includes("Tree") ? 6 : 3.2;
@@ -703,6 +723,8 @@ export class WorldEngine {
       for (const object of this.objects.values()) {
         const body = readPhysics(object);
         if (!body.destroyed && body.hp >= body.maxHp && !body.burning && body.lean === 0) continue;
+        delete object.props.torchUntil;
+        delete object.props.torchOffset;
         delete object.props.brokenPosts;
         writePhysics(object, { ...defaultPhysics(object.templateId, object.name), destroyed: false, burning: false, lean: 0 });
         object.updatedAt = nowIso();

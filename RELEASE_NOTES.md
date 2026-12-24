@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.44 — 2026-12-24
+
+Pull the Torch trigger to extend the flame. Sweep it across objects to ignite them, then release to retract. Burning objects crackle and break apart after about four seconds. The VR menu now shows your island or region, game time, weather and version above the buttons on every page.
+
 ## v0.5.43 — 2026-12-24
 
 A grey alien in a Santa hat runs through the Christmas Island market and around the cottages. The four hearths now crackle in spatial audio. Choose **Y → Weapons → Torch → Left or Right** for an always-lit handheld flame that lights nearby terrain and objects at night.

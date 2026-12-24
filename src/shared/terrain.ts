@@ -420,3 +420,14 @@ export function biomeColor(biome: BiomeName, height: number, rules: BiomeRules):
     }
   }
 }
+
+// Use the same coastline as the rendered terrain, even while flying.
+export function locationName(x:number,z:number,rules:BiomeRules,height:number) {
+  if (rules.preset==="calm-ocean") return "Calm Ocean";
+  if (height<=rules.waterLevel) return "Open Water";
+  if (rules.preset==="alpine-valley") return "Alpine Valley";
+  if (rules.preset==="archipelago") return "Archipelago";
+  if (christmasMask(x,z)>0) return "Christmas Island";
+  if (islandMask(x,z)>0) return "Starter Island";
+  return "Outer Islets";
+}

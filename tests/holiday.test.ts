@@ -84,3 +84,63 @@ it("resolves blast damage at the running alien rather than its save anchor",()=>
     expect(world.explode({...runnerAt(12),y:actor.position.y}).hit).toContain(runnerId);
   } finally { vi.restoreAllMocks(); db.close(); }
 });
+
+it("limits either torch to the first surface, ignores idle contact and follows a sweep",()=>{
+  const torch=new TorchModel();
+  for(let i=0;i<30;i++) expect(torch.extend(.01,false,.3,"near")).toBeFalsy();
+  torch.startThrust();
+  for(let i=0;i<30;i++) expect(torch.extend(.01,true,1.5,"far")).toBeFalsy();
+  expect(torch.extend(.01,true,.5,null)).toBeFalsy();
+  expect(torch.extend(.01,true,.9,"wood")).toBe(true);
+  expect(torch.extend(.01,true,.9,"wood")).toBeFalsy();
+  expect(torch.extend(.01,true,.9,"rock")).toBe(true);
+  torch.reset();
+  expect(torch.extend(.01,true,.4,"rock")).toBeFalsy();
+});
+
+it("burns every material after contact and cancels pending damage on repair",()=>{
+  const db=openSqlite(":memory:");
+  try {
+    const world=openWorld(db);
+    const clock=vi.spyOn(Date,"now").mockReturnValue(10000);
+    const ids=["xmas-tree","xmas-cottage-0","veg:rock:2.0,3.0","veg:pine:2.0,4.0"];
+    for (const id of ids) {
+      const hit=world.applyForce(id,{kind:"torch",force:24,point:{x:2,y:4,z:3}});
+      expect(hit.body.burning).toBe(true);
+      expect(hit.body.hp).toBeCloseTo(hit.body.maxHp*.75);
+      expect(world.applyForce(id,{kind:"burnout",force:20}).destroyed).toBe(false);
+    }
+    clock.mockReturnValue(14001);
+    for (const id of ids) expect(world.applyForce(id,{kind:"burnout",force:20}).destroyed).toBe(true);
+    world.restoreDestroyedObjects();
+    expect(world.applyForce(ids[0],{kind:"burnout",force:20}).destroyed).toBe(false);
+    expect(world.objects.get(ids[0])!.props.torchUntil).toBeUndefined();
+  } finally { vi.restoreAllMocks(); db.close(); }
+});
+
+it("uses the terrain under the player to label the VR title bar",async()=>{
+  const {locationName}=await import("../src/shared/terrain.ts");
+  const {defaultBiomeRules}=await import("../src/shared/schema.ts");
+  const rules=defaultBiomeRules();
+  expect(locationName(0,0,rules,10)).toBe("Starter Island");
+  expect(locationName(6,158,rules,6)).toBe("Christmas Island");
+  expect(locationName(6,119,rules,-4)).toBe("Open Water");
+  expect(locationName(6,158,{...rules,preset:"alpine-valley"},12)).toBe("Alpine Valley");
+});
+
+it("keeps a visitor's torch damage local through reload and burnout",async()=>{
+  const {LocalPhysics}=await import("../src/client/localPhysics.ts");
+  const db=openSqlite(":memory:"),storage=new Map<string,string>();
+  vi.stubGlobal("sessionStorage",{getItem:storage.get.bind(storage),setItem:storage.set.bind(storage)});
+  try {
+    const shared=openWorld(db).getState(),id="veg:pine:4.0,3.0";
+    const local=new LocalPhysics(),clock=vi.spyOn(Date,"now").mockReturnValue(2000);
+    local.hit(local.merge(shared),id,{kind:"torch",force:24,point:{x:4,y:6,z:3}},()=>5);
+    const loaded=new LocalPhysics(),world=loaded.merge(shared);
+    expect(loaded.ownsBurn(id)).toBe(true);
+    expect(world.objects.find(o=>o.id===id)?.props.torchOffset).toEqual({x:0,y:1,z:0});
+    clock.mockReturnValue(6100);
+    expect(loaded.hit(world,id,{kind:"burnout",force:20})?.destroyed).toBe(true);
+    expect(shared.objects.some(o=>o.id===id)).toBe(false);
+  } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); db.close(); }
+});

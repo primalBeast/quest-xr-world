@@ -53,18 +53,28 @@ export class LocalPhysics {
     this.save();
   }
 
+  ownsBurn(id:string) {
+    return !!this.changes.get(id)?.damage?.torchUntil;
+  }
+
   private damage(o: WorldObject, input: ForceInput) {
     const copy = {...o, props:{...o.props}};
     const result = applyPhysicalForce(copy, input);
-    const {hp, lean, burning, destroyed, brokenPosts} = copy.props;
-    this.changes.set(o.id, {...this.changes.get(o.id), damage:{hp, lean, burning, destroyed, brokenPosts}});
+    const {hp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset} = copy.props;
+    this.changes.set(o.id, {...this.changes.get(o.id), damage:{hp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset}});
     return result;
   }
 
-  hit(world: WorldState, id: string, input: ForceInput) {
+  hit(world: WorldState, id: string, input: ForceInput, ground?:(x:number,z:number)=>number) {
+    if (input.kind==="torch" && id.startsWith("veg:") && !world.objects.some(o=>o.id===id) && ground) {
+      const [x,z]=id.split(":")[2].split(",").map(Number);
+      this.move(id,{x,y:ground(x,z),z});
+      world=this.merge(world);
+    }
     const o = world.objects.find(o => o.id === id);
-    const result = o && !o.props.destroyed ? this.damage(o, input) : null;
-    if (!o && id.startsWith("veg:")) this.changes.set(id, {damage:{destroyed:true}});
+    const target=o && ground && input.kind==="torch" ? {...o,position:livePosition(o,ground)} : o;
+    const result = target && !target.props.destroyed ? this.damage(target, input) : null;
+    if (!o && id.startsWith("veg:") && input.kind!=="burnout") this.changes.set(id, {damage:{destroyed:true}});
     this.save();
     return result;
   }

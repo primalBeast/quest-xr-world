@@ -71,7 +71,8 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const undo = vi.fn(async()=>{}), applyTool = vi.fn(async()=>{});
     const raycastGround = vi.fn<XrContext["raycastGround"]>(()=>null);
     const effect = vi.fn();
-    const system = createXrSystem({explode, undo, applyTool, effect,
+    const status={location:"Starter Island",time:"13:00",weather:"Clear"};
+    const system = createXrSystem({menuStatus:()=>status,explode, undo, applyTool, effect,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
@@ -136,7 +137,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       objectGroup.children[i].updateMatrixWorld(true);
       await Promise.resolve();
     }
-    expect(menuCommand(.75,1-707/980)).toBe("Weapons");
+    expect(menuCommand(.75,1-767/1040)).toBe("Weapons");
     const projectile=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
     projectile.userData.objectId="projectile";
     projectile.position.set(1,1.6,-1.5);
@@ -152,9 +153,14 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(applyForce.mock.calls.map(call=>call.slice(0,2))).toEqual([["projectile","throw"],["building1","throw"]]);
     applyForce.mockClear();
     click(0,5);
+    status.location="Christmas Island";
+    status.weather="Snow Flurry";
+    status.time="13:01";
+    for(let i=0;i<30;i++) tick();
+    for (const value of Object.values(status)) expect(fillText.mock.calls.some(([text,,y])=>text===value && y<78)).toBe(true);
     const right=system.controllers[1].controller;
     const choose = (x:number,y:number)=>{
-      right.lookAt((x/1024-.5)*2.1,1.6+(.5-y/980)*2.01,-3);
+      right.lookAt((x/1024-.5)*2.1,1.6+(.5-(y+60)/1040)*2.13,-3);
       right.rotateY(Math.PI);
       click(1,0);
     };
@@ -165,7 +171,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     fillText.mockClear();
     choose(753,575); // Undo
     expect(undo).not.toHaveBeenCalled();
-    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,786,930);
+    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,846,930);
     choose(753,707);
     choose(753,47);
     choose(263,47);
@@ -221,7 +227,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
     click(0,5);
     for(const [x,y] of [[753,707],[753,113],[753,47]]) {
-      right.lookAt((x/1024-.5)*2.1,1.6+(.5-y/980)*2.01,-3);
+      right.lookAt((x/1024-.5)*2.1,1.6+(.5-(y+60)/1040)*2.13,-3);
       right.rotateY(Math.PI);
       click(1,0);
     }
@@ -275,6 +281,26 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(1,0);
     expect(effect).not.toHaveBeenCalled();
     expect(system.controllers[1].grabId).toBeNull();
+    for(let i=0;i<40;i++) tick();
+    applyForce.mockClear().mockResolvedValue(undefined);
+    right.quaternion.identity();
+    projectile.position.set(1,1.6,-1.5);
+    projectile.quaternion.identity();
+    projectile.updateMatrixWorld(true);
+    pad(1).buttons[0].value=.85;
+    for(let i=0;i<50;i++) tick();
+    expect(applyForce).toHaveBeenCalledExactlyOnceWith("projectile","torch",24,
+      expect.any(THREE.Vector3),expect.objectContaining({x:81,z:-71}));
+    expect(system.torches[1].flame.getWorldPosition(new THREE.Vector3()).z).toBeCloseTo(-.957);
+    projectile.position.set(1,2.25,-1.35);
+    projectile.userData.objectId="overhang";
+    projectile.updateMatrixWorld(true);
+    for(let i=0;i<10;i++) tick();
+    expect(applyForce).toHaveBeenCalledTimes(2);
+    expect(applyForce.mock.calls[1][0]).toBe("overhang");
+    pad(1).buttons[0].value=0;
+    for(let i=0;i<20;i++) tick();
+    expect(system.torches[1].flame.getWorldPosition(new THREE.Vector3()).z).toBeGreaterThan(-.3);
     click(0,5);
     choose(753,707);
     choose(753,179); // Unequip

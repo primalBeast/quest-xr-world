@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.43**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.44**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.43`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.44`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -145,7 +145,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.43"
+APP_VERSION = "0.5.44"
 SCHEMA_VERSION = 1
 ```
 
@@ -450,7 +450,9 @@ Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity
 
 A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Menu and rotation feedback use a 0.35 pulse for 30 ms.
 
-The Torch has a tapered wooden handle, brass and iron bands, a glowing core, 24 animated flame and spark particles and a warm, shadowless point light with 8 m range and flicker around 10 candela. Keep the flame upright as the controller turns. Light automatically in either or both hands until switched or unequipped. Suppress shooting and pickup on Torch trigger presses while retaining menu selection.
+The Torch has a tapered wooden handle, brass and iron bands, a glowing core, 24 animated flame and spark particles and a warm, shadowless point light with 8 m range and flicker around 10 candela. Keep the flame upright as the controller turns. Light automatically in either or both hands until switched or unequipped. The index trigger pivots the shaft forward along local −Z and extends a telescoping sleeve by up to 0.98 m over 160 ms. A quick tap completes a stroke. Hold to maintain reach, then retract on release. Keep the light and flame attached to the tip. Opening a menu cancels extension and selecting a hand cannot trigger ignition.
+
+Stop at the nearest ray hit including terrain, limiting contact to 1.42 m. Also check 22 cm vertically above the extended flame for undersides. Ignite on new contact only. Allow a sweep to ignite successive targets. A resting Torch emits light without contact damage.
 
 Build the four gun models in `src/client/weaponModels.ts` along local −Z. Merge vertex-coloured parts by rigid assembly. Share geometry between hands and keep transforms independent. Each visible model uses at most ten meshes and fewer than 5,000 triangles. Include ribbed grips, machined collars, vents and a rear dial with luminous markings and a moving needle.
 
@@ -513,7 +515,7 @@ Arc:
 
 Default binding: left `y_button` (`buttons[5]`) = `toggle_menu`.
 
-The menu is a `2.1 × 2.01` metre plane with a `1024 × 980` canvas, parented to the scene. It displays the live app version. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
+The menu is a `2.1 × 2.13` metre plane with a `1024 × 1040` canvas, parented to the scene. Every page has a noninteractive title bar showing location, in-game HH:MM, weather and version. Use the player’s world coordinates, terrain height, active preset and island masks to distinguish Starter Island, Christmas Island, Outer Islets and Open Water. Use preset names for other regions. While open, check the displayed values every 250 ms and redraw on change. Buttons start at canvas Y 78, with height 58 and gap 8. Use the same dimensions for UV selection. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
 
 WebXR `ArrayCamera` from `renderer.xr.getCamera()` has `parent === null`. Never call `updateMatrixWorld(true)` or `getWorldDirection()` on that camera. Those calls rebuild `matrixWorld` from local pose only, drop the rig transform, and aim the menu or the look vector at the wrong place. The same rule applies to pose forward: rotate `(0, 0, -1)` by `xrCam.quaternion`, then by `xrRig.quaternion`.
 
@@ -659,13 +661,13 @@ Every world object, including composites, cottages, trees, rocks, and Christmas 
 - flammable if wood or organic
 - legacy grabbable flag (ignored for VR pickup) if not a building or tree and mass `<= 24`
 
-Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crush`.
+Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crush` and internal Torch actions `torch`, `burnout`.
 
 Client interact forces: Strike 14, Slash 22, Ignite 18, Blast 48.
 
 Destruction spawns debris (8 or 10 pieces). Client debris cap 180. Debris sleep below speed `0.08` for `0.4` s. Debris faster than 4 can crush neighbors. Destroyed trees chain within radius 6; other objects within 3.2. Procedural instances use `veg:kind:x,z` with one decimal place and a destroyed-vegetation set. Respect legacy `veg:x,z` tree exclusions. On first move promote the instance to a world object with that ID and suppress its procedural source. Village lamps, cottages with smoke, fires and the tree use saved positions and destruction state.
 
-Heat can set `burning` and show a flame. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
+Heat can ignite flammable materials. Torch contact takes 25% of remaining HP regardless of material and saves a contact offset and a four-second deadline. Promote procedural instances on ignition. Animate a growing fire at the offset with spatial crackling, outside raycast targets. The active builder client requests burnout at expiry, including overdue burns on reload. The server checks that the object is still burning and the deadline has passed before destroying it. Visitor ignitions and burnout stay local. Repair clears pending fires. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
 
 Decor marked `props.decor` and destroyed objects are omitted from the solid mesh pass as appropriate, while debris remains visible.
 
@@ -996,10 +998,11 @@ The rebuild is complete only when all of the following are true:
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
-17. Typecheck, tests, and production build pass.
+17. Verify Torch strokes with either hand, contact at short range and under an overhang, retraction, idle safety, continued burning after release and cancellation on restoration. Check the live menu header after changing islands, time and weather. Confirm buttons, including Exit VR, still align with their hit regions.
+18. Typecheck, tests, and production build pass.
 
 ---
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.43`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.44`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

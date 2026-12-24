@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import type { ForceKind } from "../shared/physics.ts";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
 import { openWorld, type WorldEngine } from "./world.ts";
@@ -951,13 +952,15 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       else if (url.pathname === "/api/redo") result = world.redo();
       else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
       else if (url.pathname === "/api/landmarks") result = world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3);
-      else if (url.pathname === "/api/physics/force") result = world.applyForce(String(body.objectId ?? ""), {
-        force: Number(body.force ?? 12),
-        kind: (body.kind as "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush") ?? "impact",
-        direction: body.direction as Vec3 | undefined,
-        point: body.point as Vec3 | undefined,
-      });
-      else if (url.pathname === "/api/physics/explode") {
+      else if (url.pathname === "/api/physics/force") {
+        if (body.worldId && body.worldId!==world.worldId) throw new Error("World changed during interaction");
+        result = world.applyForce(String(body.objectId ?? ""), {
+          force: Number(body.force ?? 12),
+          kind: (body.kind as ForceKind) ?? "impact",
+          direction: body.direction as Vec3 | undefined,
+          point: body.point as Vec3 | undefined,
+        });
+      } else if (url.pathname === "/api/physics/explode") {
         if (body.worldId !== world.worldId) throw new Error("World changed during rocket flight");
         result = world.explode(body.point as Vec3,body.instances,String(body.direct ?? ""));
       }
