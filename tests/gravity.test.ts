@@ -1,3 +1,4 @@
+import { LocalPhysics } from "../src/client/localPhysics.ts";
 import { expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { ballisticStep, launchVelocity, preview, targetId } from "../src/client/gravity.ts";
@@ -69,8 +70,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const undo = vi.fn(async()=>{}), applyTool = vi.fn(async()=>{});
     const raycastGround = vi.fn<XrContext["raycastGround"]>(()=>null);
     const effect = vi.fn();
-    const savedPosition = vi.fn(()=>new THREE.Vector3(-1,1.6,-3));
-    const system = createXrSystem({explode, undo, applyTool, effect, savedPosition,
+    const system = createXrSystem({explode, undo, applyTool, effect,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
@@ -138,7 +138,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     fillText.mockClear();
     choose(753,575); // Undo
     expect(undo).not.toHaveBeenCalled();
-    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("Read-only"),46,786,930);
+    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,786,930);
     choose(753,707);
     choose(753,47);
     choose(263,47);
@@ -156,19 +156,22 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     selectEvent("selectend");
     tick(); tick();
     expect(effect).toHaveBeenCalledExactlyOnceWith("pulse",expect.any(THREE.Vector3));
-    expect(applyForce).not.toHaveBeenCalled();
+    expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
+    expect(scene.getObjectByName("weapon-beam")?.visible).toBe(true);
+    applyForce.mockClear();
     right.quaternion.identity();
     commitMove.mockClear();
     const original = projectile.position.clone();
-    savedPosition.mockReturnValue(original);
+
     pad(1).buttons[0].value=.85;
     tick();
     expect(system.controllers[1].grabId).toBe("projectile");
     pad(1).buttons[0].value=0;
     tick();
-    expect(savedPosition).toHaveBeenCalledWith("projectile");
-    expect(projectile.position).toEqual(original);
-    expect(commitMove).not.toHaveBeenCalled();
+    expect(projectile.position.z).not.toBe(original.z);
+    expect(commitMove).toHaveBeenCalledWith("projectile", expect.objectContaining({z:projectile.position.z-70}));
+    expect(scene.children.some(c=>c instanceof THREE.BoxHelper)).toBe(false);
+    await Promise.resolve();
     writable=true;
     selectEvent("selectstart");
     tick();
@@ -192,8 +195,9 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(1,0);
     click(1,0);
     for(let i=0;i<20;i++) tick();
-    expect(effect.mock.calls.map(c=>c[0])).toEqual(["pulse","gravity","pulse","launch","boom"]);
-    expect(explode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({x:81}),"projectile");
+    expect(effect.mock.calls.map(c=>c[0])).toEqual(["pulse","gravity","pulse","launch","boom","boom","boom"]);
+    expect(explode).toHaveBeenCalledTimes(3);
+    expect(explode).toHaveBeenCalledWith(expect.objectContaining({x:81}),"projectile");
     click(0,5);
     choose(753,575);
     expect(undo).toHaveBeenCalledTimes(1);
@@ -204,5 +208,49 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);
     expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false);
+    raycastGround.mockReturnValue(null);
+    right.quaternion.identity();
+    writable=false;
+    commitMove.mockClear();
+    applyForce.mockClear();
+    pad(1).buttons[0].pressed=true;
+    tick();
+    expect(system.controllers[1].grabId).toBe("projectile");
+    right.rotateY(-.09); // Wrist-only flick with a delayed trigger release.
+    for (let i=0;i<5;i++) tick();
+    pad(1).buttons[0].pressed=false;
+    tick();
+    expect(commitMove).not.toHaveBeenCalled();
+    for(let i=0;i<100;i++) tick();
+    await vi.waitFor(()=>expect(applyForce).toHaveBeenCalledWith("projectile","throw",expect.any(Number),expect.any(THREE.Vector3)));
+    expect(commitMove.mock.calls[0][1].x).toBeGreaterThan(83);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("keeps visitor moves and damage across polls and tab reloads without changing shared objects",()=>{
+  const db=openSqlite(":memory:");
+  const storage=new Map<string,string>();
+  vi.stubGlobal("sessionStorage",{getItem:storage.get.bind(storage),setItem:storage.set.bind(storage)});
+  try {
+    const shared=openWorld(db).getState();
+    const local=new LocalPhysics();
+    local.merge(shared);
+    const id="xmas-tree", tree=shared.objects.find(o=>o.id===id)!;
+    const before=structuredClone(tree);
+    const point={x:100,y:40,z:-500};
+    local.move(id,point);
+    local.move("veg:rock:1.0,2.0",{...point,x:101});
+    const moved=local.merge(shared);
+    expect(moved.objects.find(o=>o.id===id)?.position).toEqual(point);
+    local.hit(moved,id,{kind:"heat",force:48});
+    const burnt=new LocalPhysics().merge(shared);
+    expect(burnt.objects.find(o=>o.id===id)?.props.burning).toBe(true);
+    local.explode(burnt,point,id,new Set(["veg:pine:100.0,-500.0"]),()=>40);
+    const after=local.merge(shared);
+    expect(after.objects.find(o=>o.id===id)?.props.destroyed).toBe(true);
+    expect(after.objects.find(o=>o.id==="veg:rock:1.0,2.0")?.props.destroyed).toBe(true);
+    expect(after.destroyedVeg).toContain("veg:pine:100.0,-500.0");
+    expect(local.merge({...shared,worldId:"other"}).objects.find(o=>o.id===id)).toEqual(before);
+    expect(tree).toEqual(before);
+  } finally { vi.unstubAllGlobals(); db.close(); }
 });

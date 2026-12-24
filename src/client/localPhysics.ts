@@ -1,0 +1,89 @@
+import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
+import type { Vec3, WorldObject, WorldState } from "../shared/schema.ts";
+import { BLAST_RADIUS } from "../shared/structure.ts";
+
+type Change = {position?: Vec3; damage?: WorldObject["props"]};
+
+// Keep visitor gameplay separate from shared snapshots and builder API calls.
+export class LocalPhysics {
+  private key = "";
+  private changes = new Map<string, Change>();
+
+  merge(world: WorldState): WorldState {
+    const key = "quest-local-physics-v1:" + world.worldId;
+    if (key !== this.key) {
+      this.key = key;
+      this.changes.clear();
+      try {
+        this.changes = new Map(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+      } catch { /* Storage can be disabled in private browsing. */ }
+    }
+    if (!this.changes.size) return world;
+    const objects = world.objects.map(o => {
+      const change = this.changes.get(o.id);
+      if (!change) return o;
+      return {...o, position:change.position ?? o.position, props:{...o.props,...change.damage}};
+    });
+    const ids = new Set(objects.map(o => o.id));
+    const destroyedVeg = new Set(world.destroyedVeg);
+    for (const [id, change] of this.changes) {
+      if (!id.startsWith("veg:") || ids.has(id) || destroyedVeg.has(id)) continue;
+      // A promoted instance stays a world object after destruction so the
+      // renderer can spawn debris at its last position.
+      if (!change.position) {
+        if (change.damage?.destroyed) destroyedVeg.add(id);
+      } else {
+        const kind = id.split(":")[1];
+        const templateId = kind === "oak" || kind === "pine" ? kind+"-tree" : "granite-rock";
+        objects.push({id, name:kind, templateId, position:change.position, props:{...change.damage},
+          rotation:{x:0,y:0,z:0,w:1}, scale:{x:1,y:1,z:1}, createdAt:"", updatedAt:""});
+      }
+    }
+    return {...world, objects, destroyedVeg:[...destroyedVeg]};
+  }
+
+  private save() {
+    try { sessionStorage.setItem(this.key, JSON.stringify([...this.changes])); }
+    catch { /* Keep playing in memory when storage is unavailable. */ }
+  }
+
+  move(id: string, position: Vec3) {
+    this.changes.set(id, {...this.changes.get(id), position:{...position}});
+    this.save();
+  }
+
+  private damage(o: WorldObject, input: ForceInput) {
+    const copy = {...o, props:{...o.props}};
+    const result = applyPhysicalForce(copy, input);
+    const {hp, lean, burning, destroyed, brokenPosts} = copy.props;
+    this.changes.set(o.id, {...this.changes.get(o.id), damage:{hp, lean, burning, destroyed, brokenPosts}});
+    return result;
+  }
+
+  hit(world: WorldState, id: string, input: ForceInput) {
+    const o = world.objects.find(o => o.id === id);
+    const result = o && !o.props.destroyed ? this.damage(o, input) : null;
+    if (!o && id.startsWith("veg:")) this.changes.set(id, {damage:{destroyed:true}});
+    this.save();
+    return result;
+  }
+
+  explode(world: WorldState, point: Vec3, direct: string | null, instances: Set<string>, ground: (x:number,z:number)=>number) {
+    const ids = new Set<string>();
+    for (const o of world.objects) {
+      ids.add(o.id);
+      if (o.props.destroyed) continue;
+      const x=o.position.x-point.x, y=o.position.y-point.y, z=o.position.z-point.z;
+      const distance = o.id === direct ? 0 : Math.hypot(x,y,z);
+      if (distance >= BLAST_RADIUS) continue;
+      this.damage(o,{kind:"blast", force:82*(1-distance/BLAST_RADIUS), point, area:true, direction:{x,y,z}});
+    }
+    for (const id of instances) {
+      if (ids.has(id)) continue;
+      const [x,z] = id.split(":")[2].split(",").map(Number);
+      if (id === direct || Math.hypot(x-point.x, ground(x,z)-point.y, z-point.z) < BLAST_RADIUS)
+        this.changes.set(id,{damage:{destroyed:true}});
+    }
+    this.save();
+  }
+}

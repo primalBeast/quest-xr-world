@@ -1,3 +1,4 @@
+import { LocalPhysics } from "./localPhysics.ts";
 import { Powder } from "./winter.ts";
 import { market } from "../shared/market.ts";
 import { collapseField, syncPosts } from "./collapse.ts";
@@ -190,6 +191,12 @@ const pointer = new THREE.Vector2();
 const keys = new Set<string>();
 
 let state: WorldState | null = null;
+const localPhysics = new LocalPhysics();
+let sharedSnapshot: WorldState | null = null;
+
+function renderLocalChanges() {
+  if (sharedSnapshot) applyState(sharedSnapshot, waterPaths, true);
+}
 let waterPaths: WaterPath[] = [];
 let deltas = new Map<string, TerrainChunkDelta>();
 let mode: Mode = "building";
@@ -268,6 +275,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   mesh.userData.objectId = object.id;
   mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
+  if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
   mesh.updateMatrix();
   if (object.props.open) {
@@ -287,8 +295,6 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const mesh = object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
     : createProp(object, template!, maps, lod);
-  const lean = typeof object.props.lean === "number" ? object.props.lean : 0;
-  if (lean) mesh.rotation.z += lean * 0.35;
   if (object.props.burning === true) {
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.25, 0.7, 6),
@@ -327,13 +333,22 @@ function hotSyncObjects(next: WorldState) {
 }
 
 function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
+  if (role === "visitor") {
+    sharedSnapshot = next;
+    next = localPhysics.merge(next);
+  }
   const previous = state;
   if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) powder.reset();
   if (previous && previous.worldId === next.worldId) {
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
-      if (!framed(o)) continue;
       const prior=old.get(o.id);
+      if (hot && prior && !o.props.destroyed && !o.props.decor && prior.props.lean !== o.props.lean) {
+        const mesh = objectGroup.children.find(c => c.userData.objectId === o.id);
+        if (mesh && prior.props.burning !== o.props.burning) objectGroup.remove(mesh);
+        else if (mesh) placeMesh(o, mesh);
+      }
+      if (!framed(o)) continue;
       const root=(o.props.decor ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
       if (!root || !prior) continue;
       const mask=Number(o.props.brokenPosts ?? 0);
@@ -642,7 +657,10 @@ function syncVillage() {
     const saved = state?.objects.find(o=>o.id===id);
     child.visible = !!saved && !saved.props.destroyed;
     if (saved) syncPosts(child,Number(saved.props.brokenPosts ?? 0));
-    if (saved) child.position.set(saved.position.x-origin.x, saved.position.y, saved.position.z-origin.z);
+    if (saved) {
+      child.position.set(saved.position.x-origin.x, saved.position.y, saved.position.z-origin.z);
+      child.updateMatrix();
+    }
   }
 }
 
@@ -684,7 +702,14 @@ function localDebris(object: WorldObject): DebrisBody[] {
 }
 
 async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3) {
-  if (role === "visitor") return;
+  if (role === "visitor") {
+    if (!state) return;
+    const hit = localPhysics.hit(state, objectId, {kind, force, direction, point:impact});
+    if (hit && !hit.destroyed) debrisField.spawn(hit.debris, origin.x, origin.z, performance.now());
+    if (!hit && impact && objectId.startsWith("veg:")) audio.effect("break", impact);
+    renderLocalChanges();
+    return;
+  }
   const source = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(objectId);
   const x = Number(source?.[1]), z = Number(source?.[2]);
   const point = source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : impact;
@@ -1737,18 +1762,10 @@ const xrSystem = createXrSystem({
       await api("/api/water", { x, z, flow: 1 });
     }
   },
-  savedPosition: (id) => {
-    const p = state?.objects.find(o => o.id === id)?.position;
-    if (p) return new THREE.Vector3(p.x - origin.x, p.y, p.z - origin.z);
-    const coords = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
-    if (!coords) return null;
-    const x = Number(coords[1]), z = Number(coords[2]);
-    return new THREE.Vector3(x - origin.x, groundY(x,z), z - origin.z);
-  },
   effect: (name, point) => audio.effect(name, point),
   applyForce: applyInteract,
   explode: async (point,direct) => {
-    if (!state || role==="visitor") return;
+    if (!state) return;
     const worldId=state.worldId;
     const instances=new Set<string>();
     for (const child of vegGroup.children) {
@@ -1757,9 +1774,14 @@ const xrSystem = createXrSystem({
         if (Math.hypot(x-point.x,z-point.z)<=BLAST_RADIUS) instances.add(id);
       }
     }
+    if (role === "visitor") {
+      localPhysics.explode(state, point, direct, instances, groundY);
+      renderLocalChanges();
+      return;
+    }
     await api("/api/physics/explode",{point,direct,worldId,instances:[...instances].slice(0,512)});
     const world=await api("/api/world");
-    if (world.worldId===worldId && state?.worldId===worldId) applyState(world,world.waterPaths,true);
+    if (world.worldId===worldId && state?.worldId===worldId && world.revision >= state.revision) applyState(world,world.waterPaths,true);
   },
   worldId: () => state?.worldId,
   unloadedInstance: (id,position) => {
@@ -1776,7 +1798,16 @@ const xrSystem = createXrSystem({
     return true;
   },
   commitMove: async (id,position) => {
+    if (role === "visitor") {
+      localPhysics.move(id, position);
+      renderLocalChanges();
+      return;
+    }
+    const worldId = state?.worldId;
     await api("/api/objects/move",{id,position});
+    const world = await api("/api/world");
+    if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
+      applyState(world, world.waterPaths, true);
   },
   refresh: async () => {
     const world = await api("/api/world");

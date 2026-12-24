@@ -1,3 +1,4 @@
+import { weaponBeam } from "./weaponBeam.ts";
 import type { Effect } from "./audio.ts";
 import { rockets } from "./rockets.ts";
 import { ballisticStep, handModel, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
@@ -45,7 +46,6 @@ export interface XrContext {
   setVignette: (on: boolean) => void;
   canWrite: () => boolean;
   effect: (name: Effect, point: THREE.Vector3) => void;
-  savedPosition: (id: string) => THREE.Vector3 | null;
   templates: () => Array<{ id: string; name: string }>;
   paints: () => string[];
   getTemplateId: () => string;
@@ -97,6 +97,10 @@ interface ControllerState {
   handedness: "left" | "right" | "none";
   lastPos: THREE.Vector3;
   velocity: THREE.Vector3;
+  flick: THREE.Vector3;
+  flickTime: number;
+  lastAim: THREE.Vector3;
+  beam: ReturnType<typeof weaponBeam>;
 }
 
 const MENU_BUTTONS = [
@@ -189,7 +193,7 @@ export function createXrSystem(ctx: XrContext) {
   let vrConfig = defaultVrControllerConfig();
   let menuOpen = false;
   let menuMessage = "";
-  const readOnly = "Read-only • Local weapon previews only. Builders can edit.";
+  const readOnly = "Shared world read-only • Moves and damage saved in this tab";
   const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
   let page: "main" | "weapons" | "hands" = "main";
   let choice: Weapon | null = null;
@@ -216,9 +220,6 @@ export function createXrSystem(ctx: XrContext) {
   const teleportHit = new THREE.Vector3();
   const rayTargets: THREE.Object3D[] = [];
   const groundHit = { object: null as THREE.Object3D | null, point: new THREE.Vector3(), distance: 0 };
-  const highlight = new THREE.BoxHelper(new THREE.Object3D(), 0x8fe0c2);
-  highlight.visible = false;
-  ctx.scene.add(highlight);
   const heldNow = new Uint8Array(16);
   const heldPrev = new Uint8Array(16);
   const sampleGround = (x: number, z: number) => {
@@ -265,6 +266,10 @@ export function createXrSystem(ctx: XrContext) {
       handedness: "none",
       lastPos: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
+      flick: new THREE.Vector3(),
+      flickTime: 0,
+      lastAim: new THREE.Vector3(),
+      beam: weaponBeam(ctx.scene),
     };
     state.models.forEach(model => { model.visible = false; controller.add(model); });
     controller.addEventListener("connected", (event) => {
@@ -374,7 +379,7 @@ export function createXrSystem(ctx: XrContext) {
       ctx.effect("gravity", worldPoint(origin));
       state.flashUntil = performance.now() + 140;
     }
-    if (!weapon && !ctx.canWrite()) return;
+    if (!weapon && !ctx.canWrite() && !id) return;
     if (hand === "right" && !weapon && hit && !id && ctx.getMode() === "building" && ctx.getTool() !== "select") {
       pulse(state.controller);
       if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(hit.point));
@@ -389,8 +394,8 @@ export function createXrSystem(ctx: XrContext) {
     if (weapon === "Rocket Launcher" && !pickup) {
       const now=performance.now();
       if(now<state.reloadAt) return;
+      if (!launcher.salvo(origin,direction)) return;
       state.reloadAt=now+850;
-      launcher.fire(origin,direction);
       ctx.effect("launch",worldPoint(origin));
       pulse(state.controller);
       return;
@@ -399,7 +404,8 @@ export function createXrSystem(ctx: XrContext) {
       ctx.effect(weapon === "Pulse" ? "pulse" : "ignite", worldPoint(origin));
       state.flashUntil = performance.now() + 140;
       pulse(state.controller);
-      if (id && ctx.canWrite()) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone(),worldPoint(hit.point));
+      state.beam.fire(worldPoint(origin), direction, hit?.distance ?? 14, weapon === "Igniter");
+      if (id) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone(),worldPoint(hit.point));
       return;
     }
     if (!id || pending.has(id) || controllers.some(c=>c.grabId===id)) return;
@@ -411,15 +417,12 @@ export function createXrSystem(ctx: XrContext) {
     const base = ctx.getOrigin();
     state.position.set(origin.x+base.x,origin.y,origin.z+base.z).addScaledVector(direction,state.grabDistance);
     state.velocity.setScalar(0);
+    state.flick.setScalar(0);
+    state.flickTime = 0;
+    state.lastAim.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(state.controller.position);
   }
 
   async function settle(id: string, position: THREE.Vector3, velocity?: THREE.Vector3, target?: string | null) {
-    // Visitor previews always return to the latest shared position.
-    if (!ctx.canWrite()) {
-      const saved = ctx.savedPosition(id);
-      if (saved) preview(roots(), id, saved);
-      return;
-    }
     const source = world;
     pending.add(id);
     try {
@@ -565,7 +568,7 @@ export function createXrSystem(ctx: XrContext) {
       g.font = "bold 40px sans-serif";
       g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,318);
       g.font = "30px sans-serif";
-      ["Gravity  •  Hold trigger to carry, grip to launch", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  7 m blast radius", "Unequip  •  Return to bare-hand pickup",
+      ["Gravity  •  Hold trigger to carry, grip to launch", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Unequip  •  Return to bare-hand pickup",
        "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,395+i*62));
     }
     const summary = vrBindingSummary(vrConfig);
@@ -795,7 +798,7 @@ export function createXrSystem(ctx: XrContext) {
       world = ctx.worldId();
       flights.clear();
       launcher.clear();
-      controllers.forEach(c=>c.grabId=null);
+      controllers.forEach(c=>{ c.grabId=null; c.beam.clear(); });
     }
     if (presenting) launcher.tick(dt,collectRayTargets);
     else launcher.clear();
@@ -803,7 +806,7 @@ export function createXrSystem(ctx: XrContext) {
     if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
     hint.visible = presenting && performance.now() < hintUntil;
     if (!presenting) {
-      highlight.visible = false;
+      controllers.forEach(c => c.beam.clear());
       hintUntil = 0;
       controllers.forEach((item) => {
         if (item.grabId) release(item,null);
@@ -830,7 +833,21 @@ export function createXrSystem(ctx: XrContext) {
       if (hand === "none" || !state.grabId) continue;
       const stick = stickAxes(gamepad(hand)?.axes ?? []);
       state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.6,14);
-      if (!pressed(hand,"trigger")) release(state,gamepad(hand) ? launchVelocity(state.velocity,ctx.xrRig.quaternion) : null);
+      // A rolling 90 ms peak keeps the flick through trigger release latency.
+      // Include the wrist rotation at the end of a short virtual lever.
+      const aim = scratchPos.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(local);
+      const motion = scratchDir.copy(aim).sub(state.lastAim);
+      state.lastAim.copy(aim);
+      state.flickTime -= dt;
+      if (dt > 0 && motion.lengthSq() < .25) {
+        motion.multiplyScalar(1/dt);
+        if (state.velocity.lengthSq() > motion.lengthSq()) motion.copy(state.velocity);
+        if (state.flickTime <= 0 || motion.lengthSq() >= state.flick.lengthSq()) {
+          state.flick.copy(motion);
+          state.flickTime = .09;
+        }
+      }
+      if (!pressed(hand,"trigger")) release(state, launchVelocity(state.flick,ctx.xrRig.quaternion));
     }
     if (!controllerFor("left").grabId) applyStick("left", leftPad, dt);
     if (!controllerFor("right").grabId) applyStick("right", rightPad, dt);
@@ -950,6 +967,7 @@ export function createXrSystem(ctx: XrContext) {
     }
 
     controllers.forEach((state) => {
+      state.beam.update(dt, origin);
       const { hit, menuHit } = raycast(state.controller);
       const hand = state.handedness === "left" || state.handedness === "right" ? state.handedness : null;
       state.models.forEach(model=>model.visible=!!hand && equipped[hand]===model.name);
@@ -987,9 +1005,6 @@ export function createXrSystem(ctx: XrContext) {
       }
     });
 
-    const selected = ctx.objectGroup.children.find((child) => child.userData.objectId === ctx.selectedId());
-    highlight.visible = Boolean(selected);
-    if (selected) highlight.setFromObject(selected);
   }
 
   drawMenu();

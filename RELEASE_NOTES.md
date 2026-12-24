@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.39 — 2026-12-24
+
+Gravity pickups stay where released and no longer show a wireframe. Wrist flicks and hand swings launch objects. Pulse and Igniter show blue and orange beams, and the Rocket Launcher fires three rockets together. Visitors keep moves and weapon damage in their current tab across reloads when session storage is available. Builders save changes to the shared world.
+
 ## v0.5.38 — 2026-12-24
 
 Either index trigger activates its equipped device using WebXR select events, button presses or analog pressure. Visitors can try weapons and lift objects locally. Only builders can save moves or damage the shared world. Added spatial sounds for Gravity, Pulse, Igniter, launches, rocket explosions and breaking structures.

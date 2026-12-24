@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.38**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.39**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.38`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.39`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.38"
+APP_VERSION = "0.5.39"
 SCHEMA_VERSION = 1
 ```
 
@@ -419,7 +419,7 @@ Teleport landing places the rig so the headset, not the rig origin, arrives on t
 
 Render official Quest controller models from `XRControllerModelFactory` on each grip. Do not add rectangular prism or box meshes that cover the controllers.
 
-Each controller has a laser line to 6 m: left `0x7dffd2`, right `0xffe08a`, opacity 0.85, depth test off. A ground/object reticle is a ring `0.08–0.12`. Selection highlight color `0x8fe0c2`.
+Each controller has a laser line to 6 m: left `0x7dffd2`, right `0xffe08a`, opacity 0.85, depth test off. A ground/object reticle is a ring `0.08–0.12`. Keep selection IDs for editing without drawing a selection box.
 
 Gamepad indices:
 
@@ -435,11 +435,11 @@ Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. D
 
 Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= ground + 0.08`.
 
-Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Visitors can preview devices locally. Return objects to their shared position on release or landing and skip all writes, including rocket damage.
+Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
 
 With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Pull the root along the controller ray toward 1.5–3 m using exponential damping (13/s). The holding stick adjusts reach by up to 6 m/s within 0.6–14 m, replacing locomotion on that stick. Clamp to terrain. For builders, a gentle release persists the exact world position via /api/objects/move, including floating-origin offsets, without force. Grip alone interacts when bare or using Gravity.
 
-Filter tracking-space hand velocity with a 0.45 blend. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. Grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the pivot path 12 cm above the base against other objects and sample terrain. Save the impact position, then apply throw force to the projectile and struck object (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
+Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity of a point 0.65 m along the controller ray and hold the faster sample for up to 90 ms to capture wrist flicks. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. Grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the pivot path 12 cm above the base against other objects and sample terrain. Save the impact position, then apply throw force to the projectile and struck object (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
 
 A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Haptics pulse `0.35` for 30 ms.
 
@@ -498,7 +498,7 @@ Selection:
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching worlds.
 - Choosing a tool clears right-hand equipment. Non-Select tools enter Building mode. After Y closes the menu, the bare right trigger over terrain applies the selected building tool once per press. Speak targets world coordinates. Object hits retain grab and selection behaviour.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds, Weapons.
-- Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
+- Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores and endpoint flares, fixed to the shot path for 180 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
 - Footer lists the live binding summary.
 
 The menu must face the eyes at opening when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
@@ -619,7 +619,7 @@ Do not replay the effect for objects that were already in the scene.
 
 #### Rockets and support failure
 
-Rocket Launcher fires once per trigger press with an independent 850 ms cooldown per hand. Pool eight projectiles. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. At first contact, show a flash and 32 sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
+Rocket Launcher fires three rockets per trigger press with an independent 850 ms cooldown per hand. Pool 30 projectiles. One flies straight, with two 12 cm lateral offsets angled outward by about 4.9 degrees. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. At first contact, show a flash and 32 sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
 
 Cabins, village cottages, market stalls and docks have four corner supports. Store missing corners in the optional schema-1 props.brokenPosts bitmask (bits 0–3 ordered by negative then positive local Z, then negative and positive X within each row). A hit with at least 9 damage within 0.38 m of a post breaks it. Rockets test a 3.45 m radius against the post segments. Losing both posts on any edge causes collapse. Two opposite corners can still support the frame. Ordinary HP depletion can also destroy it. Show wall courses, roofing and decking falling toward the failed edge under gravity, with damped bounce and spin. Limit temporary fragments to 144 and clear after six seconds. Restore clears support damage.
 
@@ -963,7 +963,7 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one shot per combined trigger press, visitor rollback, spatial device and destruction audio, mute, simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, three separate rocket impacts, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
@@ -973,4 +973,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.38`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.39`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
