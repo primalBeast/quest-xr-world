@@ -62,7 +62,8 @@ export interface XrContext {
   applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
   restoreWorld: () => Promise<void>;
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
-  commitMove: (id: string, position: THREE.Vector3) => Promise<void>;
+  rotationFor: (id: string) => THREE.Quaternion;
+  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion) => Promise<void>;
   refresh: () => Promise<void>;
   worldId: () => string | undefined;
   interactRoots: () => THREE.Object3D[];
@@ -87,6 +88,10 @@ interface ControllerState {
   selectPending: boolean;
   squeezing: boolean;
   grabId: string | null;
+  rotation: THREE.Quaternion;
+  turning: boolean;
+  gripStart: THREE.Quaternion;
+  poseStart: THREE.Quaternion;
   grabDistance: number;
   reach: number;
   position: THREE.Vector3;
@@ -257,6 +262,10 @@ export function createXrSystem(ctx: XrContext) {
       selectPending: false,
       squeezing: false,
       grabId: null,
+      rotation: new THREE.Quaternion(),
+      turning: false,
+      gripStart: new THREE.Quaternion(),
+      poseStart: new THREE.Quaternion(),
       grabDistance: 2.4,
       reach: 2.4,
       position: new THREE.Vector3(),
@@ -360,12 +369,15 @@ export function createXrSystem(ctx: XrContext) {
     const o=ctx.getOrigin();
     return new THREE.Vector3(point.x+o.x,point.y,point.z+o.z);
   }
-  const flights = new Map<string, {position: THREE.Vector3; velocity: THREE.Vector3}>();
+  const flights = new Map<string, {
+    position: THREE.Vector3; velocity: THREE.Vector3; rotation: THREE.Quaternion;
+    clearance: number; thrown: boolean;
+  }>();
   const pending = new Set<string>();
   const roots = () => [ctx.objectGroup,...ctx.interactRoots()];
   let world = ctx.worldId();
-  function movePreview(id: string, position: THREE.Vector3) {
-    return preview(roots(),id,position) || (id.startsWith("veg:") && ctx.unloadedInstance(id,position));
+  function movePreview(id: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
+    return preview(roots(),id,position,rotation) || (id.startsWith("veg:") && ctx.unloadedInstance(id,position));
   }
 
   function trigger(hand: VrHand) {
@@ -409,6 +421,8 @@ export function createXrSystem(ctx: XrContext) {
       return;
     }
     if (!id || pending.has(id) || controllers.some(c=>c.grabId===id)) return;
+    state.rotation.copy(flights.get(id)?.rotation ?? ctx.rotationFor(id));
+    state.turning = false;
     flights.delete(id);
     state.grabId = id;
     ctx.setSelectedId(id);
@@ -422,11 +436,11 @@ export function createXrSystem(ctx: XrContext) {
     state.lastAim.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(state.controller.position);
   }
 
-  async function settle(id: string, position: THREE.Vector3, velocity?: THREE.Vector3, target?: string | null) {
+  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion, velocity?: THREE.Vector3, target?: string | null) {
     const source = world;
     pending.add(id);
     try {
-      await ctx.commitMove(id, position.clone());
+      await ctx.commitMove(id, position.clone(), rotation);
       if (velocity && source === ctx.worldId()) {
         const force = Math.min(160,velocity.length()*5);
         const direction = velocity.clone().normalize();
@@ -446,21 +460,77 @@ export function createXrSystem(ctx: XrContext) {
     state.grabId = null;
     if (id) state.lastToolAt = performance.now();
     if (!id || world !== ctx.worldId()) return;
-    if (velocity) {
-      ctx.effect("launch", state.position);
-      flights.set(id, {position:state.position.clone(), velocity});
-    } else void settle(id,state.position);
+    state.turning = false;
+    state.beam.clear();
+    if (velocity) ctx.effect("launch", state.position);
+    // Sample the rotated lower extent once, rather than traversing every
+    // decorative mesh on every frame of the fall.
+    let clearance = 0;
+    for (const root of roots()) {
+      const object = root.children.find(c => c.userData.objectId === id);
+      if (!object) {
+        if (id.startsWith("veg:")) for (const mesh of root.children) {
+          if (!(mesh instanceof THREE.InstancedMesh)) continue;
+          const index = mesh.userData.ids?.indexOf(id) ?? -1;
+          if (index < 0) continue;
+          const matrix = new THREE.Matrix4();
+          mesh.getMatrixAt(index,matrix);
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          const min = mesh.geometry.boundingBox!.clone().applyMatrix4(matrix).min.y;
+          clearance = Math.max(clearance,state.position.y-min);
+        }
+        continue;
+      }
+      const box = new THREE.Box3().setFromObject(object);
+      if (!box.isEmpty()) clearance = Math.max(0, object.position.y - box.min.y);
+      break;
+    }
+    flights.set(id, {
+      position:state.position.clone(), velocity:velocity ?? new THREE.Vector3(),
+      rotation:state.rotation.clone(), clearance, thrown:!!velocity
+    });
+  }
+
+  function rotationTarget(hand: VrHand) {
+    const other = hand === "left" ? "right" : "left";
+    const holder = controllerFor(other);
+    if (equipped[hand] !== "Gravity" || equipped[other] !== "Gravity" ||
+        controllerFor(hand).grabId || holder.handedness !== other || !holder.grabId) return null;
+    return holder;
+  }
+
+  const wrist = new THREE.Quaternion();
+  function rotateHeld() {
+    for (const holder of controllers) {
+      if (!holder.grabId) continue;
+      const free = holder.handedness === "left" ? "right" : "left";
+      const helper = controllerFor(free);
+      if (helper.handedness !== free || rotationTarget(free) !== holder || !pressed(free,"squeeze")) {
+        holder.turning = false;
+        continue;
+      }
+      // Apply the wrist delta in world axes. Regripping starts from the
+      // current pose, so the player can turn through any angle in stages.
+      wrist.multiplyQuaternions(ctx.xrRig.quaternion,helper.controller.quaternion);
+      if (!holder.turning) {
+        holder.gripStart.copy(wrist).invert();
+        holder.poseStart.copy(holder.rotation);
+        holder.turning = true;
+        pulse(helper.controller);
+      }
+      holder.rotation.copy(wrist).multiply(holder.gripStart).multiply(holder.poseStart).normalize();
+    }
   }
 
   function advanceFlights(dt: number) {
     const origin = ctx.getOrigin();
-    for (const [id,{position,velocity}] of flights) {
+    for (const [id,{position,velocity,rotation,clearance,thrown}] of flights) {
       const start = new THREE.Vector3(position.x-origin.x,position.y+.12,position.z-origin.z);
       ballisticStep(position,velocity,dt);
       const end = new THREE.Vector3(position.x-origin.x,position.y+.12,position.z-origin.z);
       const delta = end.sub(start);
       const ray = new THREE.Raycaster(start,delta.clone().normalize(),0,delta.length()+.12);
-      const hit = ray.intersectObjects(collectRayTargets(start),true).find(h=>{
+      const hit = thrown && ray.intersectObjects(collectRayTargets(start),true).find(h=>{
         const other = targetId(h);
         return other && other !== id;
       });
@@ -468,12 +538,12 @@ export function createXrSystem(ctx: XrContext) {
         start.addScaledVector(ray.ray.direction,Math.max(0,hit.distance-.12));
         position.set(start.x+origin.x,start.y-.12,start.z+origin.z);
       }
-      const floor = ctx.groundY(position.x,position.z);
+      const floor = ctx.groundY(position.x,position.z) + clearance;
       position.y = Math.max(floor,position.y);
-      const live = movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z));
+      const live = movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
       if (!live || hit || position.y <= floor) {
         flights.delete(id);
-        if (live) void settle(id,position,velocity,hit && targetId(hit));
+        if (live) void settle(id,position,rotation,thrown ? velocity : undefined,hit ? targetId(hit) : null);
       }
     }
   }
@@ -568,7 +638,7 @@ export function createXrSystem(ctx: XrContext) {
       g.font = "bold 40px sans-serif";
       g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,318);
       g.font = "30px sans-serif";
-      ["Gravity  •  Hold trigger to carry, grip to launch", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Unequip  •  Return to bare-hand pickup",
+      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Unequip  •  Return to bare-hand pickup",
        "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,395+i*62));
     }
     const summary = vrBindingSummary(vrConfig);
@@ -702,6 +772,10 @@ export function createXrSystem(ctx: XrContext) {
       heldPrev[slot + i] = heldNow[slot + i];
       const index = VR_INPUT_INDEX[input];
       let down = buttonPressed(pad?.buttons, index);
+      if (input === "squeeze") {
+        const state = controllerFor(hand);
+        down ||= state.handedness === hand && state.squeezing;
+      }
       if (input === "trigger") {
         // Merge WebXR select events and the analog index trigger into one edge.
         const state = controllerFor(hand);
@@ -824,6 +898,7 @@ export function createXrSystem(ctx: XrContext) {
     const rightPad = gamepad("right");
     readButtons("left", leftPad);
     readButtons("right", rightPad);
+    rotateHeld();
     for (const state of controllers) {
       // Use tracking-space displacement to exclude teleport, walking and snap turns.
       const local = state.controller.position;
@@ -860,6 +935,7 @@ export function createXrSystem(ctx: XrContext) {
         const input = VR_BUTTON_INPUTS[i];
         const action = actionFor(hand, input);
         if (menuOpen && input === "trigger") continue;
+        if (input === "squeeze" && rotationTarget(hand)) continue;
         if (action === "toggle_menu" && justPressed(hand, input)) {
           menuOpen = !menuOpen;
           menuMessage = "";
@@ -967,7 +1043,8 @@ export function createXrSystem(ctx: XrContext) {
     }
 
     controllers.forEach((state) => {
-      state.beam.update(dt, origin);
+      const helperTarget = state.handedness === "none" ? null : rotationTarget(state.handedness);
+      const tether = (state.grabId && state.handedness !== "none" && equipped[state.handedness] === "Gravity") || helperTarget?.turning;
       const { hit, menuHit } = raycast(state.controller);
       const hand = state.handedness === "left" || state.handedness === "right" ? state.handedness : null;
       state.models.forEach(model=>model.visible=!!hand && equipped[hand]===model.name);
@@ -976,8 +1053,8 @@ export function createXrSystem(ctx: XrContext) {
       const aiming = Boolean(hand && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
       const building = hand === "right" && !equipped.right && ctx.getMode() === "building" && ctx.getTool() !== "select";
       const showRay = aiming && (building || flash || state.grabId !== null || state.selecting || state.squeezing || Boolean(hit?.id));
-      state.ray.visible = menuOpen ? hand === "right" : showRay;
-      state.reticle.visible = !menuOpen && Boolean(hit) && (showRay || teleportHeld);
+      state.ray.visible = menuOpen ? hand === "right" : showRay && !tether;
+      state.reticle.visible = !menuOpen && !tether && Boolean(hit) && (showRay || teleportHeld);
       const rayLength = menuOpen ? (menuHit?.distance ?? 6) : state.grabId ? state.reach : hit ? Math.max(0.2, hit.distance) : 6;
       const rayPos = state.ray.geometry.getAttribute("position");
       rayPos.setXYZ(1, 0, 0, -rayLength);
@@ -988,7 +1065,7 @@ export function createXrSystem(ctx: XrContext) {
         const id = hit.id;
         (state.reticle.material as THREE.MeshBasicMaterial).color.set(id ? 0xf0c27a : 0x8fe0c2);
       }
-      if (hand && ctx.canWrite() && !menuOpen && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
+      if (hand && ctx.canWrite() && !menuOpen && !tether && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
         const punch = hit;
         const punchId = punch && punch.distance < 1.1 ? punch.id : null;
         if (punchId && performance.now() - state.lastToolAt > 280) {
@@ -1001,10 +1078,18 @@ export function createXrSystem(ctx: XrContext) {
         scratchPos.copy(rayOrigin).addScaledVector(rayDir,state.reach);
         scratchPos.y = Math.max(scratchPos.y,sampleGround(scratchPos.x,scratchPos.z));
         state.position.set(scratchPos.x+origin.x,scratchPos.y,scratchPos.z+origin.z);
-        if (!movePreview(state.grabId,scratchPos)) state.grabId = null;
+        if (!movePreview(state.grabId,scratchPos,state.rotation)) state.grabId = null;
       }
     });
 
+    // Update both sets of tendrils after resolving the carrying hand's pose.
+    for (const state of controllers) {
+      const hand = state.handedness;
+      const holder = hand === "none" ? null : rotationTarget(hand);
+      const target = hand !== "none" && state.grabId && equipped[hand] === "Gravity"
+        ? state.position : holder?.turning ? holder.position : undefined;
+      state.beam.update(dt, origin, state.controller, target);
+    }
   }
 
   drawMenu();

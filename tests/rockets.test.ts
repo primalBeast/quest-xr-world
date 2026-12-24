@@ -106,3 +106,19 @@ it("drops independent wall courses toward the unsupported side and clears rubble
   sim.tick(8,{x:0,z:0},()=>0);
   expect(scene.children).toHaveLength(0);
 });
+
+it("locates a cottage post after a two-hand rotation in three axes",()=>{
+  const db=openSqlite(":memory:");
+  try {
+    const world=openWorld(db);
+    const id="xmas-cottage-2";
+    const pos={x:70,y:10,z:80};
+    const q=new T.Quaternion().setFromEuler(new T.Euler(.45,.6,-.83));
+    world.moveObject(id,pos,{x:q.x,y:q.y,z:q.z,w:q.w});
+    const point=new T.Vector3(-2.1,1,1.7)
+      .applyAxisAngle(new T.Vector3(0,1,0),cottageYaw[2]).applyQuaternion(q)
+      .add(new T.Vector3(pos.x,pos.y,pos.z));
+    world.applyForce(id,{point,kind:"blast",force:65});
+    expect(world.objects.get(id)?.props.brokenPosts).toBe(4);
+  } finally { db.close(); }
+});

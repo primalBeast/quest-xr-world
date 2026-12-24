@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.40 — 2026-12-24
+
+Gravity guns link to held objects with three translucent teal tendrils. Hold the free Gravity gun’s grip and turn your wrist to rotate the object. Release the grip to keep its angle. Gentle drops fall to terrain and save the landing pose. Pulse and Igniter shots now have spiralling light and impact rings. Rockets have metal shells, bright exhaust, smoke, sparks and expanding shockwaves.
+
 ## v0.5.39 — 2026-12-24
 
 Gravity pickups stay where released and no longer show a wireframe. Wrist flicks and hand swings launch objects. Pulse and Igniter show blue and orange beams, and the Rocket Launcher fires three rockets together. Visitors keep moves and weapon damage in their current tab across reloads when session storage is available. Builders save changes to the shared world.

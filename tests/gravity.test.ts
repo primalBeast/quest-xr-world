@@ -41,13 +41,14 @@ it("persists moved vegetation and village decor, destroys and restores them in p
   const world = openWorld(db);
   const position = {x:-123,y:45,z:300};
   for (const id of ["veg:pine:1.0,2.0","xmas-tree","xmas-cottage-1"]) {
-    world.moveObject(id,position);
+    world.moveObject(id,position,{x:0,y:1,z:0,w:0});
     expect(world.applyForce(id,{kind:"throw",force:500}).destroyed).toBe(true);
   }
   world.restoreDestroyedObjects();
   const saved = openWorld(db);
   for (const id of ["veg:pine:1.0,2.0","xmas-tree","xmas-cottage-1"]) {
     expect(saved.objects.get(id)?.position).toEqual(position);
+    expect(saved.objects.get(id)?.rotation).toEqual({x:0,y:1,z:0,w:0});
     expect(saved.objects.get(id)?.props.destroyed).toBe(false);
   }
   db.close();
@@ -75,7 +76,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
       renderer:{xr:{isPresenting:true,getSession:()=>({inputSources}),getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
-      worldId:()=>"a",canWrite:()=>writable,getMode:()=>mode,getTool:()=>tool,
+      rotationFor:()=>new THREE.Quaternion(), worldId:()=>"a",canWrite:()=>writable,getMode:()=>mode,getTool:()=>tool,
       getPaint:()=>"grass",templates:()=>[],paints:()=>[],getPlayer:()=>({yaw:0}),setPlayer:()=>{},getOrigin:()=>({x:80,z:-70}),
       interactRoots:()=>[],groundY:()=>0,raycastGround,localFloor:()=>true,selectedId:()=>null,setSelectedId:()=>{},
     } as unknown as XrContext);
@@ -104,11 +105,37 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     for (let i=0;i<2;i++) {
       pad(i).buttons[0].pressed=true;
       for(let frame=0;frame<120;frame++) tick();
+      const helper = system.controllers[1-i].controller;
+      const tether=scene.children.filter(c=>c.name==="weapon-beam")[i];
+      expect(tether.visible).toBe(true);
+      pad(1-i).buttons[1].pressed=true;
+      tick();
+      expect(scene.children.filter(c=>c.name==="weapon-beam" && c.visible)).toHaveLength(2);
+      helper.rotateY(.5);
+      tick();
+      expect(objectGroup.children[i].quaternion.y).toBeCloseTo(Math.sin(.25));
+      pad(1-i).buttons[1].pressed=false;
+      tick();
+      helper.quaternion.identity();
+      tick();
+      expect(objectGroup.children[i].quaternion.y).toBeCloseTo(Math.sin(.25));
       pad(i).buttons[0].pressed=false;
       tick();
+      expect(tether.visible).toBe(false);
+      for(let j=0;j<10;j++) tick();
+      expect(objectGroup.children[i].position.y).toBeCloseTo(1.6-.04905);
+      expect(commitMove).toHaveBeenCalledTimes(i);
+      for(let j=0;j<60;j++) tick();
+      expect(commitMove).toHaveBeenCalledWith("building"+i,
+        expect.objectContaining({x:i?81:79,y:.5,z:expect.closeTo(-73,4)}),
+        expect.objectContaining({y:expect.closeTo(Math.sin(.25),5)}));
+      expect(applyForce).not.toHaveBeenCalled();
+      // Return the fixtures to eye level for the shooting and throw tests.
+      objectGroup.children[i].quaternion.identity();
+      objectGroup.children[i].position.y=1.6;
+      objectGroup.children[i].updateMatrixWorld(true);
+      await Promise.resolve();
     }
-    expect(commitMove).toHaveBeenCalledWith("building0",expect.objectContaining({x:79,y:1.6,z:expect.closeTo(-73,4)}));
-    expect(commitMove).toHaveBeenCalledWith("building1",expect.objectContaining({x:81,y:1.6,z:expect.closeTo(-73,4)}));
     expect(menuCommand(.75,1-707/980)).toBe("Weapons");
     const projectile=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
     projectile.userData.objectId="projectile";
@@ -120,7 +147,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(1,1);
     pad(1).buttons[0].pressed=false;
     for(let frame=0;frame<20;frame++) tick();
-    expect(commitMove).toHaveBeenCalledWith("projectile",expect.objectContaining({z:expect.closeTo(-72.38,1)}));
+    expect(commitMove).toHaveBeenCalledWith("projectile",expect.objectContaining({z:expect.closeTo(-72.38,1)}),expect.any(THREE.Quaternion));
     await vi.waitFor(()=>expect(applyForce).toHaveBeenCalledTimes(2));
     expect(applyForce.mock.calls.map(call=>call.slice(0,2))).toEqual([["projectile","throw"],["building1","throw"]]);
     applyForce.mockClear();
@@ -169,7 +196,10 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     pad(1).buttons[0].value=0;
     tick();
     expect(projectile.position.z).not.toBe(original.z);
-    expect(commitMove).toHaveBeenCalledWith("projectile", expect.objectContaining({z:projectile.position.z-70}));
+    for(let j=0;j<60;j++) tick();
+    expect(commitMove).toHaveBeenCalledWith("projectile", expect.objectContaining({y:.5,z:projectile.position.z-70}),expect.any(THREE.Quaternion));
+    projectile.position.y=1.6;
+    projectile.updateMatrixWorld(true);
     expect(scene.children.some(c=>c instanceof THREE.BoxHelper)).toBe(false);
     await Promise.resolve();
     writable=true;
@@ -238,12 +268,13 @@ it("keeps visitor moves and damage across polls and tab reloads without changing
     const id="xmas-tree", tree=shared.objects.find(o=>o.id===id)!;
     const before=structuredClone(tree);
     const point={x:100,y:40,z:-500};
-    local.move(id,point);
+    local.move(id,point,{x:0,y:1,z:0,w:0});
     local.move("veg:rock:1.0,2.0",{...point,x:101});
     const moved=local.merge(shared);
     expect(moved.objects.find(o=>o.id===id)?.position).toEqual(point);
     local.hit(moved,id,{kind:"heat",force:48});
     const burnt=new LocalPhysics().merge(shared);
+    expect(burnt.objects.find(o=>o.id===id)?.rotation).toEqual({x:0,y:1,z:0,w:0});
     expect(burnt.objects.find(o=>o.id===id)?.props.burning).toBe(true);
     local.explode(burnt,point,id,new Set(["veg:pine:100.0,-500.0"]),()=>40);
     const after=local.merge(shared);

@@ -1,8 +1,8 @@
 import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
-import type { Vec3, WorldObject, WorldState } from "../shared/schema.ts";
+import type { Quat, Vec3, WorldObject, WorldState } from "../shared/schema.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 
-type Change = {position?: Vec3; damage?: WorldObject["props"]};
+type Change = {rotation?: Quat; position?: Vec3; damage?: WorldObject["props"]};
 
 // Keep visitor gameplay separate from shared snapshots and builder API calls.
 export class LocalPhysics {
@@ -22,7 +22,7 @@ export class LocalPhysics {
     const objects = world.objects.map(o => {
       const change = this.changes.get(o.id);
       if (!change) return o;
-      return {...o, position:change.position ?? o.position, props:{...o.props,...change.damage}};
+      return {...o, rotation:change.rotation ?? o.rotation, position:change.position ?? o.position, props:{...o.props,...change.damage}};
     });
     const ids = new Set(objects.map(o => o.id));
     const destroyedVeg = new Set(world.destroyedVeg);
@@ -36,7 +36,7 @@ export class LocalPhysics {
         const kind = id.split(":")[1];
         const templateId = kind === "oak" || kind === "pine" ? kind+"-tree" : "granite-rock";
         objects.push({id, name:kind, templateId, position:change.position, props:{...change.damage},
-          rotation:{x:0,y:0,z:0,w:1}, scale:{x:1,y:1,z:1}, createdAt:"", updatedAt:""});
+          rotation:change.rotation ?? {x:0,y:0,z:0,w:1}, scale:{x:1,y:1,z:1}, createdAt:"", updatedAt:""});
       }
     }
     return {...world, objects, destroyedVeg:[...destroyedVeg]};
@@ -47,8 +47,8 @@ export class LocalPhysics {
     catch { /* Keep playing in memory when storage is unavailable. */ }
   }
 
-  move(id: string, position: Vec3) {
-    this.changes.set(id, {...this.changes.get(id), position:{...position}});
+  move(id: string, position: Vec3, rotation?: Quat) {
+    this.changes.set(id, {...this.changes.get(id), position:{...position}, ...(rotation ? {rotation} : {})});
     this.save();
   }
 

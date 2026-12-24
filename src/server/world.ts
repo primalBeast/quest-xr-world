@@ -599,6 +599,7 @@ export class WorldEngine {
       return this.mutate(() => {
         const object = this.makeObject(template, kind, pos);
         object.id = id;
+        if (rotation) object.rotation = validateQuat(rotation);
         this.putObject(object);
         return object;
       });

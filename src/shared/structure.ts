@@ -21,15 +21,18 @@ export function strikeFrame(o: WorldObject, point: Vec3, damage: number, area: b
   const village = o.id.startsWith("xmas-cottage-");
   const q = o.rotation;
   const stall=market.find(s=>s.id===o.id);
-  const yaw = stall ? stall.yaw : village ? cottageYaw[Number(o.id.slice(13))] ?? 0 :
-    Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.z*q.z));
-  const dx = point.x-o.position.x, dz = point.z-o.position.z;
-  const x = dx*Math.cos(yaw)-dz*Math.sin(yaw);
-  const z = dz*Math.cos(yaw)+dx*Math.sin(yaw);
+  // Undo the saved 3D rotation before the village model's authored yaw.
+  const yaw = stall ? stall.yaw : village ? cottageYaw[Number(o.id.slice(13))] ?? 0 : 0;
+  const dx = point.x-o.position.x, dy = point.y-o.position.y, dz = point.z-o.position.z;
+  const tx = 2*(q.z*dy-q.y*dz), ty = 2*(q.x*dz-q.z*dx), tz = 2*(q.y*dx-q.x*dy);
+  const u = dx+q.w*tx+q.z*ty-q.y*tz, v = dz+q.w*tz+q.y*tx-q.x*ty;
+  const y = dy+q.w*ty+q.x*tz-q.z*tx;
+  const x = u*Math.cos(yaw)-v*Math.sin(yaw);
+  const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   let mask = Number(o.props.brokenPosts ?? 0);
   const before = mask;
   for (const [i,p] of posts(o.templateId==="dock",village,!!stall).entries()) {
-    const dy = Math.max(0,Math.abs(point.y-o.position.y-p.y*o.scale.y)-p.height*o.scale.y/2);
+    const dy = Math.max(0,Math.abs(y-p.y*o.scale.y)-p.height*o.scale.y/2);
     const distance = Math.hypot(x-p.x*o.scale.x,z-p.z*o.scale.z,dy);
     if (distance <= (area ? 3.45 : .38) && damage >= 9) mask |= 1<<i;
   }

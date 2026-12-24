@@ -63,11 +63,15 @@ export function targetId(hit: THREE.Intersection) {
 }
 
 // Instanced trees share an index between the trunk and every foliage batch.
-export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector3) {
+export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector3, rotation?: THREE.Quaternion) {
   for (const root of roots) {
     for (const child of root.children) {
       if (child.userData.objectId === id && child.visible) {
         child.position.copy(point);
+        if (rotation) {
+          child.quaternion.copy(rotation);
+          if (child.userData.restRotation) child.quaternion.multiply(child.userData.restRotation);
+        }
         child.updateMatrix();
         child.updateMatrixWorld(true);
         return true;
@@ -83,7 +87,14 @@ export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector
     const matrix = new THREE.Matrix4();
     mesh.getMatrixAt(index,matrix);
     const offset = mesh.userData.offsets[index] as THREE.Vector3;
-    matrix.setPosition(point.x+offset.x,point.y+offset.y,point.z+offset.z);
+    // Reuse the original instance transform instead of accumulating rotations.
+    const initial = mesh.userData.initialMatrices ??= new Map<number,THREE.Matrix4>();
+    if (!initial.has(index)) initial.set(index, matrix.clone().setPosition(offset));
+    matrix.copy(initial.get(index));
+    if (rotation) matrix.premultiply(new THREE.Matrix4().makeRotationFromQuaternion(rotation));
+    matrix.elements[12]+=point.x;
+    matrix.elements[13]+=point.y;
+    matrix.elements[14]+=point.z;
     mesh.setMatrixAt(index,matrix);
     mesh.instanceMatrix.needsUpdate = true;
     mesh.boundingSphere = null;

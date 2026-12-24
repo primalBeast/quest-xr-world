@@ -343,7 +343,9 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
       const prior=old.get(o.id);
-      if (hot && prior && !o.props.destroyed && !o.props.decor && prior.props.lean !== o.props.lean) {
+      if (hot && prior && !o.props.destroyed && !o.props.decor && (prior.props.lean !== o.props.lean ||
+          prior.rotation.x !== o.rotation.x || prior.rotation.y !== o.rotation.y ||
+          prior.rotation.z !== o.rotation.z || prior.rotation.w !== o.rotation.w)) {
         const mesh = objectGroup.children.find(c => c.userData.objectId === o.id);
         if (mesh && prior.props.burning !== o.props.burning) objectGroup.remove(mesh);
         else if (mesh) placeMesh(o, mesh);
@@ -659,6 +661,9 @@ function syncVillage() {
     if (saved) syncPosts(child,Number(saved.props.brokenPosts ?? 0));
     if (saved) {
       child.position.set(saved.position.x-origin.x, saved.position.y, saved.position.z-origin.z);
+      child.userData.restRotation ??= child.quaternion.clone();
+      const q = saved.rotation;
+      child.quaternion.set(q.x,q.y,q.z,q.w).multiply(child.userData.restRotation);
       child.updateMatrix();
     }
   }
@@ -1797,14 +1802,19 @@ const xrSystem = createXrSystem({
     vegGroup.add(mesh);
     return true;
   },
-  commitMove: async (id,position) => {
+  rotationFor: id => {
+    const q = state?.objects.find(o => o.id === id)?.rotation;
+    return q ? new THREE.Quaternion(q.x,q.y,q.z,q.w) : new THREE.Quaternion();
+  },
+  commitMove: async (id,position,q) => {
+    const rotation = {x:q.x,y:q.y,z:q.z,w:q.w};
     if (role === "visitor") {
-      localPhysics.move(id, position);
+      localPhysics.move(id, position, rotation);
       renderLocalChanges();
       return;
     }
     const worldId = state?.worldId;
-    await api("/api/objects/move",{id,position});
+    await api("/api/objects/move",{id,position,rotation});
     const world = await api("/api/world");
     if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
       applyState(world, world.waterPaths, true);
