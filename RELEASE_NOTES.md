@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.33 — 2026-12-23
+
+Rebuilt the five Christmas Island cottages as distinct timber and stone chalets with warm window scenes, illuminated garlands, snow-covered roofs and individual festive landmarks. Smoke follows each chimney. Existing saves retain placement, support damage, collapse and restoration.
+
 ## v0.5.32 — 2026-12-23
 
 Equip the Rocket Launcher in either hand for contact explosions with a 7 m blast radius. Cabins, cottages and docks lose individual supports and collapse toward a failed edge. Broken supports persist until repaired or undone. Undo and redo now restore procedural vegetation alongside saved objects.

@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.32**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.33**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.32`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.33`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.32"
+APP_VERSION = "0.5.33"
 SCHEMA_VERSION = 1
 ```
 
@@ -295,7 +295,9 @@ Landmarks: `spawn`, `cabin`, `dock`, `overlook` (Alpine Peak), `christmas`.
 On preset `starter-island` only:
 
 - Center `{ x: 6, z: 158, radius: 36 }`, snowy ground, reachable from the starter shore by Quest teleport. The default teleport arc reaches 52 m, so the crossing can take more than one hop.
-- Snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star; retain its original location and destruction/restore behavior. Five cottages, lights and snow particles remain.
+- Snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star; retain its original location and destruction/restore behavior. Keep the lights and snow particles.
+- Preserve the five cottage IDs, saved positions, existing yaw and corner post damage. In index order, build Lingonberry Lodge (red heart and canopy), Evergreen House (garland balcony), Frostflower (blue snowflake and hanging lights), Gingerbread Bakery (striped awnings and star) and Starlight Clock House (clock and bell tower).
+- Use the shared chalet.webp texture atlas for timber, fieldstone and illuminated room views. Include snow drifts, icicles, shutters, lit eaves, evergreen swags, door wreaths and chimney-local smoke. Cache each model, batch fittings by breakaway section and omit fine geometry beyond 38 m. Keep supports individually targetable and roof halves separate for collapse.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
 - A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
 - Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
@@ -962,4 +964,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.32`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.33`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

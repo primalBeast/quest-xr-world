@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.32**
+Current version: **0.5.33**
 
 ## What you get
 
@@ -12,6 +12,7 @@ Current version: **0.5.32**
 - Chunked infinite terrain with floating origin, tree-line biomes, and downhill water
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
+- Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
 - Live MCP control at `/mcp` plus WebSocket sync
 
 ## Run locally
