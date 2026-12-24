@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
-export type Weapon = "Gravity" | "Pulse" | "Igniter";
-export const weapons: Weapon[] = ["Gravity", "Pulse", "Igniter"];
+export type Weapon = "Gravity" | "Pulse" | "Igniter" | "Rocket Launcher";
+export const weapons: Weapon[] = ["Gravity", "Pulse", "Igniter", "Rocket Launcher"];
 
 export function handModel(weapon: Weapon) {
   const group = new THREE.Group();
@@ -14,6 +14,16 @@ export function handModel(weapon: Weapon) {
     mesh.rotation.x = Math.PI / 2;
     mesh.position.set(x,y,z);
     group.add(mesh);
+  }
+  if (weapon === "Rocket Launcher") {
+    barrel(.068,.43,-.25,steel);
+    for(const z of [-.08,-.32,-.44]) barrel(.076,.035,z,ceramic);
+    barrel(.08,.055,-.49,steel);
+    barrel(.081,.012,-.48,glow);
+    barrel(.058,.008,-.52,new THREE.MeshBasicMaterial({color:0x070911}));
+    barrel(.018,.135,-.23,steel,0,.084);
+    barrel(.014,.01,-.159,glow,0,.084);
+    return group;
   }
   barrel(.044,.18,-.135,steel);
   barrel(.046,.025,-.115,ceramic);

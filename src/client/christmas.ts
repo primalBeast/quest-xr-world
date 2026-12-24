@@ -1,3 +1,5 @@
+import {frame,walls} from "./collapse.ts";
+import {cottageYaw} from "../shared/structure.ts";
 import { firePit } from "./hearth.ts";
 import * as THREE from "three";
 import { heroTree, updateTree } from "./christmasTree.ts";
@@ -56,7 +58,9 @@ function cottage(x: number, z: number, y: number, rot: number): THREE.Group {
     icicle.rotation.x = Math.PI;
     group.add(icicle);
   }
-  group.add(body, base, roofL, roofR, door, wreath, chimney, lights);
+  walls(group,body);
+  frame(group,false,true);
+  group.add(base, roofL, roofR, door, wreath, chimney, lights);
   group.position.set(x, y, z);
   group.rotation.y = rot;
   group.traverse((child) => {
@@ -101,14 +105,9 @@ export function buildChristmasVillage(
   tree.userData.objectId = "xmas-tree";
   group.add(tree);
 
-  const cottages: Array<[number, number, number]> = [
-    [-8, -6, 0.4],
-    [8, -5, -0.5],
-    [-9, 6, 2.4],
-    [8.5, 6.5, -2.5],
-    [0.5, -10, 0.1],
-  ];
-  cottages.forEach(([dx, dz, rot], index) => {
+  const cottages = [[-8,-6],[8,-5],[-9,6],[8.5,6.5],[.5,-10]];
+  cottages.forEach(([dx,dz],index)=>{
+    const rot=cottageYaw[index];
     const x = cx + dx;
     const z = cz + dz;
     const house = cottage(x - originX, z - originZ, heightAt(x, z, rules, deltas), rot);

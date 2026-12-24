@@ -1,3 +1,5 @@
+import { collapseField, syncPosts } from "./collapse.ts";
+import { framed, BLAST_RADIUS } from "../shared/structure.ts";
 import { targetId } from "./gravity.ts";
 import { animateFigure } from "./festiveFigures.ts";
 import * as THREE from "three";
@@ -93,6 +95,7 @@ renderer.xr.addEventListener("sessionend", () => {
 const xrRig = new THREE.Group();
 let xrLocalFloor = true;
 const scene = new THREE.Scene();
+const collapse = collapseField(scene);
 scene.add(xrRig);
 scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
 const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, viewportHeight()), 0.12, 1200);
@@ -294,6 +297,7 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const isNew = !knownObjects.has(object.id);
   knownObjects.add(object.id);
   placeMesh(object, mesh);
+  if (framed(object)) syncPosts(mesh,Number(object.props.brokenPosts ?? 0));
   if (worldReady && isNew) beginTransporter(mesh, scene);
   return mesh;
 }
@@ -321,6 +325,19 @@ function hotSyncObjects(next: WorldState) {
 
 function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   const previous = state;
+  if (previous && previous.worldId === next.worldId) {
+    const old = new Map(previous.objects.map(o=>[o.id,o]));
+    for (const o of next.objects) {
+      if (!framed(o)) continue;
+      const prior=old.get(o.id);
+      const root=(o.props.decor ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
+      if (!root || !prior) continue;
+      const mask=Number(o.props.brokenPosts ?? 0);
+      if (o.props.destroyed && !prior.props.destroyed) collapse.drop(root,mask,origin);
+      else if (prior.props.destroyed && !o.props.destroyed) collapse.clear();
+      syncPosts(root,mask);
+    }
+  } else collapse.clear();
   state = next;
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
@@ -617,6 +634,7 @@ function syncVillage() {
     if (!id) continue;
     const saved = state?.objects.find(o=>o.id===id);
     child.visible = !!saved && !saved.props.destroyed;
+    if (saved) syncPosts(child,Number(saved.props.brokenPosts ?? 0));
     if (saved) child.position.set(saved.position.x-origin.x, saved.position.y, saved.position.z-origin.z);
   }
 }
@@ -657,11 +675,11 @@ function localDebris(object: WorldObject): DebrisBody[] {
   }));
 }
 
-async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}) {
+async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3) {
   if (role === "visitor") return;
   const source = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(objectId);
   const x = Number(source?.[1]), z = Number(source?.[2]);
-  const point = source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : undefined;
+  const point = source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : impact;
   const result = await api("/api/physics/force", {
     point,
     objectId,
@@ -1709,6 +1727,20 @@ const xrSystem = createXrSystem({
     }
   },
   applyForce: applyInteract,
+  explode: async (point,direct) => {
+    if (!state || role==="visitor") return;
+    const worldId=state.worldId;
+    const instances=new Set<string>();
+    for (const child of vegGroup.children) {
+      for (const id of child.userData.ids ?? []) {
+        const [x,z]=id.split(":")[2].split(",").map(Number);
+        if (Math.hypot(x-point.x,z-point.z)<=BLAST_RADIUS) instances.add(id);
+      }
+    }
+    await api("/api/physics/explode",{point,direct,worldId,instances:[...instances].slice(0,512)});
+    const world=await api("/api/world");
+    if (world.worldId===worldId && state?.worldId===worldId) applyState(world,world.waterPaths,true);
+  },
   worldId: () => state?.worldId,
   unloadedInstance: (id,position) => {
     // The source chunk can leave the streaming radius while the player carries a tree.
@@ -2111,6 +2143,7 @@ renderer.setAnimationLoop((time) => {
   if (christmasWorld) updateChristmas(christmasWorld, clock, dt, player.x, player.z, renderer.xr.isPresenting);
   if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
+  collapse.tick(dt,origin,groundY);
   debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
     const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
     if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));

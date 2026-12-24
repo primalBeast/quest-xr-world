@@ -957,6 +957,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         direction: body.direction as Vec3 | undefined,
         point: body.point as Vec3 | undefined,
       });
+      else if (url.pathname === "/api/physics/explode") {
+        if (body.worldId !== world.worldId) throw new Error("World changed during rocket flight");
+        result = world.explode(body.point as Vec3,body.instances,String(body.direct ?? ""));
+      }
       else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));

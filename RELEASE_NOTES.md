@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.32 — 2026-12-23
+
+Equip the Rocket Launcher in either hand for contact explosions with a 7 m blast radius. Cabins, cottages and docks lose individual supports and collapse toward a failed edge. Broken supports persist until repaired or undone. Undo and redo now restore procedural vegetation alongside saved objects.
+
 ## v0.5.31 — 2026-12-23
 
 Either Quest trigger can now pull in world objects, including buildings, village decor and individual vegetation. Adjust reach with the stick, place with a slow release, flick to throw or squeeze grip to launch. Impacts damage the thrown object and its target. The Weapons menu equips Gravity, Pulse or Igniter independently per hand. Positions and destruction persist through the existing world APIs.

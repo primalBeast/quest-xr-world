@@ -63,7 +63,8 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const inputSources = ["left","right"].map(handedness=>({handedness,gamepad:{axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false}))}}));
     const group = ()=>new THREE.Group();
     const commitMove = vi.fn(), applyForce = vi.fn();
-    const system = createXrSystem({
+    const explode=vi.fn(async()=>{});
+    const system = createXrSystem({explode,
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
       renderer:{xr:{isPresenting:true,getSession:()=>({inputSources}),getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
       worldId:()=>"a",canWrite:()=>true,getMode:()=>"playing",getTool:()=>"select",
@@ -122,6 +123,20 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(system.controllers[0].controller.getObjectByName("Pulse")?.visible).toBe(true);
     expect(right.getObjectByName("Pulse")?.visible).toBe(false);
     click(0,0);
-    expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3));
+    expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
+    click(0,5);
+    for(const [x,y] of [[753,707],[753,113],[753,47]]) {
+      right.lookAt((x/1024-.5)*2.1,1.6+(.5-y/980)*2.01,-3);
+      right.rotateY(Math.PI);
+      click(1,0);
+    }
+    expect(right.getObjectByName("Rocket Launcher")?.visible).toBe(true);
+    expect(system.controllers[0].controller.getObjectByName("Pulse")?.visible).toBe(true);
+    expect(explode).not.toHaveBeenCalled();
+    right.quaternion.identity();
+    click(1,0);
+    click(1,0);
+    for(let i=0;i<20;i++) tick();
+    expect(explode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({x:81}),"projectile");
   } finally { vi.unstubAllGlobals(); }
 });

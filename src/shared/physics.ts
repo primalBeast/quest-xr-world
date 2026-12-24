@@ -1,3 +1,4 @@
+import { framed, strikeFrame } from "./structure.ts";
 import type { Vec3, WorldObject } from "./schema.ts";
 
 export type MaterialKind = "wood" | "stone" | "metal" | "glass" | "organic" | "snow";
@@ -21,6 +22,7 @@ export interface ForceInput {
   point?: Vec3;
   direction?: Vec3;
   kind: ForceKind;
+  area?: boolean;
 }
 
 export interface DebrisBody {
@@ -167,7 +169,12 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
   let scale = KIND_SCALE[kind] ?? 1;
   if (kind === "heat" && !body.flammable) scale *= 0.12;
   if (kind === "slash" && (body.material === "wood" || body.material === "organic")) scale *= 1.25;
-  const damage = body.destroyed ? 0 : (force * scale) / RESIST[body.material];
+  let damage = body.destroyed ? 0 : (force * scale) / RESIST[body.material];
+  if (input.point && framed(object) && damage > 0) {
+    const frame = strikeFrame(object,input.point,damage,!!input.area);
+    if (frame.collapse) damage = Math.max(damage,body.hp);
+    else if (frame.hit) damage = Math.min(damage,body.maxHp*.18);
+  }
   body.hp = Math.max(0, body.hp - damage);
   body.lean = Math.min(1.2, body.lean + damage / Math.max(8, body.maxHp));
   if (kind === "heat" && body.flammable && damage > 0) body.burning = true;

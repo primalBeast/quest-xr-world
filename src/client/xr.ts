@@ -1,3 +1,4 @@
+import { rockets } from "./rockets.ts";
 import { ballisticStep, handModel, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
@@ -54,7 +55,8 @@ export interface XrContext {
   setSelectedId: (id: string | null) => void;
   applyTool: (point: THREE.Vector3, held: boolean) => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
-  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "throw", force: number, direction: { x: number; y: number; z: number }) => Promise<void>;
+  explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
+  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
   restoreWorld: () => Promise<void>;
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
   commitMove: (id: string, position: THREE.Vector3) => Promise<void>;
@@ -86,6 +88,7 @@ interface ControllerState {
   position: THREE.Vector3;
   models: THREE.Group[];
   flashUntil: number;
+  reloadAt: number;
   lastToolAt: number;
   handedness: "left" | "right" | "none";
   lastPos: THREE.Vector3;
@@ -250,7 +253,7 @@ export function createXrSystem(ctx: XrContext) {
       reach: 2.4,
       position: new THREE.Vector3(),
       models: weapons.map(handModel),
-      flashUntil: 0,
+      flashUntil: 0, reloadAt: 0,
       lastToolAt: 0,
       handedness: "none",
       lastPos: new THREE.Vector3(),
@@ -340,6 +343,11 @@ export function createXrSystem(ctx: XrContext) {
     await ctx.playInteract(id);
   }
 
+  const launcher = rockets(ctx);
+  function worldPoint(point: THREE.Vector3) {
+    const o=ctx.getOrigin();
+    return new THREE.Vector3(point.x+o.x,point.y,point.z+o.z);
+  }
   const flights = new Map<string, {position: THREE.Vector3; velocity: THREE.Vector3}>();
   const pending = new Set<string>();
   const roots = () => [ctx.objectGroup,...ctx.interactRoots()];
@@ -355,10 +363,18 @@ export function createXrSystem(ctx: XrContext) {
     const id = hit?.id;
     const weapon = equipped[hand];
     if (state.handedness !== hand) return;
+    if (weapon === "Rocket Launcher" && !pressed(hand,"squeeze")) {
+      const now=performance.now();
+      if(now<state.reloadAt) return;
+      state.reloadAt=now+850;
+      launcher.fire(origin,direction);
+      pulse(state.controller);
+      return;
+    }
     if ((weapon === "Pulse" || weapon === "Igniter") && !pressed(hand,"squeeze")) {
       state.flashUntil = performance.now()+95;
       pulse(state.controller);
-      if (id) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone());
+      if (id) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone(),worldPoint(hit.point));
       return;
     }
     if (!id || pending.has(id) || controllers.some(c=>c.grabId===id)) return;
@@ -381,7 +397,7 @@ export function createXrSystem(ctx: XrContext) {
         const force = Math.min(160,velocity.length()*5);
         const direction = velocity.clone().normalize();
         await ctx.applyForce(id,"throw",force,direction);
-        if (target && source === ctx.worldId()) await ctx.applyForce(target,"throw",force,direction);
+        if (target && source === ctx.worldId()) await ctx.applyForce(target,"throw",force,direction,position.clone());
       }
     } catch (error) {
       console.error("VR move failed",error);
@@ -495,7 +511,7 @@ export function createXrSystem(ctx: XrContext) {
       g.font = "bold 40px sans-serif";
       g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,318);
       g.font = "30px sans-serif";
-      ["Gravity  •  Hold trigger to carry, grip to launch", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Unequip  •  Return to bare-hand pickup",
+      ["Gravity  •  Hold trigger to carry, grip to launch", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  7 m blast radius", "Unequip  •  Return to bare-hand pickup",
        "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,395+i*62));
     }
     const summary = vrBindingSummary(vrConfig);
@@ -688,7 +704,7 @@ export function createXrSystem(ctx: XrContext) {
     const hit = raycast(controllerFor(hand).controller).hit;
     const id = hit?.id;
     if (id) {
-      void ctx.applyForce(id, "blast", 42, rayDir.clone());
+      void ctx.applyForce(id, "blast", 42, rayDir.clone(),worldPoint(hit.point));
       return;
     }
     if (!hit) return;
@@ -711,8 +727,11 @@ export function createXrSystem(ctx: XrContext) {
     if (world !== ctx.worldId() || (!ctx.canWrite() && (flights.size || controllers.some(c=>c.grabId)))) {
       world = ctx.worldId();
       flights.clear();
+      launcher.clear();
       controllers.forEach(c=>c.grabId=null);
     }
+    if (presenting && ctx.canWrite()) launcher.tick(dt,collectRayTargets);
+    else launcher.clear();
     advanceFlights(dt);
     if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
     hint.visible = presenting && performance.now() < hintUntil;
@@ -885,7 +904,7 @@ export function createXrSystem(ctx: XrContext) {
         const punchId = punch && punch.distance < 1.1 ? punch.id : null;
         if (punchId && performance.now() - state.lastToolAt > 280) {
           state.lastToolAt = performance.now();
-          void ctx.applyForce(punchId, "punch", 18, { x: state.velocity.x, y: state.velocity.y, z: state.velocity.z });
+          void ctx.applyForce(punchId, "punch", 18, { x: state.velocity.x, y: state.velocity.y, z: state.velocity.z },worldPoint(punch!.point));
         }
       }
       if (state.grabId) {

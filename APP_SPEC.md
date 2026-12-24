@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.31**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.32**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.31`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.32`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.31"
+APP_VERSION = "0.5.32"
 SCHEMA_VERSION = 1
 ```
 
@@ -487,7 +487,7 @@ Selection:
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. Exit VR must be available to visitors as well as builders.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds, Weapons.
-- Weapons opens Gravity, Pulse, Igniter, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Hold grip first to use pickup with either shooter. Equipment is local to this page session.
+- Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Hold grip first to use pickup with any shooter. Equipment is local to this page session.
 - Footer lists the live binding summary.
 
 The menu must face the eyes at opening when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
@@ -605,6 +605,12 @@ When a new object appears after the world is ready, play a 1400 ms transporter m
 Do not replay the effect for objects that were already in the scene.
 
 ### Unified physics and destruction
+
+#### Rockets and support failure
+
+Rocket Launcher fires once per trigger press with an independent 850 ms cooldown per hand. Pool eight projectiles. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. At first contact, show a flash and 32 sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
+
+Cabins, village cottages and docks have four corner supports. Store missing corners in the optional schema-1 props.brokenPosts bitmask (bits 0–3 ordered by negative then positive local Z, then negative and positive X within each row). A hit with at least 9 damage within 0.38 m of a post breaks it. Rockets test a 3.45 m radius against the post segments. Losing both posts on any edge causes collapse. Two opposite corners can still support the frame. Ordinary HP depletion can also destroy it. Show wall courses, roofing and decking falling toward the failed edge under gravity, with damped bounce and spin. Limit temporary fragments to 144 and clear after six seconds. Restore clears support damage.
 
 Every world object, including composites, cottages, trees, rocks, and Christmas decor, receives a physics body:
 
@@ -810,7 +816,7 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | POST | `/api/snapshots`, `/api/snapshots/restore` | writer | snapshots |
 | POST | `/api/undo`, `/api/redo` | writer | history |
 | POST | `/api/landmarks` | writer | landmarks |
-| POST | `/api/physics/force`, `/api/physics/restore` | writer | physics |
+| POST | `/api/physics/force`, `/api/physics/explode`, `/api/physics/restore` | writer | physics |
 | POST | `/api/worlds/thumbnail` | writer | thumbnail |
 | POST | `/api/worlds`, `/open`, `/close`, `/rename`, `/duplicate`, `/delete` | owner | library |
 | GET/POST/DELETE | `/api/invites` | owner | mint, list, revoke |
@@ -946,7 +952,7 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+12. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
@@ -956,4 +962,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.31`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.32`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

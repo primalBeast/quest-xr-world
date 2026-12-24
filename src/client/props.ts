@@ -1,3 +1,4 @@
+import { frame, walls as wallCourses } from "./collapse.ts";
 import * as THREE from "three";
 import { festiveFigure } from "./festiveFigures.ts";
 import { FESTIVE_TEMPLATES } from "../shared/templates.ts";
@@ -76,10 +77,12 @@ export function createProp(
       depthWrite: false,
     });
     const winL = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.06), windowMat);
-    winL.position.set(-1.1, 1.4, 1.72);
+    winL.position.set(-1.1, 1.4, 1.82);
     const winR = winL.clone();
     winR.position.x = 1.1;
-    group.add(walls, roofL, roofR, chimney, winL, winR, porch);
+    frame(group);
+    wallCourses(group,walls);
+    group.add(roofL, roofR, chimney, winL, winR, porch);
   } else if (template.category === "rock" || template.lod[0]?.primitive === "rock") {
     const geo = new THREE.DodecahedronGeometry(0.9, lod === 0 ? 1 : 0);
     displace(geo, 0.28, object.position.z);
@@ -161,15 +164,7 @@ export function createProp(
       plank.receiveShadow = true;
       group.add(plank);
     }
-    for (const x of [-1.0, 1.0]) {
-      const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.11, 1.3, 8),
-        new THREE.MeshStandardMaterial({ map: maps.bark, color: "#5a3b24", roughness: 0.9, metalness: 0.02 }),
-      );
-      post.position.set(x, 0.2, 1.5);
-      post.castShadow = true;
-      group.add(post);
-    }
+    frame(group,true);
   } else if (template.movable || template.lod[0]?.primitive === "crate") {
     const crate = new THREE.Mesh(
       new THREE.BoxGeometry(0.8, 0.8, 0.8),

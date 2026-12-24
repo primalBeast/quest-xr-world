@@ -1,3 +1,4 @@
+import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
   CHUNK_SIZE,
   PAINT_INDEX,
@@ -312,7 +313,6 @@ export class WorldEngine {
     this.worldId = state.worldId ?? this.worldId;
     this.worldName = state.worldName ?? this.worldName;
     this.thumbnail = state.thumbnail ?? this.thumbnail;
-    this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
     if (this.ensureFestiveFigures()) this.persistAll();
     if (state.worldPreset) {
@@ -441,6 +441,7 @@ export class WorldEngine {
 
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
+    this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     this.environment = state.environment ?? defaultEnvironment();
     this.biomeRules = state.biomeRules ?? defaultBiomeRules();
     this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
@@ -625,12 +626,43 @@ export class WorldEngine {
     });
   }
 
+  explode(center: Vec3, instances: unknown = [], direct?: string) {
+    const point = validateVec3(center,"impact");
+    if (!Array.isArray(instances) || instances.length > 512) throw new Error("Invalid vegetation batch");
+    return this.mutate(() => {
+      const hit: string[] = [];
+      for (const o of this.objects.values()) {
+        if (o.props.destroyed) continue;
+        const x=o.position.x-point.x, y=o.position.y-point.y, z=o.position.z-point.z;
+        const distance = Math.hypot(x,y,z);
+        if (distance >= BLAST_RADIUS && !(o.id===direct && distance<14)) continue;
+        const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);
+        applyPhysicalForce(o,{kind:"blast",force,point,area:true,direction:{x,y,z}});
+        hit.push(o.id);
+      }
+      for (const id of new Set(instances)) {
+        if (typeof id!=="string" || this.objects.has(id)) continue;
+        const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
+        if (!match) continue;
+        const x=Number(match[2]), z=Number(match[3]);
+        if (Math.hypot(x-point.x,z-point.z)>BLAST_RADIUS) continue;
+        const y=sampleHeight(x,z,this.biomeRules,this.terrain);
+        if (Math.hypot(x-point.x,y-point.y,z-point.z)<BLAST_RADIUS || id===direct) {
+          this.destroyedVeg.add(id);
+          hit.push(id);
+        }
+      }
+      return {hit};
+    });
+  }
+
   restoreDestroyedObjects(): { restored: number } {
     return this.mutate(() => {
       let restored = 0;
       for (const object of this.objects.values()) {
         const body = readPhysics(object);
         if (!body.destroyed && body.hp >= body.maxHp && !body.burning && body.lean === 0) continue;
+        delete object.props.brokenPosts;
         writePhysics(object, { ...defaultPhysics(object.templateId, object.name), destroyed: false, burning: false, lean: 0 });
         object.updatedAt = nowIso();
         restored += 1;
