@@ -1,4 +1,39 @@
+const effects = ["gravity", "pulse", "ignite", "launch", "boom", "break"] as const;
+export type Effect = typeof effects[number];
+
 export class SpatialAudio {
+  private clips = new Map<Effect, AudioBuffer>();
+  private voices = 0;
+
+  private async preload(ctx: AudioContext, name: Effect) {
+    const response = await fetch("/sounds/" + name + ".mp3");
+    if (!response.ok) throw new Error("Failed to load " + name);
+    this.clips.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
+  }
+
+  effect(name: Effect, point: { x: number; y: number; z: number }) {
+    const clip = this.clips.get(name);
+    const ctx = this.ctx;
+    if (!ctx || !this.master || this.muted || !clip || this.voices >= 12) return;
+    const source = ctx.createBufferSource();
+    source.buffer = clip;
+    const panner = ctx.createPanner();
+    panner.refDistance = 5;
+    panner.rolloffFactor = 0.65;
+    panner.positionX.value = point.x;
+    panner.positionY.value = point.y;
+    panner.positionZ.value = point.z;
+    source.connect(panner);
+    panner.connect(this.master);
+    this.voices++;
+    source.onended = () => {
+      this.voices--;
+      source.disconnect();
+      panner.disconnect();
+    };
+    source.start();
+  }
+
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   muted = false;
@@ -12,6 +47,7 @@ export class SpatialAudio {
       this.master.gain.value = 0.18;
       this.master.connect(this.ctx.destination);
       this.startWind();
+      for (const name of effects) void this.preload(this.ctx, name).catch(console.warn);
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();
   }

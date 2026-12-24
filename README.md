@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.37**
+Current version: **0.5.38**
 
 ## What you get
 
@@ -50,14 +50,16 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- With world edit access, aim either controller at a world object within 14 m and hold the trigger to pull it in. Push that hand’s stick forward to extend reach or back to pull closer. Release gently to save its position, even in midair.
+- Aim either controller at a world object within 14 m and hold the trigger to pull it in. Push that hand’s stick forward to extend reach or back to pull closer. With builder access, release gently to save its position, even in midair.
 - Flick and release to throw, or squeeze the grip while holding to launch straight ahead. Impacts damage both objects. An empty grip interacts with doors and switches.
 - Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse blasts and Igniter heats the target on trigger press. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
+- Pull the **index trigger** on either controller to activate its device. Equipped weapons take priority over custom trigger bindings. Unequip to restore the custom binding. The right trigger selects menu items while the menu is open.
+- Gravity, Pulse, Igniter, launches, explosions and breaking objects have spatial sound effects. Use **Mute** to silence them.
 - Fire the **Rocket Launcher** with the equipped trigger. Rockets explode on contact with terrain or objects, with damage falling off over 7 m. Each hand reloads in 0.85 seconds.
 - Aim Pulse at the corner posts of a cabin, village cottage or dock. Break two posts along the same edge to bring that side down. A nearby rocket can take out multiple supports. Reset Island repairs structures and restores vegetation.
 - Quest 3 Y: show or hide the stationary menu three metres ahead. Aim with the right controller and use its trigger to select, including Exit VR. Checkmarks show the current mode, tool and Grid Snap setting.
 - Choosing a tool frees your right hand. For Place, Raise, Lower, Smooth, Paint, Water or Speak, close the menu with **Y**, aim at terrain and press the right trigger. Aiming at objects still grabs them.
-- Visitors can browse the menu, change local settings and equip weapons. Editing, grabbing and weapon effects require builder access. Only the owner can switch worlds.
+- Visitors can browse the menu, change local settings and equip weapons. Visitors can try weapons locally. Grabbed objects return on release or landing. Saving moves and damaging the world require builder access. Only the owner can switch worlds.
 - MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger
 

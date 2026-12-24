@@ -337,6 +337,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
       const root=(o.props.decor ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
       if (!root || !prior) continue;
       const mask=Number(o.props.brokenPosts ?? 0);
+      if ((mask & ~Number(prior.props.brokenPosts ?? 0)) && !o.props.destroyed) audio.effect("break", o.position);
       if (o.props.destroyed && !prior.props.destroyed) collapse.drop(root,mask,origin);
       else if (prior.props.destroyed && !o.props.destroyed) collapse.clear();
       syncPosts(root,mask);
@@ -658,7 +659,8 @@ function syncDestruction(previous: WorldState | null, next: WorldState) {
   for (const object of next.objects) {
     if (object.props.destroyed !== true || seenDestroyed.has(object.id)) continue;
     seenDestroyed.add(object.id);
-    if (previous) {
+    if (previous && previous.worldId === next.worldId) {
+      audio.effect("break", object.position);
       debrisField.spawn(localDebris(object), origin.x, origin.z, performance.now());
     }
   }
@@ -1441,6 +1443,7 @@ function bindUi() {
   }
   $("btn-vr").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    void audio.unlock().catch(console.warn);
     const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
     xrLocalFloor = true;
     renderer.xr.setReferenceSpaceType("local-floor");
@@ -1454,6 +1457,7 @@ function bindUi() {
   };
   $("btn-ar").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    void audio.unlock().catch(console.warn);
     const session = await navigator.xr.requestSession("immersive-ar", { optionalFeatures: ["local-floor", "anchors"] });
     scene.background = null;
     renderer.setClearColor(0x000000, 0);
@@ -1733,6 +1737,15 @@ const xrSystem = createXrSystem({
       await api("/api/water", { x, z, flow: 1 });
     }
   },
+  savedPosition: (id) => {
+    const p = state?.objects.find(o => o.id === id)?.position;
+    if (p) return new THREE.Vector3(p.x - origin.x, p.y, p.z - origin.z);
+    const coords = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
+    if (!coords) return null;
+    const x = Number(coords[1]), z = Number(coords[2]);
+    return new THREE.Vector3(x - origin.x, groundY(x,z), z - origin.z);
+  },
+  effect: (name, point) => audio.effect(name, point),
   applyForce: applyInteract,
   explode: async (point,direct) => {
     if (!state || role==="visitor") return;
@@ -2134,7 +2147,13 @@ renderer.setAnimationLoop((time) => {
     boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
   }
   const cam = camera;
-  audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  if (renderer.xr.isPresenting) {
+    const head = renderer.xr.getCamera();
+    const forward = headsetWorldForward(head.quaternion, xrRig.quaternion);
+    audio.setListener(player.x, xrRig.position.y + head.position.y, player.z, forward.x, 0, forward.z);
+  } else {
+    audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  }
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;

@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.38 — 2026-12-24
+
+Either index trigger activates its equipped device using WebXR select events, button presses or analog pressure. Visitors can try weapons and lift objects locally. Only builders can save moves or damage the shared world. Added spatial sounds for Gravity, Pulse, Igniter, launches, rocket explosions and breaking structures.
+
 ## v0.5.37 — 2026-12-24
 
 Both hands start with Gravity equipped on every launch or reload. You can still change or unequip either hand independently from the Weapons menu.

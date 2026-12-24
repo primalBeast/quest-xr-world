@@ -61,14 +61,16 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     scene.add(xrRig,objectGroup);
     const camera = new THREE.PerspectiveCamera();
     camera.position.y=1.6;
-    const inputSources = ["left","right"].map(handedness=>({handedness,gamepad:{axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false}))}}));
+    const inputSources = ["left","right"].map(handedness=>({handedness,gamepad:{axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false,value:0}))}}));
     const group = ()=>new THREE.Group();
     const commitMove = vi.fn(), applyForce = vi.fn();
     const explode=vi.fn(async()=>{});
     let writable = true, snap = false, mode = "playing", tool = "select";
     const undo = vi.fn(async()=>{}), applyTool = vi.fn(async()=>{});
     const raycastGround = vi.fn<XrContext["raycastGround"]>(()=>null);
-    const system = createXrSystem({explode, undo, applyTool,
+    const effect = vi.fn();
+    const savedPosition = vi.fn(()=>new THREE.Vector3(-1,1.6,-3));
+    const system = createXrSystem({explode, undo, applyTool, effect, savedPosition,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
@@ -130,6 +132,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       click(1,0);
     };
     writable=false;
+    effect.mockClear();
     choose(263,509); // Grid Snap
     expect(snap).toBe(true);
     fillText.mockClear();
@@ -144,10 +147,37 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(right.getObjectByName("Pulse")?.visible).toBe(false);
     expect(right.getObjectByName("Gravity")?.visible).toBe(true);
     expect(system.controllers[0].controller.getObjectByName("Gravity")?.visible).toBe(false);
-    click(0,0);
+    expect(effect).not.toHaveBeenCalled();
+    const left = system.controllers[0].controller;
+    const selectEvent = (type:"selectstart"|"selectend") => {
+      left.dispatchEvent({type,data:inputSources[1] as unknown as XRInputSource});
+    };
+    selectEvent("selectstart");
+    selectEvent("selectend");
+    tick(); tick();
+    expect(effect).toHaveBeenCalledExactlyOnceWith("pulse",expect.any(THREE.Vector3));
     expect(applyForce).not.toHaveBeenCalled();
+    right.quaternion.identity();
+    commitMove.mockClear();
+    const original = projectile.position.clone();
+    savedPosition.mockReturnValue(original);
+    pad(1).buttons[0].value=.85;
+    tick();
+    expect(system.controllers[1].grabId).toBe("projectile");
+    pad(1).buttons[0].value=0;
+    tick();
+    expect(savedPosition).toHaveBeenCalledWith("projectile");
+    expect(projectile.position).toEqual(original);
+    expect(commitMove).not.toHaveBeenCalled();
     writable=true;
-    click(0,0);
+    selectEvent("selectstart");
+    tick();
+    pad(0).buttons[0].pressed=true;
+    tick(); tick();
+    selectEvent("selectend");
+    pad(0).buttons[0].pressed=false;
+    tick();
+    expect(applyForce).toHaveBeenCalledTimes(1);
     expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
     click(0,5);
     for(const [x,y] of [[753,707],[753,113],[753,47]]) {
@@ -162,6 +192,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(1,0);
     click(1,0);
     for(let i=0;i<20;i++) tick();
+    expect(effect.mock.calls.map(c=>c[0])).toEqual(["pulse","gravity","pulse","launch","boom"]);
     expect(explode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({x:81}),"projectile");
     click(0,5);
     choose(753,575);

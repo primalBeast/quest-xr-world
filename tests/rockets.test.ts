@@ -69,7 +69,9 @@ it("breaks the front supports of a cabin in a direct rocket hit",()=>{
 it("sweeps through thin geometry, explodes once at world coordinates and stops at terrain",()=>{
   const scene=new T.Scene();
   const explode=vi.fn(async()=>{});
-  const sim=rockets({scene,explode,getOrigin:()=>({x:90,z:-40}),groundY:()=>0} as unknown as XrContext);
+  const effect=vi.fn();
+  let writable=true;
+  const sim=rockets({scene,explode,effect,canWrite:()=>writable,getOrigin:()=>({x:90,z:-40}),groundY:()=>0} as unknown as XrContext);
   const wall=new T.Mesh(new T.BoxGeometry(4,4,.02),new T.MeshBasicMaterial());
   wall.position.z=-2;
   wall.userData.objectId="wall";
@@ -80,6 +82,12 @@ it("sweeps through thin geometry, explodes once at world coordinates and stops a
   sim.fire(new T.Vector3(0,1,0),new T.Vector3(0,-1,0));
   sim.tick(.05,()=>[]);
   expect(explode).toHaveBeenLastCalledWith(expect.objectContaining({y:expect.closeTo(0,0)}),null);
+  writable=false;
+  sim.fire(new T.Vector3(0,1,0),new T.Vector3(0,-1,0));
+  sim.tick(.05,()=>[]);
+  expect(explode).toHaveBeenCalledTimes(2);
+  expect(effect).toHaveBeenCalledTimes(3);
+  expect(effect).toHaveBeenLastCalledWith("boom",expect.objectContaining({x:90,z:-40}));
 });
 
 it("drops independent wall courses toward the unsupported side and clears rubble",()=>{

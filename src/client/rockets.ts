@@ -64,7 +64,8 @@ export function rockets(ctx:XrContext) {
         s.burst=s.sparks.visible=true;
         s.group.quaternion.identity();
         s.plume.visible=false;
-        void ctx.explode(s.p.clone(),!ground && hit ? targetId(hit) : null).catch(console.error);
+        ctx.effect("boom", s.p);
+        if (ctx.canWrite()) void ctx.explode(s.p.clone(),!ground && hit ? targetId(hit) : null).catch(console.error);
       }
       const t=s.age;
       s.core.scale.setScalar(.2+2.6*(1-Math.exp(-10*t)));

@@ -1,3 +1,4 @@
+import type { Effect } from "./audio.ts";
 import { rockets } from "./rockets.ts";
 import { ballisticStep, handModel, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
 import * as THREE from "three";
@@ -43,6 +44,8 @@ export interface XrContext {
   comfortVignette: () => boolean;
   setVignette: (on: boolean) => void;
   canWrite: () => boolean;
+  effect: (name: Effect, point: THREE.Vector3) => void;
+  savedPosition: (id: string) => THREE.Vector3 | null;
   templates: () => Array<{ id: string; name: string }>;
   paints: () => string[];
   getTemplateId: () => string;
@@ -81,6 +84,7 @@ interface ControllerState {
   ray: THREE.Line;
   reticle: THREE.Mesh;
   selecting: boolean;
+  selectPending: boolean;
   squeezing: boolean;
   grabId: string | null;
   grabDistance: number;
@@ -185,7 +189,7 @@ export function createXrSystem(ctx: XrContext) {
   let vrConfig = defaultVrControllerConfig();
   let menuOpen = false;
   let menuMessage = "";
-  const readOnly = "Read-only • Builder access required to change the world";
+  const readOnly = "Read-only • Local weapon previews only. Builders can edit.";
   const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
   let page: "main" | "weapons" | "hands" = "main";
   let choice: Weapon | null = null;
@@ -249,6 +253,7 @@ export function createXrSystem(ctx: XrContext) {
       ray,
       reticle,
       selecting: false,
+      selectPending: false,
       squeezing: false,
       grabId: null,
       grabDistance: 2.4,
@@ -270,12 +275,12 @@ export function createXrSystem(ctx: XrContext) {
       if (state.grabId) release(state, null);
       state.lastPos.setScalar(0);
       state.velocity.setScalar(0);
-      state.selecting = state.squeezing = false;
+      state.selectPending = state.selecting = state.squeezing = false;
       state.handedness = "none";
     });
     controllers.push(state);
     const onSelectStart = () => {
-      state.selecting = true;
+      state.selectPending = state.selecting = true;
       pulse(controller);
     };
     const onSelectEnd = () => {
@@ -359,12 +364,17 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   function trigger(hand: VrHand) {
-    if (!ctx.canWrite()) return;
     const state = controllerFor(hand);
     const {hit, direction, origin} = raycast(state.controller);
     const id = hit?.id;
     const weapon = equipped[hand];
     if (state.handedness !== hand) return;
+    const pickup = pressed(hand, "squeeze") || weapon === "Gravity";
+    if (weapon && pickup) {
+      ctx.effect("gravity", worldPoint(origin));
+      state.flashUntil = performance.now() + 140;
+    }
+    if (!weapon && !ctx.canWrite()) return;
     if (hand === "right" && !weapon && hit && !id && ctx.getMode() === "building" && ctx.getTool() !== "select") {
       pulse(state.controller);
       if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(hit.point));
@@ -376,18 +386,20 @@ export function createXrSystem(ctx: XrContext) {
       });
       return;
     }
-    if (weapon === "Rocket Launcher" && !pressed(hand,"squeeze")) {
+    if (weapon === "Rocket Launcher" && !pickup) {
       const now=performance.now();
       if(now<state.reloadAt) return;
       state.reloadAt=now+850;
       launcher.fire(origin,direction);
+      ctx.effect("launch",worldPoint(origin));
       pulse(state.controller);
       return;
     }
-    if ((weapon === "Pulse" || weapon === "Igniter") && !pressed(hand,"squeeze")) {
-      state.flashUntil = performance.now()+95;
+    if ((weapon === "Pulse" || weapon === "Igniter") && !pickup) {
+      ctx.effect(weapon === "Pulse" ? "pulse" : "ignite", worldPoint(origin));
+      state.flashUntil = performance.now() + 140;
       pulse(state.controller);
-      if (id) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone(),worldPoint(hit.point));
+      if (id && ctx.canWrite()) void ctx.applyForce(id, weapon === "Pulse" ? "blast" : "heat", weapon === "Pulse" ? 65 : 48, direction.clone(),worldPoint(hit.point));
       return;
     }
     if (!id || pending.has(id) || controllers.some(c=>c.grabId===id)) return;
@@ -402,6 +414,12 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   async function settle(id: string, position: THREE.Vector3, velocity?: THREE.Vector3, target?: string | null) {
+    // Visitor previews always return to the latest shared position.
+    if (!ctx.canWrite()) {
+      const saved = ctx.savedPosition(id);
+      if (saved) preview(roots(), id, saved);
+      return;
+    }
     const source = world;
     pending.add(id);
     try {
@@ -424,9 +442,11 @@ export function createXrSystem(ctx: XrContext) {
     const id = state.grabId;
     state.grabId = null;
     if (id) state.lastToolAt = performance.now();
-    if (!id || world !== ctx.worldId() || !ctx.canWrite()) return;
-    if (velocity) flights.set(id,{position:state.position.clone(),velocity});
-    else void settle(id,state.position);
+    if (!id || world !== ctx.worldId()) return;
+    if (velocity) {
+      ctx.effect("launch", state.position);
+      flights.set(id, {position:state.position.clone(), velocity});
+    } else void settle(id,state.position);
   }
 
   function advanceFlights(dt: number) {
@@ -666,6 +686,7 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   function actionFor(hand: VrHand, input: VrButtonInput): VrAction {
+    if (input === "trigger" && (equipped[hand] || menuOpen)) return "interact_select";
     if (hand === "left" && (input === "a_button" || input === "b_button")) return "none";
     if (hand === "right" && (input === "x_button" || input === "y_button")) return "none";
     return vrConfig[hand][input];
@@ -676,7 +697,19 @@ export function createXrSystem(ctx: XrContext) {
     for (let i = 0; i < VR_BUTTON_INPUTS.length; i++) {
       const input = VR_BUTTON_INPUTS[i];
       heldPrev[slot + i] = heldNow[slot + i];
-      heldNow[slot + i] = pad && buttonPressed(pad.buttons, VR_INPUT_INDEX[input]) ? 1 : 0;
+      const index = VR_INPUT_INDEX[input];
+      let down = buttonPressed(pad?.buttons, index);
+      if (input === "trigger") {
+        // Merge WebXR select events and the analog index trigger into one edge.
+        const state = controllerFor(hand);
+        const value = pad?.buttons[index]?.value ?? 0;
+        down ||= value >= (heldPrev[slot + i] ? 0.25 : 0.6);
+        if (state.handedness === hand) {
+          down ||= state.selecting || state.selectPending;
+          state.selectPending = false;
+        }
+      }
+      heldNow[slot + i] = down ? 1 : 0;
     }
   }
 
@@ -758,13 +791,13 @@ export function createXrSystem(ctx: XrContext) {
 
   function update(dt: number) {
     const presenting = ctx.renderer.xr.isPresenting;
-    if (world !== ctx.worldId() || (!ctx.canWrite() && (flights.size || controllers.some(c=>c.grabId)))) {
+    if (world !== ctx.worldId()) {
       world = ctx.worldId();
       flights.clear();
       launcher.clear();
       controllers.forEach(c=>c.grabId=null);
     }
-    if (presenting && ctx.canWrite()) launcher.tick(dt,collectRayTargets);
+    if (presenting) launcher.tick(dt,collectRayTargets);
     else launcher.clear();
     advanceFlights(dt);
     if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
@@ -809,7 +842,7 @@ export function createXrSystem(ctx: XrContext) {
       for (let i = 0; i < VR_BUTTON_INPUTS.length; i++) {
         const input = VR_BUTTON_INPUTS[i];
         const action = actionFor(hand, input);
-        if (menuOpen && input === "trigger" && action !== "toggle_menu") continue;
+        if (menuOpen && input === "trigger") continue;
         if (action === "toggle_menu" && justPressed(hand, input)) {
           menuOpen = !menuOpen;
           menuMessage = "";
