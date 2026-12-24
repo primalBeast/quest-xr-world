@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.30**
+Current version: **0.5.31**
 
 ## What you get
 
@@ -46,8 +46,9 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- Quest 3 trigger: interact with the aimed object or the VR menu
-- Quest 3 grip: grab and throw a grabbable object
+- With world edit access, aim either controller at a world object within 14 m and hold the trigger to pull it in. Push that hand’s stick forward to extend reach or back to pull closer. Release gently to save its position, even in midair.
+- Flick and release to throw, or squeeze the grip while holding to launch straight ahead. Impacts damage both objects. An empty grip interacts with doors and switches.
+- Choose **Y → Weapons → Gravity, Pulse or Igniter → Left or Right**. Gravity gives a stronger launch. Pulse blasts and Igniter heats the target on trigger press. With either shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
 - Quest 3 Y: show or hide the stationary menu three metres ahead. Aim with the right controller and use its trigger to select, including Exit VR
 - MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger

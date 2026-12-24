@@ -1,3 +1,3 @@
 export const APP_NAME = "Quest 3 XR World";
-export const APP_VERSION = "0.5.30";
+export const APP_VERSION = "0.5.31";
 export const SCHEMA_VERSION = 1;

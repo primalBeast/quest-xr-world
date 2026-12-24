@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.30**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.31**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.30`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.31`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.30"
+APP_VERSION = "0.5.31"
 SCHEMA_VERSION = 1
 ```
 
@@ -427,7 +427,11 @@ Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. D
 
 Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= ground + 0.08`.
 
-Trigger selects. Squeeze grabs. Grab distance caps at 2.2 m (default reach 2.4). Throw when release speed squared `> 0.01`, force `max(12, speed * 8)`. A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Haptics pulse `0.35` for 30 ms.
+With the default interact binding and write access, either trigger holds a world object, independent of its mass or legacy grabbable flag. Pull the root along the controller ray toward 1.5–3 m using exponential damping (13/s). The holding stick adjusts reach by up to 6 m/s within 0.6–14 m, replacing locomotion on that stick. Clamp to terrain. A gentle release persists the exact world position via /api/objects/move, including floating-origin offsets, without force. Grip alone interacts when bare or using Gravity.
+
+Filter tracking-space hand velocity with a 0.45 blend. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. Grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the pivot path 12 cm above the base against other objects and sample terrain. Save the impact position, then apply throw force to the projectile and struck object (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
+
+A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Haptics pulse `0.35` for 30 ms.
 
 Hand tracking is optional. Pinch/select on a hand uses the same select path as the trigger. Controller gameplay does not depend on hand meshes.
 
@@ -452,7 +456,7 @@ Show an in-VR instruction overlay for 8 seconds:
 
 - Left stick walk · Right stick turn
 - Hold A to aim teleport, release to go
-- Trigger interact · Y opens menu
+- Trigger grab/fire · Y menu
 
 ### Right A parabolic teleport
 
@@ -482,7 +486,8 @@ Selection:
 - Right-controller laser ray hits the menu; use the hit UV to identify the command.
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. Exit VR must be available to visitors as well as builders.
-- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds.
+- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds, Weapons.
+- Weapons opens Gravity, Pulse, Igniter, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Hold grip first to use pickup with either shooter. Equipment is local to this page session.
 - Footer lists the live binding summary.
 
 The menu must face the eyes at opening when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
@@ -607,13 +612,13 @@ Every world object, including composites, cottages, trees, rocks, and Christmas 
 - HP: building 86, tree 42, stone 64, metal 36, otherwise 22
 - mass: building 48, tree 28, stone 22, otherwise 8
 - flammable if wood or organic
-- grabbable if not a building or tree and mass `<= 24`
+- legacy grabbable flag (ignored for VR pickup) if not a building or tree and mass `<= 24`
 
 Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crush`.
 
 Client interact forces: Strike 14, Slash 22, Ignite 18, Blast 48.
 
-Destruction spawns debris (8 or 10 pieces). Client debris cap 180. Debris sleep below speed `0.08` for `0.4` s. Debris faster than 4 can crush neighbors. Destroyed trees chain within radius 6; other objects within 3.2. Vegetation hits use ids `veg:x,z` and a destroyed-vegetation set.
+Destruction spawns debris (8 or 10 pieces). Client debris cap 180. Debris sleep below speed `0.08` for `0.4` s. Debris faster than 4 can crush neighbors. Destroyed trees chain within radius 6; other objects within 3.2. Procedural instances use `veg:kind:x,z` with one decimal place and a destroyed-vegetation set. Respect legacy `veg:x,z` tree exclusions. On first move promote the instance to a world object with that ID and suppress its procedural source. Village lamps, cottages with smoke, fires and the tree use saved positions and destruction state.
 
 Heat can set `burning` and show a flame. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
 
@@ -941,7 +946,7 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+12. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
@@ -951,4 +956,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.30`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.31`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

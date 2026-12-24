@@ -413,6 +413,12 @@ export class WorldEngine {
       { id: "xmas-fire-2", name: "Village Fire Pit", templateId: "granite-rock", x: 6.2, z: 162.6 },
       { id: "xmas-fire-3", name: "Village Fire Pit", templateId: "granite-rock", x: 1.5, z: 155.8 },
     ];
+    for (let i=0; i<10; i++) {
+      const angle = i * Math.PI / 5;
+      const x = 6 + 16*Math.cos(angle), z = 158 + 16*Math.sin(angle);
+      if (sampleHeight(x,z,this.biomeRules,this.terrain) >= this.biomeRules.waterLevel + 1.6)
+        pieces.push({ id: "xmas-lamp-"+i, name: "Village Lamp", templateId: "lantern", x, z });
+    }
     for (const piece of pieces) {
       if (this.objects.has(piece.id)) continue;
       const y = sampleHeight(piece.x, piece.z, this.biomeRules, this.terrain);
@@ -563,11 +569,25 @@ export class WorldEngine {
   }
 
   moveObject(id: string, position: Vec3, rotation?: WorldObject["rotation"]): WorldObject {
+    // Promote one procedural instance without changing its neighbours or respawning its source.
+    const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d,-?\d+\.\d)$/.exec(id);
+    if (match && !this.objects.has(id)) {
+      if (this.destroyedVeg.has(id) || this.objects.size >= MAX_OBJECTS) throw new Error("Instance unavailable");
+      const pos = validateVec3(position, "position");
+      const kind = match[1];
+      const template = kind === "oak" || kind === "pine" ? kind+"-tree" : "granite-rock";
+      return this.mutate(() => {
+        const object = this.makeObject(template, kind, pos);
+        object.id = id;
+        this.putObject(object);
+        return object;
+      });
+    }
     return this.updateObject(id, { position: validateVec3(position, "position"), rotation: rotation ? validateQuat(rotation) : undefined });
   }
 
   applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
-    if (id.startsWith("veg:")) {
+    if (id.startsWith("veg:") && !this.objects.has(id)) {
       return this.mutate(() => {
         this.destroyedVeg.add(id);
         const body = defaultPhysics("pine-tree", "Forest Tree");

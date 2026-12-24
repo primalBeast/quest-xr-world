@@ -116,7 +116,7 @@ export function buildChristmasVillage(
     group.add(house);
     const puff = smokeColumn();
     puff.position.set(x - originX + 1.1, heightAt(x, z, rules, deltas) + 3.6, z - originZ - 0.3);
-    group.add(puff);
+    house.attach(puff);
     smoke.push(puff);
   });
 
@@ -143,7 +143,12 @@ export function buildChristmasVillage(
       new THREE.MeshStandardMaterial({ color: "#ffe2a0", emissive: "#ffcc66", emissiveIntensity: 1.6 }),
     );
     lamp.position.set(x - originX, y + 2.25, z - originZ);
-    group.add(pole, lamp);
+    const post = new THREE.Group();
+    post.userData.objectId = "xmas-lamp-" + i;
+    post.position.set(x-originX, y, z-originZ);
+    post.attach(pole);
+    post.attach(lamp);
+    group.add(post);
   }
 
   const snowCount = 700;

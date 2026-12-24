@@ -1,3 +1,4 @@
+import { targetId } from "./gravity.ts";
 import { animateFigure } from "./festiveFigures.ts";
 import * as THREE from "three";
 import { APP_VERSION } from "../shared/version.ts";
@@ -276,7 +277,8 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
   if (object.props.decor === true || object.props.destroyed === true) return null;
-  const mesh = object.templateId === "custom_composite"
+  const detail = details[object.id.split(":")[1]];
+  const mesh = object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
     : createProp(object, template!, maps, lod);
   const lean = typeof object.props.lean === "number" ? object.props.lean : 0;
@@ -297,7 +299,7 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
 }
 
 function hotSyncObjects(next: WorldState) {
-  const diff = diffWorldObjects(sceneViews(), next.objects);
+  const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => !o.props.destroyed && !o.props.decor));
   for (const id of diff.removed) {
     const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
     if (mesh) objectGroup.remove(mesh);
@@ -333,6 +335,11 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   }
   worldReady = true;
   syncDestruction(previous, next);
+  if (!terrainChanged && previous) {
+    const vegetation = (w: WorldState) => JSON.stringify([w.destroyedVeg,w.objects.filter(o=>o.id.startsWith("veg:")).map(o=>o.id)]);
+    if (vegetation(previous) !== vegetation(next)) rebuildVegetation();
+    else syncVillage();
+  }
   if (!hot || terrainChanged) {
     rebuildWater();
     refreshChunks(true);
@@ -531,6 +538,7 @@ function rebuildVegetation() {
   if (!state) return;
   vegGroup.clear();
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const excluded = new Set([...state.destroyedVeg ?? [], ...state.objects.map(o=>o.id)]);
   const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
   for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
     for (let x = chunkX - 3; x <= chunkX + 3; x++) {
@@ -556,7 +564,9 @@ function rebuildVegetation() {
     }
   }
   for (const oak of [false, true]) {
-    const subset = placements.filter((item) => item.oak === oak);
+    const key = (item: typeof placements[number]) => `veg:${oak?"oak":"pine"}:${item.x.toFixed(1)},${item.z.toFixed(1)}`;
+    const subset = placements.filter((item) => item.oak === oak && !excluded.has(key(item)));
+    const ids = subset.map(key);
     if (!subset.length) continue;
     const proto = treePrototype(oak ? "oak" : "pine", 1);
     proto.updateMatrixWorld(true);
@@ -570,9 +580,11 @@ function rebuildVegetation() {
         dummy.scale.setScalar(item.s);
         dummy.updateMatrix();
         const local = child.matrixWorld.clone().premultiply(dummy.matrix);
+        (mesh.userData.offsets ??= [])[index] = new THREE.Vector3().setFromMatrixPosition(local).sub(dummy.position);
         mesh.setMatrixAt(index, local);
       });
       const foliage = child.name === "foliage";
+      mesh.userData.ids = ids;
       mesh.userData.foliage = foliage;
       mesh.userData.structure = !foliage;
       mesh.castShadow = shouldCastShadow(foliage ? "foliage" : "structure", renderer.xr.isPresenting);
@@ -583,7 +595,7 @@ function rebuildVegetation() {
       vegGroup.add(mesh);
     });
   }
-  rebuildGroundDetail();
+  rebuildGroundDetail(excluded);
   rebuildChristmas();
 }
 
@@ -595,12 +607,18 @@ function rebuildChristmas() {
     return;
   }
   christmasWorld = buildChristmasVillage(state.biomeRules, deltas, origin.x, origin.z);
-  const destroyed = new Set(state.objects.filter((object) => object.props.destroyed === true).map((object) => object.id));
-  christmasWorld.group.traverse((child) => {
-    const id = child.userData.objectId as string | undefined;
-    if (id && destroyed.has(id)) child.visible = false;
-  });
   christmasGroup.add(christmasWorld.group);
+  syncVillage();
+}
+
+function syncVillage() {
+  for (const child of christmasWorld?.group.children ?? []) {
+    const id = child.userData.objectId;
+    if (!id) continue;
+    const saved = state?.objects.find(o=>o.id===id);
+    child.visible = !!saved && !saved.props.destroyed;
+    if (saved) child.position.set(saved.position.x-origin.x, saved.position.y, saved.position.z-origin.z);
+  }
 }
 
 function objectIdFromHit(object: THREE.Object3D | null): string | null {
@@ -639,13 +657,17 @@ function localDebris(object: WorldObject): DebrisBody[] {
   }));
 }
 
-async function applyInteract(objectId: string, kind: ForceKind, force: number) {
+async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}) {
   if (role === "visitor") return;
+  const source = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(objectId);
+  const x = Number(source?.[1]), z = Number(source?.[2]);
+  const point = source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : undefined;
   const result = await api("/api/physics/force", {
+    point,
     objectId,
     force,
     kind,
-    direction: { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
+    direction: direction ?? { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
   });
   if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
   const world = await api("/api/world");
@@ -695,7 +717,7 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...debrisField.group.children], true);
   const hit = hits[0];
   if (!hit) return false;
-  let id = objectIdFromHit(hit.object);
+  let id = targetId(hit) ?? objectIdFromHit(hit.object);
   const vegHit = hit.object.parent === vegGroup || hit.object.parent?.parent === vegGroup;
   if (!id && vegHit) {
     const wx = hit.point.x + origin.x;
@@ -720,7 +742,12 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   return true;
 }
 
-function rebuildGroundDetail() {
+const details: Record<string, THREE.Mesh> = {
+  tuft: new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 })),
+  rock: new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: "#7a756e", roughness: 0.92 })),
+  flower: new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshStandardMaterial({ color: "#e7d36a", roughness: 0.7 })),
+};
+function rebuildGroundDetail(excluded: Set<string>) {
   if (!state) return;
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const tufts: THREE.Matrix4[] = [];
@@ -746,9 +773,19 @@ function rebuildGroundDetail() {
       }
     }
   }
-  const addInstances = (matrices: THREE.Matrix4[], geometry: THREE.BufferGeometry, material: THREE.Material) => {
+  const addInstances = (input: THREE.Matrix4[], kind: string) => {
+    const {geometry,material} = details[kind];
+    const ids: string[] = [];
+    const matrices = input.filter(m=>{
+      const id = `veg:${kind}:${(m.elements[12]+origin.x).toFixed(1)},${(m.elements[14]+origin.z).toFixed(1)}`;
+      if (excluded.has(id)) return false;
+      ids.push(id);
+      return true;
+    });
     if (!matrices.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    mesh.userData.ids = ids;
+    mesh.userData.offsets = matrices.map(()=>new THREE.Vector3());
     matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
     mesh.castShadow = false;
     mesh.receiveShadow = true;
@@ -758,9 +795,9 @@ function rebuildGroundDetail() {
     mesh.updateMatrix();
     vegGroup.add(mesh);
   };
-  addInstances(tufts, new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 }));
-  addInstances(rocks, new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: "#7a756e", roughness: 0.92 }));
-  addInstances(flowers, new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshStandardMaterial({ color: "#e7d36a", roughness: 0.7 }));
+  addInstances(tufts,"tuft");
+  addInstances(rocks,"rock");
+  addInstances(flowers,"flower");
 }
 
 function maybeShiftOrigin() {
@@ -1671,18 +1708,35 @@ const xrSystem = createXrSystem({
       await api("/api/water", { x, z, flow: 1 });
     }
   },
-  applyForce: (id, kind, force) => applyInteract(id, kind, force),
+  applyForce: applyInteract,
+  worldId: () => state?.worldId,
+  unloadedInstance: (id,position) => {
+    // The source chunk can leave the streaming radius while the player carries a tree.
+    if (!state || state.destroyedVeg?.includes(id) || state.objects.some(o=>o.id===id)) return false;
+    const kind = id.split(":")[1];
+    const prototype = kind === "oak" || kind === "pine" ? treePrototype(kind,1) : details[kind];
+    if (!prototype) return false;
+    const mesh = prototype.clone();
+    mesh.userData.objectId = id;
+    mesh.position.copy(position);
+    mesh.updateMatrix();
+    vegGroup.add(mesh);
+    return true;
+  },
+  commitMove: async (id,position) => {
+    await api("/api/objects/move",{id,position});
+  },
+  refresh: async () => {
+    const world = await api("/api/world");
+    applyState(world, world.waterPaths, false);
+  },
   restoreWorld: async () => {
     if (role === "visitor") return;
     await api("/api/physics/restore", {});
     const world = await api("/api/world");
     applyState(world, world.waterPaths, true);
   },
-  isGrabbable: (id) => {
-    const object = state?.objects.find((item) => item.id === id);
-    return object?.props.grabbable === true || object?.templateId === "crate" || object?.templateId === "granite-rock";
-  },
-  interactRoots: () => [christmasGroup, vegGroup],
+  interactRoots: () => [christmasWorld?.group ?? christmasGroup, vegGroup],
   raycastGround: (ox, oy, oz, dx, dy, dz) => {
     for (let step = 1; step <= 48; step += 1) {
       const dist = step * 0.45;

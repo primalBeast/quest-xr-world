@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.31 — 2026-12-23
+
+Either Quest trigger can now pull in world objects, including buildings, village decor and individual vegetation. Adjust reach with the stick, place with a slow release, flick to throw or squeeze grip to launch. Impacts damage the thrown object and its target. The Weapons menu equips Gravity, Pulse or Igniter independently per hand. Positions and destruction persist through the existing world APIs.
+
 ## v0.5.30 — 2026-12-23
 
 Y opens a stationary menu three metres ahead. Aim the right laser and squeeze the trigger to select a command, including Exit VR. Starter Island has a craggy alpine summit with exposed rock and snow-filled gullies.
