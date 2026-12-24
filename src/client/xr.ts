@@ -27,6 +27,7 @@ type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water
 type Mode = "building" | "playing";
 
 export interface XrContext {
+  changeSky:(field:"time"|"weather")=>void;
   menuStatus:()=>{location:string;time:string;weather:string};
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
@@ -143,7 +144,15 @@ const MENU_BUTTON_HEIGHT = 58;
 const MENU_BUTTON_GAP = 8;
 const MENU_BUTTON_AREA = MENU_BUTTON_TOP + MENU_BUTTON_ROWS * (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP);
 
+const skyButtons=[
+  {field:"time",x:363,width:180},
+  {field:"weather",x:553,width:294},
+] as const;
+
 export function menuCommand(u: number, v: number, buttons: readonly string[] = MENU_BUTTONS) {
+  if ((1-v)*1040>=15 && (1-v)*1040<69) {
+    return skyButtons.find(b=>u*1024>=b.x && u*1024<b.x+b.width)?.field ?? null;
+  }
   const col = u < .5 ? 0 : 1;
   const x = u * 1024 - 28 - col * 490;
   const y = (1 - v) * 1040 - MENU_BUTTON_TOP;
@@ -575,6 +584,11 @@ export function createXrSystem(ctx: XrContext) {
 
   async function pressMenu(button: string) {
     menuMessage = "";
+    if (button==="time" || button==="weather") {
+      ctx.changeSky(button);
+      drawMenu();
+      return;
+    }
     if (button === "Exit VR") {
       await ctx.renderer.xr.getSession()?.end();
       return;
@@ -685,12 +699,33 @@ export function createXrSystem(ctx: XrContext) {
     g.fillRect(28, 15, 968, 54);
     g.fillStyle = "#aaf7df";
     g.font = "bold 33px Inter, sans-serif";
-    g.fillText(status.location,46,53,356);
-    g.fillStyle = "#ffe1a4";
-    g.fillText(status.time,426,53,117);
-    g.fillStyle = "#f4f7fb";
-    g.font = "30px Inter, sans-serif";
-    g.fillText(status.weather,572,52,250);
+    g.fillText(status.location,44,53,302);
+    for (const {field,x,width} of skyButtons) {
+      const clock=field==="time";
+      g.fillStyle=hoverButton===field ? "#976021" : "#294852";
+      g.fillRect(x,15,width,54);
+      g.save();
+      g.translate(x+28,42);
+      g.strokeStyle=clock ? "#ffda94" : "#a5e6ff";
+      g.lineWidth=3;
+      g.lineCap="round";
+      g.beginPath();
+      if (clock) {
+        g.arc(0,0,16,0,Math.PI*2);
+        g.moveTo(0,-10); g.lineTo(0,0); g.lineTo(7,4);
+      } else {
+        g.moveTo(-10,10);
+        g.bezierCurveTo(-22,10,-22,-5,-12,-5);
+        g.bezierCurveTo(-10,-18,8,-18,10,-5);
+        g.bezierCurveTo(22,-5,22,10,10,10);
+        g.closePath();
+      }
+      g.stroke();
+      g.restore();
+      g.fillStyle=clock ? "#ffe1a4" : "#f4f7fb";
+      g.font=clock ? "bold 33px Inter, sans-serif" : "30px Inter, sans-serif";
+      g.fillText(status[field],x+55,53,width-64);
+    }
     g.fillStyle = "#b4c6ce";
     g.font = "24px Inter, sans-serif";
     g.fillText(`v${APP_VERSION}`,858,51,127);

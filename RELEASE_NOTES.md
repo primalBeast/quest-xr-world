@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.45 — 2026-12-24
+
+Select the clock or cloud on the desktop display or VR menu to randomize your local time or weather independently. Light rain and storms now produce branching lightning with a brief glow across the sky and landscape.
+
 ## v0.5.44 — 2026-12-24
 
 Pull the Torch trigger to extend the flame. Sweep it across objects to ignite them, then release to retract. Burning objects crackle and break apart after about four seconds. The VR menu now shows your island or region, game time, weather and version above the buttons on every page.

@@ -1,3 +1,4 @@
+import { Lightning } from "./lightning.ts";
 import * as THREE from "three";
 import {
   blendedCover,
@@ -186,8 +187,9 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   group.add(snow);
   scene.add(group);
 
-  let nextFlash = 16;
-  let flash = 0;
+  const lightning=new Lightning();
+  const flashColor=new THREE.Color("#d5e6ff");
+  group.add(lightning.bolt);
   const sunPos = new THREE.Vector3();
   const moonPos = new THREE.Vector3();
   const moonSun = new THREE.Vector3();
@@ -272,12 +274,8 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
         snowAttr.needsUpdate = true;
       }
 
-      nextFlash -= dt;
-      if (weather === "rainstorm" && nextFlash <= 0) {
-        flash = 1;
-        nextFlash = 12 + Math.random() * 13;
-      }
-      flash = Math.max(0, flash - dt * 3.2);
+      const flash=lightning.update(raining ? weather : "clear",dt,cloudState,active);
+      if (flash>0) cloudMat.color.lerp(flashColor,flash);
       const wind = weather === "rainstorm" ? 1.8 : weather === "light_rain" || weather === "snow_flurry" ? 1.35 : 1;
       return { lightning: flash, wind, cover };
     },

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  DAY_SECONDS,
+  DAY_SECONDS, randomizeSky, WEATHER_STATES,
   advanceTime,
   createAtmosphere,
   starVisibility,
@@ -66,4 +66,22 @@ describe("day night cycle", () => {
     expect(got.structuredContent).toMatchObject({ timeOfDay: 22.25, weather: "snow_flurry" });
     expect((got.structuredContent as { starVisibility: number }).starVisibility).toBeGreaterThan(0.3);
   });
+});
+
+it("randomizes the selected sky value independently, even mid-transition",()=>{
+  const start={...createAtmosphere(),timeOfDay:23.75,blend:.35};
+  expect(randomizeSky(start,"time",()=>0)).toEqual({...start,timeOfDay:.75});
+  for (const targetWeather of WEATHER_STATES) {
+    const choices=new Set<string>();
+    for(let i=0;i<6;i++) {
+      const next=randomizeSky({...start,targetWeather},"weather",()=>i/6);
+      expect(next.timeOfDay).toBe(start.timeOfDay);
+      expect(next.weather).not.toBe(targetWeather);
+      expect(next.weather).toBe(next.targetWeather);
+      expect(next.blend).toBe(1);
+      expect(next.untilChange).toBeGreaterThanOrEqual(180);
+      choices.add(next.weather);
+    }
+    expect(choices.size).toBe(6);
+  }
 });

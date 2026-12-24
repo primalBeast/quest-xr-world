@@ -37,7 +37,7 @@ import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import { DebrisField } from "./debris.ts";
 import type { DebrisBody, ForceKind } from "../shared/physics.ts";
-import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
+import { randomizeSky, atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
 import { bodyDirection } from "../shared/ephemeris.ts";
 import { headsetWorldForward } from "../shared/xrControls.ts";
 import { createSkyRig, skyPalette } from "./sky.ts";
@@ -429,6 +429,7 @@ function applyXrPresentation(presenting: boolean) {
   applyEnvironment();
 }
 
+const flashTint=new THREE.Color("#c5deff");
 function applyEnvironment(lightning = 0) {
   const snap = atmosphereSnapshot(atmosphere);
   const weather = normalizeWeather(snap.weather);
@@ -460,15 +461,22 @@ function applyEnvironment(lightning = 0) {
   top.uniforms.bottom.value.set(palette.bottom);
   top.uniforms.horizon.value.set(palette.horizon);
   top.uniforms.horizonStrength.value = palette.horizonStrength;
+  if (lightning>0) {
+    sun.color.lerp(flashTint,lightning);
+    top.uniforms.top.value.lerp(flashTint,lightning*.16);
+    top.uniforms.horizon.value.lerp(flashTint,lightning*.24);
+  }
   (scene.fog as THREE.FogExp2).color.set(palette.horizon);
   if (!renderer.xr.isPresenting) {
-    const badge = document.getElementById("sky-badge");
-    if (badge) {
-      const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
-      const text = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
-      if (badge.textContent !== text) badge.textContent = text;
-    }
+    const time=formatClock(atmosphere.timeOfDay), label=weatherLabel(weather);
+    if ($("sky-time").textContent!==time) $("sky-time").textContent=time;
+    if ($("sky-weather").textContent!==label) $("sky-weather").textContent=label;
   }
+}
+
+function changeSky(field:"time"|"weather") {
+  atmosphere=randomizeSky(atmosphere,field);
+  applyEnvironment();
 }
 
 function adoptServerAtmosphere() {
@@ -1499,6 +1507,13 @@ function syncRigInputs() {
 }
 
 function bindUi() {
+  // Accommodate the toolbar wrapping after fonts load or the viewport changes.
+  const topbar=$("topbar");
+  new ResizeObserver(()=>{
+    $("sky-badge").style.top=(topbar.getBoundingClientRect().bottom+6)+"px";
+  }).observe(topbar);
+  $("random-time").onclick=()=>changeSky("time");
+  $("random-weather").onclick=()=>changeSky("weather");
   $("mode-toggle").onclick = () => {
     mode = mode === "building" ? "playing" : "building";
     document.body.classList.toggle("playing", mode === "playing");
@@ -1757,6 +1772,7 @@ new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
 const xrSystem = createXrSystem({
+  changeSky,
   menuStatus:()=>({
     location:state ? locationName(player.x,player.z,state.biomeRules,meshHeightAt(player.x,player.z)) : "Loading…",
     time:formatClock(atmosphere.timeOfDay),
@@ -2290,7 +2306,7 @@ renderer.setAnimationLoop((time) => {
   atmosphere = stepAtmosphere(atmosphere, dt);
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
   const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30);
-  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02;
+  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02 || (skyNow.lightning===0 && lastLightning>0);
   if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
     applyEnvironment(skyNow.lightning);
     lastAtmosphereAt = time;

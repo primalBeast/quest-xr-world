@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.44**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.45**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.44`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.45`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -95,6 +95,7 @@ src/shared/vrControllerConfig.ts
 src/client/main.ts
 src/client/xr.ts
 src/client/sky.ts
+src/client/lightning.ts
 src/client/terrainMesh.ts
 src/client/trees.ts
 src/client/textures.ts
@@ -145,7 +146,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.44"
+APP_VERSION = "0.5.45"
 SCHEMA_VERSION = 1
 ```
 
@@ -197,7 +198,7 @@ Full-screen `#scene` canvas. Overlays:
 
 - `#interact-bar`: Strike, Grab, Throw, Blast, Slash, Ignite, Reset Island. Default action `punch` (Strike).
 - `#move-ring` / `#move-knob`: virtual thumbstick, 116×116 px (96 px on narrow screens).
-- `#sky-badge`: icon, clock, weather. Placeholder text may exist in HTML; the client replaces it from the live atmosphere.
+- `#sky-badge`: two native buttons with a clock icon and time, then a cloud icon and weather. Keep them below the wrapping toolbar.
 - `#vignette`: comfort vignette, hidden until enabled.
 - Top bar: brand **Quest XR**, version badge, Building/Playing toggle, camera toggle, Worlds, Close World, Map, Tools, Enter VR, MR, Mute, MCP, Notes.
 - `#map-card`: Island Jump Map with Satellite / Terrain / Street, canvas `640×420`, zoom, center, coordinates.
@@ -376,9 +377,9 @@ timeZone America/Toronto
 - Weather states: `clear`, `partly_cloudy`, `overcast`, `misty_fog`, `light_rain`, `rainstorm`, `snow_flurry`. Legacy names `fog`, `rain`, and `snow` normalize into those states.
 - Start weights: clear 0.22, partly cloudy 0.24, overcast 0.14, misty fog 0.10, light rain 0.12, rainstorm 0.08, snow flurry 0.10.
 - Transitions only move to adjacent states. Blend lasts `45 + random()*30` seconds. Time between changes is `180 + random()*180` seconds.
-- Rain: 700 segments. Snow: 500 points. Storm lightning every `12 + random()*13` seconds.
+- Rain: 700 segments. Snow: 500 points. While rain is visible, pick an active cloud for a branching blue-white lightning bolt. Fade the bolt, clouds, sky and terrain lighting together. Use one reusable additive mesh. The first strike occurs after 5–13 seconds in rainstorms or 12–20 seconds in light rain. Subsequent strikes occur every 12–25 seconds or 35–70 seconds respectively. Cancel lightning when rain stops or local snow replaces rain.
 - Fog density and sky palette follow time of day and weather.
-- HUD sky badge (desktop/mobile, not while presenting XR): moon/sunrise/sun icon, `HH:MM`, weather label.
+- HUD sky badge (desktop/mobile, not while presenting XR): gold clock with `HH:MM` and blue cloud with weather label. On desktop and all VR menu pages, activating the clock or time jumps ahead 1–23 in-game hours modulo 24. Activating the cloud or weather label immediately selects one of the other six conditions and schedules the next natural transition in 180–360 seconds. Change only the chosen value in the current client session. Visitors can use both controls.
 - Server environment stores `timeOfDay`, `sunElevation`, `weather`, `skyPreset`, `atmosphereEpoch`. Clients adopt a newer server epoch so MCP weather changes apply live.
 - Default stored environment before the live clock runs: `timeOfDay 10.5`, `sunElevation 48`, `weather clear`, `skyPreset alpine-morning`.
 
@@ -515,7 +516,7 @@ Arc:
 
 Default binding: left `y_button` (`buttons[5]`) = `toggle_menu`.
 
-The menu is a `2.1 × 2.13` metre plane with a `1024 × 1040` canvas, parented to the scene. Every page has a noninteractive title bar showing location, in-game HH:MM, weather and version. Use the player’s world coordinates, terrain height, active preset and island masks to distinguish Starter Island, Christmas Island, Outer Islets and Open Water. Use preset names for other regions. While open, check the displayed values every 250 ms and redraw on change. Buttons start at canvas Y 78, with height 58 and gap 8. Use the same dimensions for UV selection. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
+The menu is a `2.1 × 2.13` metre plane with a `1024 × 1040` canvas, parented to the scene. Every page has a title bar with interactive clock and cloud controls showing location, in-game HH:MM, weather and version. Use the player’s world coordinates, terrain height, active preset and island masks to distinguish Starter Island, Christmas Island, Outer Islets and Open Water. Use preset names for other regions. While open, check the displayed values every 250 ms and redraw on change. Hit-test the title bar at Y 15–69, time X 363–543 and weather X 553–847. Highlight on hover. Right trigger updates the sky without firing, navigating or closing the menu. Grid buttons start at canvas Y 78, with height 58 and gap 8. Use the same dimensions for UV selection. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
 
 WebXR `ArrayCamera` from `renderer.xr.getCamera()` has `parent === null`. Never call `updateMatrixWorld(true)` or `getWorldDirection()` on that camera. Those calls rebuild `matrixWorld` from local pose only, drop the rig transform, and aim the menu or the look vector at the wrong place. The same rule applies to pose forward: rotate `(0, 0, -1)` by `xrCam.quaternion`, then by `xrRig.quaternion`.
 
@@ -999,10 +1000,11 @@ The rebuild is complete only when all of the following are true:
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
 17. Verify Torch strokes with either hand, contact at short range and under an overhang, retraction, idle safety, continued burning after release and cancellation on restoration. Check the live menu header after changing islands, time and weather. Confirm buttons, including Exit VR, still align with their hit regions.
-18. Typecheck, tests, and production build pass.
+18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional lightning that stops when the weather clears.
+19. Typecheck, tests, and production build pass.
 
 ---
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.44`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.45`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

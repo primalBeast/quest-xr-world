@@ -72,7 +72,8 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const raycastGround = vi.fn<XrContext["raycastGround"]>(()=>null);
     const effect = vi.fn();
     const status={location:"Starter Island",time:"13:00",weather:"Clear"};
-    const system = createXrSystem({menuStatus:()=>status,explode, undo, applyTool, effect,
+    const changeSky=vi.fn();
+    const system = createXrSystem({changeSky,menuStatus:()=>status,explode, undo, applyTool, effect,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
@@ -166,6 +167,8 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     };
     writable=false;
     effect.mockClear();
+    choose(391,-18); // Clock icon in the header above the button grid.
+    expect(changeSky.mock.calls).toEqual([["time"]]);
     choose(263,509); // Grid Snap
     expect(snap).toBe(true);
     fillText.mockClear();
@@ -173,6 +176,8 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(undo).not.toHaveBeenCalled();
     expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,846,930);
     choose(753,707);
+    choose(581,-18); // Weather remains independent on the weapons page.
+    expect(changeSky.mock.calls).toEqual([["time"],["weather"]]);
     choose(753,47);
     choose(263,47);
     expect(applyForce).not.toHaveBeenCalled();

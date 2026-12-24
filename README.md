@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.44**
+Current version: **0.5.45**
 
 ## What you get
 
@@ -46,6 +46,8 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 ## Controls
 
+- Click the gold clock or blue cloud above the scene to randomize game time or weather independently. In VR, open **Y** and select either title-bar icon or its value with the right trigger. The menu stays open. These changes affect your current session. The day cycle and natural weather changes continue.
+- Look for occasional branching lightning during rain. Storms produce brighter, more frequent strikes than light showers.
 - Desktop: WASD move, drag to look, wheel to change third-person distance
 - Building Mode: jump map click to teleport, tools for place / sculpt / paint / water / point-and-speak
 - Quest 3: Enter VR or MR Passthrough from the top bar
