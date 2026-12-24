@@ -1,8 +1,9 @@
+import { WeaponModel, RELOAD_MS } from "./weaponModels.ts";
 import { Recoil, vibrate, type Kick } from "./recoil.ts";
 import { weaponBeam } from "./weaponBeam.ts";
 import type { Effect } from "./audio.ts";
 import { rockets } from "./rockets.ts";
-import { ballisticStep, handModel, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
+import { ballisticStep, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
@@ -96,7 +97,7 @@ interface ControllerState {
   grabDistance: number;
   reach: number;
   position: THREE.Vector3;
-  models: THREE.Group[];
+  models: WeaponModel[];
   recoil: Recoil;
   flashUntil: number;
   reloadAt: number;
@@ -271,7 +272,7 @@ export function createXrSystem(ctx: XrContext) {
       grabDistance: 2.4,
       reach: 2.4,
       position: new THREE.Vector3(),
-      models: weapons.map(handModel),
+      models: weapons.map(weapon => new WeaponModel(weapon)),
       recoil: new Recoil(),
       flashUntil: 0, reloadAt: 0,
       lastToolAt: 0,
@@ -325,8 +326,10 @@ export function createXrSystem(ctx: XrContext) {
     const hand = state.handedness;
     if (hand === "none") return;
     const model = state.models.find(m => m.name === equipped[hand]);
-    if (model) state.recoil.kick(model, kind, gamepad(hand));
-    else pulse(state.controller);
+    if (model) {
+      model.activate(kind,performance.now());
+      state.recoil.kick(model,kind,gamepad(hand));
+    } else pulse(state.controller);
   }
 
   function collectRayTargets(origin: THREE.Vector3) {
@@ -416,7 +419,7 @@ export function createXrSystem(ctx: XrContext) {
       const now=performance.now();
       if(now<state.reloadAt) return;
       if (!launcher.salvo(origin,direction)) return;
-      state.reloadAt=now+850;
+      state.reloadAt=now+RELOAD_MS;
       ctx.effect("launch",worldPoint(origin));
       kick(state, weapon);
       return;
@@ -1061,7 +1064,11 @@ export function createXrSystem(ctx: XrContext) {
       const tether = (state.grabId && state.handedness !== "none" && equipped[state.handedness] === "Gravity") || helperTarget?.turning;
       const { hit, menuHit } = raycast(state.controller);
       const hand = state.handedness === "left" || state.handedness === "right" ? state.handedness : null;
-      state.models.forEach(model=>model.visible=!!hand && equipped[hand]===model.name);
+      const now=performance.now();
+      for (const model of state.models) {
+        model.visible=!!hand && equipped[hand]===model.weapon;
+        if (model.visible) model.animate(dt,now,!!tether);
+      }
       state.recoil.update(dt);
       const flash = performance.now()<state.flashUntil;
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);

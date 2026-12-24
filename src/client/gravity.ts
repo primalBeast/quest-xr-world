@@ -3,44 +3,6 @@ import * as THREE from "three";
 export type Weapon = "Gravity" | "Pulse" | "Igniter" | "Rocket Launcher";
 export const weapons: Weapon[] = ["Gravity", "Pulse", "Igniter", "Rocket Launcher"];
 
-export function handModel(weapon: Weapon) {
-  const group = new THREE.Group();
-  group.name = weapon;
-  const steel = new THREE.MeshStandardMaterial({ color: 0x354352, metalness: .76, roughness: .32 });
-  const ceramic = new THREE.MeshStandardMaterial({ color: 0xcad5de, metalness: .35 });
-  const glow = new THREE.MeshBasicMaterial({ color: weapon === "Gravity" ? 0x59ffdc : weapon === "Pulse" ? 0x58aaff : 0xff7625 });
-  function barrel(radius: number, length: number, z: number, material: THREE.Material, x = 0, y = 0) {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), material);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.set(x,y,z);
-    group.add(mesh);
-  }
-  if (weapon === "Rocket Launcher") {
-    barrel(.068,.43,-.25,steel);
-    for(const z of [-.08,-.32,-.44]) barrel(.076,.035,z,ceramic);
-    barrel(.08,.055,-.49,steel);
-    barrel(.081,.012,-.48,glow);
-    barrel(.058,.008,-.52,new THREE.MeshBasicMaterial({color:0x070911}));
-    barrel(.018,.135,-.23,steel,0,.084);
-    barrel(.014,.01,-.159,glow,0,.084);
-    return group;
-  }
-  barrel(.044,.18,-.135,steel);
-  barrel(.046,.025,-.115,ceramic);
-  barrel(.045,.009,-.14,glow);
-  barrel(.032,.095,-.24,glow);
-  const n = weapon === "Gravity" ? 3 : weapon === "Pulse" ? 2 : 6;
-  for (let i=0;i<n;i++) {
-    const angle = i*2*Math.PI/n;
-    const x = Math.cos(angle)*.044, y = Math.sin(angle)*.044;
-    const reach = weapon === "Igniter" ? .085 : .155;
-    barrel(.012,reach,-.21-reach/2,ceramic,x,y);
-    barrel(.013,.018,-.21-reach,glow,x,y);
-  }
-  if (weapon === "Pulse") barrel(.023,.14,-.346,steel);
-  return group;
-}
-
 export function launchVelocity(local: THREE.Vector3, yaw: THREE.Quaternion) {
   if (local.length() < 1.15) return null;
   return local.clone().applyQuaternion(yaw).multiplyScalar(3.5).clampLength(0,24);

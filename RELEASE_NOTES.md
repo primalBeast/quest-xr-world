@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.42 — 2026-12-24
+
+All four weapons have new models with illuminated dials and moving parts. Gravity opens its claws and spins its collar during pickup and two-handed rotation. Pulse cycles a slide, Igniter spins a vented heat shield, and the launcher indexes its three tubes during reload.
+
 ## v0.5.41 — 2026-12-24
 
 Weapons now kick back and settle independently in each hand. Gravity pickups, object launches, Pulse, Igniter and rocket salvos each have distinct recoil and controller vibrations. Recoil preserves aim and shots blocked by reload produce no kick.
