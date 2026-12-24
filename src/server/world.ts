@@ -1,3 +1,4 @@
+import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
   CHUNK_SIZE,
@@ -151,7 +152,8 @@ export class WorldEngine {
     if (this.templates.size === 0) this.seed();
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.ensureCompositeTemplate();
-    if (this.ensureFestiveFigures()) this.persistAll();
+    const addedFigures = this.ensureFestiveFigures();
+    if (this.ensureMarket() || addedFigures) this.persistAll();
     this.loadAccess();
   }
 
@@ -314,7 +316,8 @@ export class WorldEngine {
     this.worldName = state.worldName ?? this.worldName;
     this.thumbnail = state.thumbnail ?? this.thumbnail;
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
-    if (this.ensureFestiveFigures()) this.persistAll();
+    const addedFigures = this.ensureFestiveFigures();
+    if (this.ensureMarket() || addedFigures) this.persistAll();
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -399,7 +402,23 @@ export class WorldEngine {
     return changed;
   }
 
+  private ensureMarket(): boolean {
+    if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return false;
+    let changed=false;
+    for (const {id,name,x,z} of market) {
+      if (this.objects.has(id) || this.objects.size>=MAX_OBJECTS) continue;
+      const y=sampleHeight(x,z,this.biomeRules,this.terrain);
+      const stall=this.makeObject("cabin",name+" Stall",{x,y,z});
+      stall.id=id;
+      stall.props.decor=true;
+      this.putObject(stall);
+      changed=true;
+    }
+    return changed;
+  }
+
   private ensureChristmasDecor(): void {
+    this.ensureMarket();
     if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return;
     const pieces: Array<{ id: string; name: string; templateId: string; x: number; z: number }> = [
       { id: "xmas-tree", name: "Village Christmas Tree", templateId: "pine-tree", x: 6, z: 158 },

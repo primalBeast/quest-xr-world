@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.33**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.34**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.33`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.34`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.33"
+APP_VERSION = "0.5.34"
 SCHEMA_VERSION = 1
 ```
 
@@ -298,10 +298,14 @@ On preset `starter-island` only:
 - Snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star; retain its original location and destruction/restore behavior. Keep the lights and snow particles.
 - Preserve the five cottage IDs, saved positions, existing yaw and corner post damage. In index order, build Lingonberry Lodge (red heart and canopy), Evergreen House (garland balcony), Frostflower (blue snowflake and hanging lights), Gingerbread Bakery (striped awnings and star) and Starlight Clock House (clock and bell tower).
 - Use the shared chalet.webp texture atlas for timber, fieldstone and illuminated room views. Include snow drifts, icicles, shutters, lit eaves, evergreen swags, door wreaths and chimney-local smoke. Cache each model, batch fittings by breakaway section and omit fine geometry beyond 38 m. Keep supports individually targetable and roof halves separate for collapse.
+- Arrange four timber stalls in an arc facing the tree at (-1,169), (3.65,171), (8.35,171), (13,169) in world X/Z. In order, stock Cocoa with mugs, Toys with toy soldiers and parcels, Baubles with ornaments and Candles with lit candles. Give each a painted sign, striped canopy, lanterns, garlands and an illuminated star. Cache and batch geometry, and reserve 2.7 m around each initial location from generated trees.
+- Seed missing stalls in existing Starter Island saves without moving existing objects. Each booth and its display form one movable cabin physics body with four breakable corner posts at local X ±1.46 and Z ±0.83. Retain moved positions, damage and destruction across reloads. Reset Island restores booths. No shopping or inventory system is implied.
+- Render local snow with one GPU point field of 3,400 flakes, rising to 5,200 during snow flurries and rainstorms. Vary drift with wind, wrap trajectories, soften edges, fade near the eyes and replace ordinary sky precipitation within 30 m of the village. Flakes ignore controller rays.
+- Use world-space terrain UVs and a 1,536-square single-channel bootprint mask spanning 56 m. On grounded snow within 27 m, alternate feet at 0.55 m intervals with 0.106 m lateral offsets. Skip glides, airborne segments and jumps over 1 m per frame. Within 70 m, fresh snow fills prints over about a minute and accumulates over 100 seconds, 2.5 times faster in flurries and rainstorms. Visually raise snow by up to 5.9 cm on terrain and 7.5 cm on market roofs. Preserve terrain physics and saved coordinates. Keep snow state local through chunk rebuilds and clear on reload or world change.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
 - A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
 - Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
-- Stable object ids: `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
+- Stable object ids: `xmas-market-0…3`, `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
 
 ### Grounding invariant
 
@@ -612,7 +616,7 @@ Do not replay the effect for objects that were already in the scene.
 
 Rocket Launcher fires once per trigger press with an independent 850 ms cooldown per hand. Pool eight projectiles. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. At first contact, show a flash and 32 sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
 
-Cabins, village cottages and docks have four corner supports. Store missing corners in the optional schema-1 props.brokenPosts bitmask (bits 0–3 ordered by negative then positive local Z, then negative and positive X within each row). A hit with at least 9 damage within 0.38 m of a post breaks it. Rockets test a 3.45 m radius against the post segments. Losing both posts on any edge causes collapse. Two opposite corners can still support the frame. Ordinary HP depletion can also destroy it. Show wall courses, roofing and decking falling toward the failed edge under gravity, with damped bounce and spin. Limit temporary fragments to 144 and clear after six seconds. Restore clears support damage.
+Cabins, village cottages, market stalls and docks have four corner supports. Store missing corners in the optional schema-1 props.brokenPosts bitmask (bits 0–3 ordered by negative then positive local Z, then negative and positive X within each row). A hit with at least 9 damage within 0.38 m of a post breaks it. Rockets test a 3.45 m radius against the post segments. Losing both posts on any edge causes collapse. Two opposite corners can still support the frame. Ordinary HP depletion can also destroy it. Show wall courses, roofing and decking falling toward the failed edge under gravity, with damped bounce and spin. Limit temporary fragments to 144 and clear after six seconds. Restore clears support damage.
 
 Every world object, including composites, cottages, trees, rocks, and Christmas decor, receives a physics body:
 
@@ -954,7 +958,7 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+12. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
@@ -964,4 +968,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.33`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.34`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

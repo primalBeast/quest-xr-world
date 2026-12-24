@@ -1,3 +1,6 @@
+import { market } from "../shared/market.ts";
+import { marketStall } from "./market.ts";
+import { snowfall } from "./winter.ts";
 import {chalet, chaletDetail} from "./chalets.ts";
 import {cottageYaw} from "../shared/structure.ts";
 import { firePit } from "./hearth.ts";
@@ -11,7 +14,8 @@ export interface ChristmasWorld {
   houses: THREE.Group[];
   originX:number;
   originZ:number;
-  snow: THREE.Points;
+  snow: ReturnType<typeof snowfall>;
+  stalls: THREE.Group[];
   hearths: ReturnType<typeof firePit>[];
   smoke: THREE.Points[];
 
@@ -49,6 +53,8 @@ function smokeColumn(): THREE.Points {
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   return new THREE.Points(geo,smokeMaterial);
 }
+
+const flakes=snowfall();
 
 export function buildChristmasVillage(
   rules: BiomeRules,
@@ -116,21 +122,18 @@ export function buildChristmasVillage(
     group.add(post);
   }
 
-  const snowCount = 700;
-  const snowPos = new Float32Array(snowCount * 3);
-  for (let i = 0; i < snowCount; i++) {
-    snowPos[i * 3] = cx - originX + (Math.random() - 0.5) * 60;
-    snowPos[i * 3 + 1] = 4 + Math.random() * 16;
-    snowPos[i * 3 + 2] = cz - originZ + (Math.random() - 0.5) * 60;
-  }
-  const snowGeo = new THREE.BufferGeometry();
-  snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
-  const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: "#ffffff", size: 0.12, transparent: true, opacity: 0.85, depthWrite: false }));
-  group.add(snow);
-  return { group, snow, hearths, smoke, houses, originX, originZ };
+  const stalls=market.map(({x,z},i)=>{
+    const stall=marketStall(i);
+    stall.position.set(x-originX,heightAt(x,z,rules,deltas),z-originZ);
+    group.add(stall);
+    return stall;
+  });
+  flakes.position.set(cx-originX,0,cz-originZ);
+  group.add(flakes);
+  return { group, snow:flakes, hearths, smoke, houses, stalls, originX, originZ };
 }
 
-export function updateChristmas(world: ChristmasWorld, time: number, dt: number, playerX = 0, playerZ = 0, presenting = false): void {
+export function updateChristmas(world: ChristmasWorld, time: number, dt: number, playerX = 0, playerZ = 0, presenting = false, cover=0, wind=1, flurry=false): void {
   const distance = Math.hypot(playerX - CHRISTMAS_ISLAND.x, playerZ - CHRISTMAS_ISLAND.z);
   const near = distance < 70;
   for (const [i,house] of world.houses.entries()) {
@@ -140,7 +143,17 @@ export function updateChristmas(world: ChristmasWorld, time: number, dt: number,
   }
   world.group.visible = true;
   updateTree(time, distance < 32);
+  for(const stall of world.stalls) {
+    const cap=stall.getObjectByName("Powder")!;
+    cap.position.y=cap.userData.base+cover*.075;
+    cap.updateMatrix();
+  }
   world.snow.visible = near;
+  const u=world.snow.material.uniforms;
+  u.time.value=time;
+  u.drift.value+=dt*wind*(.49+.26*Math.sin(time*.37));
+  u.intensity.value=(flurry?1:.83)*THREE.MathUtils.smoothstep(70-distance,0,20);
+  world.snow.geometry.setDrawRange(0,flurry?5200:3400);
   world.hearths.forEach(({flame,light,spill},index)=>{
     const t=time+index*4.23;
     flame.material.uniforms.seconds.value=t;
@@ -163,13 +176,4 @@ export function updateChristmas(world: ChristmasWorld, time: number, dt: number,
     }
     pos.needsUpdate = true;
   }
-  if (!near) return;
-  const snow = world.snow.geometry.attributes.position;
-  for (let i = 0; i < snow.count; i++) {
-    let y = snow.getY(i) - dt * 1.6;
-    if (y < 1) y = 18;
-    snow.setY(i, y);
-    snow.setX(i, snow.getX(i) + Math.sin(time * 0.4 + i) * dt * 0.3);
-  }
-  snow.needsUpdate = true;
 }

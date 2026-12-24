@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.34 — 2026-12-23
+
+Christmas Island now has four decorated market stalls beyond the fire pits. Each booth can be moved, damaged, collapsed and restored. Wind-driven snowfall builds up on the terrain and market roofs. Walking leaves alternating bootprints that fresh powder gradually fills. Snow effects are local to each session.
+
 ## v0.5.33 — 2026-12-23
 
 Rebuilt the five Christmas Island cottages as distinct timber and stone chalets with warm window scenes, illuminated garlands, snow-covered roofs and individual festive landmarks. Smoke follows each chimney. Existing saves retain placement, support damage, collapse and restoration.

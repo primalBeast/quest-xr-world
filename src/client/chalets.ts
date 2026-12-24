@@ -21,7 +21,7 @@ const lights=new T.MeshBasicMaterial({vertexColors:true});
 const prototypes:T.Group[]=[];
 
 // Batch small fittings by breakaway section. Keep local pivots at each section's centre.
-class Section {
+export class Section {
   positions:number[]=[];
   normals:number[]=[];
   colors:number[]=[];
@@ -76,7 +76,7 @@ class Section {
 }
 
 let siding:T.MeshStandardMaterial, glass:T.MeshBasicMaterial;
-function build(i:number) {
+function initMaterials() {
   if(!siding) {
     const map=new T.TextureLoader().load("/chalet.webp");
     map.colorSpace=T.SRGBColorSpace;
@@ -84,6 +84,20 @@ function build(i:number) {
     siding=new T.MeshStandardMaterial({map,vertexColors:true,roughness:.88,bumpMap:map,bumpScale:.025});
     glass=new T.MeshBasicMaterial({map,vertexColors:true});
   }
+}
+export function stallSections() {
+  initMaterials();
+  return {
+    wood:new Section(siding,"Pine boards"),
+    trim:new Section(paint,"Trim"),
+    stock:new Section(paint,"Merchandise"),
+    glow:new Section(lights,"Lanterns"),
+    roof:new Section(paint,"Canopy"),
+    cap:new Section(paint,"Powder")
+  };
+}
+function build(i:number) {
+  initMaterials();
   const spec=houses[i];
   const {pitch,trim,lamp}=spec;
   const root=new T.Group();

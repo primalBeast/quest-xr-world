@@ -10,7 +10,7 @@ import { quantizeHour } from "../shared/xrPerf.ts";
 
 export interface SkyRig {
   group: THREE.Group;
-  update: (state: AtmosphereState, dt: number, time: number, playerX: number, playerY: number, playerZ: number) => {
+  update: (state: AtmosphereState, dt: number, time: number, playerX: number, playerY: number, playerZ: number, localSnow?:boolean) => {
     lightning: number;
     wind: number;
     cover: number;
@@ -196,7 +196,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
 
   return {
     group,
-    update(state, dt, time, playerX, playerY, playerZ) {
+    update(state, dt, time, playerX, playerY, playerZ, localSnow=false) {
       group.position.set(playerX, playerY, playerZ);
       const cover = blendedCover(state);
       const hour = quantizeHour(state.timeOfDay);
@@ -244,8 +244,8 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       else if (dusk) cloudMat.color.set("#f3d2c0");
       else cloudMat.color.set("#f7fbff");
 
-      const raining = weather === "light_rain" || weather === "rainstorm";
-      const snowing = weather === "snow_flurry";
+      const raining = !localSnow && (weather === "light_rain" || weather === "rainstorm");
+      const snowing = !localSnow && weather === "snow_flurry";
       rain.visible = raining;
       snow.visible = snowing;
       (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.38 : 0.22) * Math.max(state.blend, 0.35) : 0;

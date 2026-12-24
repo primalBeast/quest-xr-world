@@ -1,3 +1,5 @@
+import { Powder } from "./winter.ts";
+import { market } from "../shared/market.ts";
 import { collapseField, syncPosts } from "./collapse.ts";
 import { framed, BLAST_RADIUS } from "../shared/structure.ts";
 import { targetId } from "./gravity.ts";
@@ -13,7 +15,7 @@ import {
   type WorldObject,
   type WorldState,
 } from "../shared/schema.ts";
-import { biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -143,7 +145,8 @@ sky.frustumCulled = false;
 scene.add(sky);
 
 const maps = makeSurfaceMaps();
-const terrainMaterial = makeTerrainMaterial(maps);
+const powder=new Powder();
+const terrainMaterial = makeTerrainMaterial(maps,powder);
 const waterMaterial = makeOceanMaterial();
 const streamMaterial = new THREE.MeshStandardMaterial({
   color: "#3aa7b8",
@@ -325,6 +328,7 @@ function hotSyncObjects(next: WorldState) {
 
 function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   const previous = state;
+  if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) powder.reset();
   if (previous && previous.worldId === next.worldId) {
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
@@ -569,6 +573,8 @@ function rebuildVegetation() {
         const snowy = christmasMask(wx, wz) > 0.25;
         if (!snowy && biome.biome !== "forest" && biome.biome !== "grass") continue;
         if (snowy && biome.biome !== "snow") continue;
+        if (snowy && state.biomeRules.preset==="starter-island" &&
+            market.some(s=>Math.hypot(wx-s.x,wz-s.z)<2.7)) continue;
         placements.push({
           x: wx,
           y: height,
@@ -2130,7 +2136,8 @@ renderer.setAnimationLoop((time) => {
   audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
-  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z);
+  const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30);
   const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02;
   if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
     applyEnvironment(skyNow.lightning);
@@ -2140,7 +2147,15 @@ renderer.setAnimationLoop((time) => {
     renderer.toneMappingExposure = atmosphereSnapshot(atmosphere).exposure + skyNow.lightning * 0.35;
   }
   setTreeWind(clock * skyNow.wind);
-  if (christmasWorld) updateChristmas(christmasWorld, clock, dt, player.x, player.z, renderer.xr.isPresenting);
+  if (christmasWorld && state) {
+    const flurry=atmosphere.weather==="snow_flurry" || atmosphere.weather==="rainstorm";
+    if (winterDistance<70) powder.advance(dt,flurry);
+    const onSnow=!glide && winterDistance<27 &&
+      Math.abs(player.y-groundY(player.x,player.z))<.09 &&
+      biomeAt(player.x,player.z,state.biomeRules,deltas).biome==="snow";
+    powder.walk(player.x,player.z,onSnow);
+    updateChristmas(christmasWorld,clock,dt,player.x,player.z,renderer.xr.isPresenting,powder.cover.value,skyNow.wind,flurry);
+  }
   if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
   collapse.tick(dt,origin,groundY);

@@ -5,8 +5,8 @@ import type { Vec3 } from "../shared/schema.ts";
 const timbers = new T.MeshStandardMaterial({color:0x54301d,roughness:.91});
 const postGeometry = new T.BoxGeometry(.26,1,.26);
 
-export function frame(root:T.Group, dock=false, village=false) {
-  posts(dock,village).forEach((p,i)=>{
+export function frame(root:T.Group, dock=false, village=false, stall=false) {
+  posts(dock,village,stall).forEach((p,i)=>{
     const post=new T.Mesh(postGeometry,timbers);
     post.position.set(p.x,p.y,p.z);
     post.scale.y=p.height;

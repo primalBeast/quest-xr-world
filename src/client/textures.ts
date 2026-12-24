@@ -1,3 +1,4 @@
+import type { Powder } from "./winter.ts";
 import * as THREE from "three";
 
 function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void, srgb = true): THREE.CanvasTexture {
@@ -143,7 +144,7 @@ export function makeSurfaceMaps() {
   return { grass, grassBump, sand, rock, snow, snowBump, bark, wood, roof, water };
 }
 
-export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): THREE.MeshStandardMaterial {
+export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>, powder:Powder): THREE.MeshStandardMaterial {
   const cliff = new THREE.TextureLoader().load("/gneiss.webp");
   cliff.wrapS = cliff.wrapT = THREE.RepeatWrapping;
   cliff.colorSpace = THREE.SRGBColorSpace;
@@ -158,13 +159,19 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
     envMapIntensity: 0.35,
   });
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.coverDepth=powder.cover;
+    shader.uniforms.bootMap={value:powder.texture};
     shader.uniforms.cliffMap = { value: cliff };
-    const varyings = "varying vec3 terrainNormal; varying vec3 terrainPos; varying vec2 elevation;\n";
+    const varyings = "uniform float coverDepth; varying float blanket; varying vec3 terrainNormal; varying vec3 terrainPos; varying vec2 elevation;\n";
     shader.vertexShader = varyings + "attribute vec2 alpine;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", `#include <begin_vertex>
        terrainNormal = normal;
        terrainPos = vec3(uv.x*8.,position.y,uv.y*8.);
-       elevation = alpine;`);
+       elevation = alpine;
+       vec2 offsetXZ=terrainPos.xz-vec2(6.,158.);
+       blanket=(1.-smoothstep(23.,28.,length(offsetXZ)))*smoothstep(.72,.94,color.b);
+       float driftHeight=.042+.017*sin(terrainPos.x*.83+terrainPos.z*.57);
+       transformed.y+=coverDepth*blanket*driftHeight;`);
     shader.fragmentShader = varyings + "uniform sampler2D cliffMap;\n" + shader.fragmentShader;
     shader.uniforms.rockMap = { value: maps.rock };
     shader.uniforms.snowMap = { value: maps.snow };
@@ -173,6 +180,7 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
       .replace(
         "#include <map_pars_fragment>",
         `#include <map_pars_fragment>
+         uniform sampler2D bootMap;
          uniform sampler2D rockMap;
          uniform sampler2D snowMap;
          uniform sampler2D sandMap;`,
@@ -195,6 +203,14 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
          diffuseColor.rgb = mix(diffuseColor.rgb, sandSample.rgb, sandMix * 0.9);
          diffuseColor.rgb = mix(diffuseColor.rgb, rockSample.rgb, rockMix * 0.85);
          diffuseColor.rgb = mix(diffuseColor.rgb, snowSample.rgb, snowMix);
+         if(blanket>0.) {
+           vec2 trackUv=(terrainPos.xz-vec2(6.,158.))/56.+.5;
+           float tread=texture2D(bootMap,trackUv).r;
+           float edge=texture2D(bootMap,trackUv+vec2(.00052,.00052)).r-tread;
+           vec3 powderColor=mix(diffuseColor.rgb,vec3(.9,.95,1.)*snowSample.rgb,coverDepth*.78);
+           powderColor*=vec3(1.)-vec3(.56,.45,.32)*tread+vec3(.29*edge);
+           diffuseColor.rgb=mix(diffuseColor.rgb,powderColor,blanket);
+         }
          if(elevation.x > -10.) {
            // Project in three planes to keep texture scale on near-vertical faces.
            vec3 w = pow(abs(tn),vec3(4.));
@@ -214,6 +230,6 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>): T
          }`,
       );
   };
-  material.customProgramCacheKey = () => "terrain-pbr-v3";
+  material.customProgramCacheKey = () => "terrain-pbr-v4";
   return material;
 }
