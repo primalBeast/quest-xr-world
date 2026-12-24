@@ -1,3 +1,4 @@
+import { staffMarket } from "./shopkeepers.ts";
 import * as T from "three";
 import { market } from "../shared/market.ts";
 import { stallSections } from "./chalets.ts";
@@ -48,6 +49,7 @@ function build(index:number) {
   wood.box(0,.02,.77,2.93,1.69,.22,0xf9d491);
   wood.box(0,.89,.8,3.27,.105,.61,0xffdeb4);
   wood.box(0,.01,0,3.11,.22,1.91,0xcc996d);
+  wood.box(0,.22,.16,.88,.2,.575,0xc89c7a);
   trim.box(0,.8,.902,2.87,.102,.04,color);
   trim.box(0,.264,.902,2.87,.071,.04,color);
   for (const side of [-1,1]) {
@@ -94,6 +96,7 @@ function build(index:number) {
   }
   for(const y of [1.005,1.477]) wood.box(0,y,-.511,2.69,.067,.46,0xf7bf82);
   for(let row=0;row<3;row++) for(let j=0;j<7;j++){
+    if(j===3) continue; // Clear the central workspace and space behind the hat.
     const x=(j-3)*.383, z=row===0?.784:-.46, y=[.946,1.04,1.512][row];
     const c=palette[(j+row*2)%5];
     if(index===0) {
@@ -137,5 +140,6 @@ export function marketStall(i:number) {
   const root=cache[i].clone();
   const cap=root.getObjectByName("Powder")!;
   cap.userData.base=cap.position.y;
+  staffMarket(root,i);
   return root;
 }

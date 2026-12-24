@@ -1,3 +1,4 @@
+import { animateShopkeeper } from "./shopkeepers.ts";
 import { market } from "../shared/market.ts";
 import { marketStall } from "./market.ts";
 import { snowfall } from "./winter.ts";
@@ -144,6 +145,7 @@ export function updateChristmas(world: ChristmasWorld, time: number, dt: number,
   world.group.visible = true;
   updateTree(time, distance < 32);
   for(const stall of world.stalls) {
+    animateShopkeeper(stall,time,playerX-world.originX,playerZ-world.originZ);
     const cap=stall.getObjectByName("Powder")!;
     cap.position.y=cap.userData.base+cover*.075;
     cap.updateMatrix();

@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.34**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.35**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.34`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.35`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -142,7 +142,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.34"
+APP_VERSION = "0.5.35"
 SCHEMA_VERSION = 1
 ```
 
@@ -299,6 +299,8 @@ On preset `starter-island` only:
 - Preserve the five cottage IDs, saved positions, existing yaw and corner post damage. In index order, build Lingonberry Lodge (red heart and canopy), Evergreen House (garland balcony), Frostflower (blue snowflake and hanging lights), Gingerbread Bakery (striped awnings and star) and Starlight Clock House (clock and bell tower).
 - Use the shared chalet.webp texture atlas for timber, fieldstone and illuminated room views. Include snow drifts, icicles, shutters, lit eaves, evergreen swags, door wreaths and chimney-local smoke. Cache each model, batch fittings by breakaway section and omit fine geometry beyond 38 m. Keep supports individually targetable and roof halves separate for collapse.
 - Arrange four timber stalls in an arc facing the tree at (-1,169), (3.65,171), (8.35,171), (13,169) in world X/Z. In order, stock Cocoa with mugs, Toys with toy soldiers and parcels, Baubles with ornaments and Candles with lit candles. Give each a painted sign, striped canopy, lanterns, garlands and an illuminated star. Cache and batch geometry, and reserve 2.7 m around each initial location from generated trees.
+- Staff the counters with four animated elves in matching uniforms. Cinnamon stirs a mug, Tinker lifts a wrapped present, Opal turns and polishes a bauble and Wick touches a burning taper to a candle. Leave the centre of each counter open for their work. Use articulated sleeves and mittens with fixed-length elbow bends. Periodically look toward players approaching from the front within 5 m.
+- Parent each worker and its tools to its booth. They follow moves, disappear on destruction and return on restoration with no separate save records. Use cached models, reduced detail and 10 Hz animation from 12 m, and hide elves at 45 m.
 - Seed missing stalls in existing Starter Island saves without moving existing objects. Each booth and its display form one movable cabin physics body with four breakable corner posts at local X ±1.46 and Z ±0.83. Retain moved positions, damage and destruction across reloads. Reset Island restores booths. No shopping or inventory system is implied.
 - Render local snow with one GPU point field of 3,400 flakes, rising to 5,200 during snow flurries and rainstorms. Vary drift with wind, wrap trajectories, soften edges, fade near the eyes and replace ordinary sky precipitation within 30 m of the village. Flakes ignore controller rays.
 - Use world-space terrain UVs and a 1,536-square single-channel bootprint mask spanning 56 m. On grounded snow within 27 m, alternate feet at 0.55 m intervals with 0.106 m lateral offsets. Skip glides, airborne segments and jumps over 1 m per frame. Within 70 m, fresh snow fills prints over about a minute and accumulates over 100 seconds, 2.5 times faster in flurries and rainstorms. Visually raise snow by up to 5.9 cm on terrain and 7.5 cm on market roofs. Preserve terrain physics and saved coordinates. Keep snow state local through chunk rebuilds and clear on reload or world change.
@@ -958,7 +960,7 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify simultaneous independent controller assignments, gentle placement after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
@@ -968,4 +970,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.34`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.35`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

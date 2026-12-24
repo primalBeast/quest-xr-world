@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.35 — 2026-12-23
+
+Four elves now staff the Christmas market. Watch them stir cocoa, present a gift, polish a bauble and light a candle. They glance up at nearby visitors and move, disappear and return with their booths.
+
 ## v0.5.34 — 2026-12-23
 
 Christmas Island now has four decorated market stalls beyond the fire pits. Each booth can be moved, damaged, collapsed and restored. Wind-driven snowfall builds up on the terrain and market roofs. Walking leaves alternating bootprints that fresh powder gradually fills. Snow effects are local to each session.

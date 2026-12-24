@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.34**
+Current version: **0.5.35**
 
 ## What you get
 
@@ -13,7 +13,8 @@ Current version: **0.5.34**
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
 - Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
-- Christmas market on the far side of the fire pits. Walk toward increasing Z from the tree to find Cocoa, Toys, Baubles and Candles. The stalls are movable, destructible display booths. Each stall and its merchandise move together.
+- Christmas market on the far side of the fire pits. Walk toward increasing Z from the tree to find Cocoa, Toys, Baubles and Candles. The stalls are movable, destructible display booths. Each stall, its merchandise and its elf move together.
+- Watch Cinnamon stir cocoa, Tinker present a gift, Opal polish an ornament and Wick light a candle. Approach from the front and the elves occasionally look up at you.
 - Wind carries snow across Christmas Island. Fresh powder builds on the ground and stall roofs. Walk on snow to leave alternating bootprints that gradually fill in, faster during flurries. Snow and tracks are local visual effects and reset when you reload or change worlds.
 - Live MCP control at `/mcp` plus WebSocket sync
 

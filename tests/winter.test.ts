@@ -1,3 +1,4 @@
+import {animateShopkeeper} from "../src/client/shopkeepers.ts";
 import { expect,it,vi } from "vitest";
 import * as T from "three";
 import { Powder,snowfall } from "../src/client/winter.ts";
@@ -88,4 +89,46 @@ it("does not let flakes block controller rays",()=>{
   const flakes=snowfall();
   expect(flakes.geometry.attributes.position.count).toBe(5200);
   expect(new T.Raycaster().intersectObject(flakes)).toHaveLength(0);
+});
+
+it("animates counter work, looks toward the aisle and follows the booth through a move and restore",()=>{
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})});
+  const loader=vi.spyOn(T.TextureLoader.prototype,"load").mockReturnValue(new T.Texture());
+  try {
+    market.forEach(({yaw},i)=>{
+      const booth=marketStall(i);
+      const worker=booth.getObjectByName(["Cinnamon","Tinker","Opal","Wick"][i])!;
+      const prop=worker.getObjectByName(["Spoon","Work","Cloth","Taper"][i])!;
+      const positions=new Set<string>();
+      booth.position.set(24,0,-7);
+      const x=24+2*Math.sin(yaw), z=-7+2*Math.cos(yaw);
+      let lookedUp=false;
+      for(let frame=0;frame<90;frame++){
+        animateShopkeeper(booth,frame/12,x,z);
+        positions.add(prop.position.toArray().map(n=>n.toFixed(2)).join(","));
+        if(worker.getObjectByName("Head")!.rotation.x<0) lookedUp=true;
+        for(const side of [-1,1]){
+          const a=worker.getObjectByName("Sleeve"+side)!;
+          const b=worker.getObjectByName("Mitten"+side)!;
+          const end=new T.Vector3(0,.25,0).applyQuaternion(a.quaternion).add(a.position);
+          expect(end.distanceTo(b.position)).toBeLessThan(.001);
+        }
+      }
+      expect(lookedUp).toBe(true);
+      expect(positions.size).toBeGreaterThan(8);
+      expect(worker.getWorldPosition(new T.Vector3())).toEqual(booth.position);
+      booth.visible=false;
+      animateShopkeeper(booth,9,x,z);
+      let visible=0;
+      booth.traverseVisible(()=>visible++);
+      expect(visible).toBe(0);
+      booth.visible=true;
+      animateShopkeeper(booth,10,x,z);
+      expect(worker.getObjectByName("Near")!.visible).toBe(true);
+      animateShopkeeper(booth,11,24,10);
+      expect(worker.getObjectByName("Distant")!.visible).toBe(true);
+      animateShopkeeper(booth,12,24,65);
+      expect(worker.visible).toBe(false);
+    });
+  } finally {loader.mockRestore();vi.unstubAllGlobals();}
 });
