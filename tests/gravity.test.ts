@@ -266,6 +266,20 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     for(let i=0;i<100;i++) tick();
     await vi.waitFor(()=>expect(applyForce).toHaveBeenCalledWith("projectile","throw",expect.any(Number),expect.any(THREE.Vector3)));
     expect(commitMove.mock.calls[0][1].x).toBeGreaterThan(83);
+    click(0,5);
+    choose(753,707);
+    choose(263,179); // Torch
+    choose(753,47);
+    expect(system.torches.map(t=>t.visible)).toEqual([false,true]);
+    effect.mockClear();
+    click(1,0);
+    expect(effect).not.toHaveBeenCalled();
+    expect(system.controllers[1].grabId).toBeNull();
+    click(0,5);
+    choose(753,707);
+    choose(753,179); // Unequip
+    choose(753,47);
+    expect(system.torches[1].visible).toBe(false);
   } finally { vi.unstubAllGlobals(); }
 });
 

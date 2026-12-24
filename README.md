@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.42**
+Current version: **0.5.43**
 
 ## What you get
 
@@ -13,6 +13,8 @@ Current version: **0.5.42**
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
 - Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
+- Watch for a grey alien wearing only a Santa hat running between the market and the cottages. If you move it with Gravity, it stays where you put it.
+- Listen for the four fire pits crackling as you approach. The sound follows each pit and stops when the pit is destroyed. **Mute** silences the fires and handheld torches.
 - Christmas market on the far side of the fire pits. Walk toward increasing Z from the tree to find Cocoa, Toys, Baubles and Candles. The stalls are movable, destructible display booths. Each stall, its merchandise and its elf move together.
 - Watch Cinnamon stir cocoa, Tinker present a gift, Opal polish an ornament and Wick light a candle. Approach from the front and the elves occasionally look up at you.
 - Wind carries snow across Christmas Island. Fresh powder builds on the ground and stall roofs. Walk on snow to leave alternating bootprints that gradually fill in, faster during flurries. Snow and tracks are local visual effects and reset when you reload or change worlds.
@@ -54,8 +56,9 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - **Rotate with two Gravity guns.** Keep holding the trigger on the carrying hand. Squeeze the other controller’s side grip and turn your wrist to rotate the object. Release that grip to lock the angle. Regrip for another turn. Translucent teal tendrils connect each active gun to the object.
 - Flick your wrist or swing your hand and release the trigger to throw, or squeeze the grip while holding to launch straight ahead. Impacts damage both objects. When you aren’t rotating an object, an empty grip interacts with doors and switches.
 - Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse fires a blue beam and Igniter fires an orange heat beam, both with spiralling filaments and expanding impact rings. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
-- Pull the **index trigger** on either controller to activate its device. Equipped weapons take priority over custom trigger bindings. Unequip to restore the custom binding. The right trigger selects menu items while the menu is open.
-- Watch the illuminated rear dials as you use each weapon. Gravity’s three claws open around the tendrils, Pulse cycles its upper slide, and Igniter spins its heat shield. The launcher’s three tubes rotate and slide back into place during reload.
+- Choose **Y → Weapons → Torch → Left or Right** to carry a flaming torch. It lights automatically and casts warm, flickering light up to 8 m away. Equip one in each hand or leave a gun in your other hand. Switch equipment or unequip to put it out.
+- Pull the **index trigger** to activate a gun. The Torch needs no trigger. Equipped weapons take priority over custom trigger bindings. Unequip to restore the custom binding. The right trigger selects menu items while the menu is open.
+- Watch the illuminated rear dials as you use each gun. Gravity’s three claws open around the tendrils, Pulse cycles its upper slide, and Igniter spins its heat shield. The launcher’s three tubes rotate and slide back into place during reload.
 - The firing hand feels a short snap for Pulse, a longer buzz for Igniter and a heavy kick for each rocket salvo. Gravity gives a light tap on pickup and a stronger kick on launch. Recoil moves the weapon model while your aim stays steady. Vibration requires controller haptics.
 - Gravity, Pulse, Igniter, launches, explosions and breaking objects have spatial sound effects. Use **Mute** to silence them.
 - Pull the **Rocket Launcher** trigger for a three-rocket spread with one centre shot and two angled shots. Rockets trail glowing exhaust and burst into sparks, smoke and a shockwave on contact with terrain or objects, with damage falling off over 7 m. Each hand reloads in 0.85 seconds.

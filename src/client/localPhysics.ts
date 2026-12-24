@@ -1,3 +1,4 @@
+import { livePosition } from "../shared/runner.ts";
 import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
 import type { Quat, Vec3, WorldObject, WorldState } from "../shared/schema.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
@@ -73,7 +74,8 @@ export class LocalPhysics {
     for (const o of world.objects) {
       ids.add(o.id);
       if (o.props.destroyed) continue;
-      const x=o.position.x-point.x, y=o.position.y-point.y, z=o.position.z-point.z;
+      const position=livePosition(o,ground);
+      const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
       const distance = o.id === direct ? 0 : Math.hypot(x,y,z);
       if (distance >= BLAST_RADIUS) continue;
       this.damage(o,{kind:"blast", force:82*(1-distance/BLAST_RADIUS), point, area:true, direction:{x,y,z}});

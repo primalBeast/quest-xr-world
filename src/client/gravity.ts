@@ -1,7 +1,9 @@
 import * as THREE from "three";
 
-export type Weapon = "Gravity" | "Pulse" | "Igniter" | "Rocket Launcher";
-export const weapons: Weapon[] = ["Gravity", "Pulse", "Igniter", "Rocket Launcher"];
+export type Gun = "Gravity" | "Pulse" | "Igniter" | "Rocket Launcher";
+export type Weapon = Gun | "Torch";
+export const guns: Gun[] = ["Gravity", "Pulse", "Igniter", "Rocket Launcher"];
+export const weapons: Weapon[] = [...guns, "Torch"];
 
 export function launchVelocity(local: THREE.Vector3, yaw: THREE.Quaternion) {
   if (local.length() < 1.15) return null;

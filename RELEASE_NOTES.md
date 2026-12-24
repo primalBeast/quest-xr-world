@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.43 — 2026-12-24
+
+A grey alien in a Santa hat runs through the Christmas Island market and around the cottages. The four hearths now crackle in spatial audio. Choose **Y → Weapons → Torch → Left or Right** for an always-lit handheld flame that lights nearby terrain and objects at night.
+
 ## v0.5.42 — 2026-12-24
 
 All four weapons have new models with illuminated dials and moving parts. Gravity opens its claws and spins its collar during pickup and two-handed rotation. Pulse cycles a slide, Igniter spins a vented heat shield, and the launcher indexes its three tubes during reload.

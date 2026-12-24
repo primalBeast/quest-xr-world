@@ -1,5 +1,5 @@
 import type { Group } from "three";
-import type { Weapon } from "./gravity.ts";
+import type { Gun } from "./gravity.ts";
 
 // Travel in metres, muzzle climb in radians, spring rate in inverse seconds.
 const profiles = {
@@ -8,7 +8,7 @@ const profiles = {
   Pulse:             { travel: .032, climb: .075, rate: 34, strength: .62, ms: 42 },
   Igniter:           { travel: .014, climb: .028, rate: 20, strength: .40, ms: 115 },
   "Rocket Launcher": { travel: .065, climb: .145, rate: 18, strength: .95, ms: 135 },
-} satisfies Record<Weapon | "launch", object>;
+} satisfies Record<Gun | "launch", object>;
 
 export type Kick = keyof typeof profiles;
 

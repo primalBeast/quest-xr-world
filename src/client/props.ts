@@ -1,3 +1,4 @@
+import { greyAlien } from "./greyAlien.ts";
 import { frame, walls as wallCourses } from "./collapse.ts";
 import * as THREE from "three";
 import { festiveFigure } from "./festiveFigures.ts";
@@ -32,6 +33,7 @@ export function createProp(
   maps: ReturnType<typeof makeSurfaceMaps>,
   lod: number,
 ): THREE.Group {
+  if (template.id === "village-grey") return greyAlien();
   if (FESTIVE_TEMPLATES.some(t => t.id === template.id)) return festiveFigure(template.id);
   const group = new THREE.Group();
   group.userData.objectId = object.id;

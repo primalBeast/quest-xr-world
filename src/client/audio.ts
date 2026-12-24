@@ -2,13 +2,50 @@ const effects = ["gravity", "pulse", "ignite", "launch", "boom", "break"] as con
 export type Effect = typeof effects[number];
 
 export class SpatialAudio {
-  private clips = new Map<Effect, AudioBuffer>();
+  private clips = new Map<Effect | "crackle", AudioBuffer>();
+  private fires = new Map<number,{source:AudioBufferSourceNode; panner:PannerNode; gain:GainNode; level:number}>();
   private voices = 0;
 
-  private async preload(ctx: AudioContext, name: Effect) {
+  private async preload(ctx: AudioContext, name: Effect | "crackle") {
     const response = await fetch("/sounds/" + name + ".mp3");
     if (!response.ok) throw new Error("Failed to load " + name);
     this.clips.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
+  }
+
+  fire(slot:number, point:{x:number;y:number;z:number}|null, distance:number, handheld=false) {
+    const clip=this.clips.get("crackle");
+    const ctx=this.ctx;
+    if (!clip || !ctx || !this.master) return;
+    let loop=this.fires.get(slot);
+    if (!point || distance>=22 || this.muted) {
+      if (loop) {
+        loop.gain.gain.setTargetAtTime(0,ctx.currentTime,.025);
+        loop.source.stop(ctx.currentTime+.13);
+        this.fires.delete(slot);
+      }
+      return;
+    }
+    if (!loop) {
+      const source=ctx.createBufferSource(), panner=ctx.createPanner(), gain=ctx.createGain();
+      source.buffer=clip;
+      source.loop=true;
+      source.playbackRate.value=handheld ? 1.14 : .965+slot*.023;
+      panner.refDistance=2.5;
+      gain.gain.value=0;
+      source.connect(panner).connect(gain).connect(this.master);
+      source.onended=()=>{source.disconnect();panner.disconnect();gain.disconnect();};
+      source.start(0,(slot*2.17)%clip.duration);
+      loop={source,panner,gain,level:0};
+      this.fires.set(slot,loop);
+    }
+    loop.panner.positionX.value=point.x;
+    loop.panner.positionY.value=point.y;
+    loop.panner.positionZ.value=point.z;
+    const level=handheld ? .5 : 2.4*Math.min(1,(22-distance)/7);
+    if (loop.level!==level) {
+      loop.level=level;
+      loop.gain.gain.setTargetAtTime(level,ctx.currentTime,.055);
+    }
   }
 
   effect(name: Effect, point: { x: number; y: number; z: number }) {
@@ -47,6 +84,7 @@ export class SpatialAudio {
       this.master.gain.value = 0.18;
       this.master.connect(this.ctx.destination);
       this.startWind();
+      void this.preload(this.ctx, "crackle").catch(console.warn);
       for (const name of effects) void this.preload(this.ctx, name).catch(console.warn);
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();

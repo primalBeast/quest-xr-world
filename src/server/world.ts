@@ -1,3 +1,4 @@
+import { home, livePosition, runnerId } from "../shared/runner.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
@@ -153,7 +154,7 @@ export class WorldEngine {
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.ensureCompositeTemplate();
     const addedFigures = this.ensureFestiveFigures();
-    if (this.ensureMarket() || addedFigures) this.persistAll();
+    if (this.ensureVillageActors() || addedFigures) this.persistAll();
     this.loadAccess();
   }
 
@@ -317,7 +318,7 @@ export class WorldEngine {
     this.thumbnail = state.thumbnail ?? this.thumbnail;
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
     const addedFigures = this.ensureFestiveFigures();
-    if (this.ensureMarket() || addedFigures) this.persistAll();
+    if (this.ensureVillageActors() || addedFigures) this.persistAll();
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -402,9 +403,21 @@ export class WorldEngine {
     return changed;
   }
 
-  private ensureMarket(): boolean {
+  private ensureVillageActors(): boolean {
     if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return false;
     let changed=false;
+    const templateId="village-grey";
+    if (!this.templates.has(templateId) && this.templates.size<MAX_TEMPLATES && this.objects.size<MAX_OBJECTS) {
+      this.templates.set(templateId,{id:templateId,name:"Grey Alien",version:1,category:"prop",
+        lod:[{level:0,maxDistance:80,primitive:"box"}],color:"#989e99",roughness:.54,metalness:0,interactive:false,movable:true});
+      if (!this.objects.has(runnerId)) {
+        const actor=this.makeObject(templateId,"Christmas Island Grey",{...home,y:sampleHeight(home.x,home.z,this.biomeRules,this.terrain)});
+        actor.id=runnerId;
+        actor.props.material="organic";
+        this.putObject(actor);
+      }
+      changed=true;
+    }
     for (const {id,name,x,z} of market) {
       if (this.objects.has(id) || this.objects.size>=MAX_OBJECTS) continue;
       const y=sampleHeight(x,z,this.biomeRules,this.terrain);
@@ -418,7 +431,7 @@ export class WorldEngine {
   }
 
   private ensureChristmasDecor(): void {
-    this.ensureMarket();
+    this.ensureVillageActors();
     if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return;
     const pieces: Array<{ id: string; name: string; templateId: string; x: number; z: number }> = [
       { id: "xmas-tree", name: "Village Christmas Tree", templateId: "pine-tree", x: 6, z: 158 },
@@ -607,6 +620,10 @@ export class WorldEngine {
     return this.updateObject(id, { position: validateVec3(position, "position"), rotation: rotation ? validateQuat(rotation) : undefined });
   }
 
+  private livePosition(object:WorldObject) {
+    return livePosition(object,(x,z)=>sampleHeight(x,z,this.biomeRules,this.terrain));
+  }
+
   applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
     if (id.startsWith("veg:") && !this.objects.has(id)) {
       return this.mutate(() => {
@@ -626,16 +643,19 @@ export class WorldEngine {
       const chained: string[] = [];
       if (result.destroyed) {
         const radius = object.templateId.includes("tree") || object.name.includes("Tree") ? 6 : 3.2;
-        for (const otherId of nearbyIds([...this.objects.values()], object.position, radius, object.id)) {
+        const centre=this.livePosition(object);
+        const candidates=[...this.objects.values()].map(o=>o.id===runnerId ? {...o,position:this.livePosition(o)} : o);
+        for (const otherId of nearbyIds(candidates, centre, radius, object.id)) {
           const other = this.objects.get(otherId);
           if (!other) continue;
+          const point=this.livePosition(other);
           applyPhysicalForce(other, {
             force: Math.max(8, result.body.mass * 0.55),
-            point: other.position,
+            point,
             direction: {
-              x: other.position.x - object.position.x,
+              x: point.x - centre.x,
               y: 0.2,
-              z: other.position.z - object.position.z,
+              z: point.z - centre.z,
             },
             kind: "crush",
           });
@@ -653,7 +673,8 @@ export class WorldEngine {
       const hit: string[] = [];
       for (const o of this.objects.values()) {
         if (o.props.destroyed) continue;
-        const x=o.position.x-point.x, y=o.position.y-point.y, z=o.position.z-point.z;
+        const position=this.livePosition(o);
+        const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
         const distance = Math.hypot(x,y,z);
         if (distance >= BLAST_RADIUS && !(o.id===direct && distance<14)) continue;
         const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);

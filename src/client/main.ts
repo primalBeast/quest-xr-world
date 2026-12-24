@@ -1,3 +1,5 @@
+import { runGrey, restGrey } from "./greyAlien.ts";
+import { livePosition, nearRunnerPath, onRoute, runnerId } from "../shared/runner.ts";
 import { LocalPhysics } from "./localPhysics.ts";
 import { Powder } from "./winter.ts";
 import { market } from "../shared/market.ts";
@@ -273,6 +275,12 @@ function sceneViews(): SceneObjectView[] {
 
 function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   mesh.userData.objectId = object.id;
+  if (object.id === runnerId && object.templateId==="village-grey") {
+    const patrol=onRoute(object.position);
+    if (mesh.userData.patrol && !patrol) restGrey(mesh);
+    mesh.userData.patrol=patrol;
+    mesh.visible=true;
+  }
   mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
@@ -343,7 +351,8 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
       const prior=old.get(o.id);
-      if (hot && prior && !o.props.destroyed && !o.props.decor && (prior.props.lean !== o.props.lean ||
+      if (hot && prior && !o.props.destroyed && !o.props.decor && ((o.id===runnerId && onRoute(prior.position)!==onRoute(o.position)) ||
+          prior.props.lean !== o.props.lean ||
           prior.rotation.x !== o.rotation.x || prior.rotation.y !== o.rotation.y ||
           prior.rotation.z !== o.rotation.z || prior.rotation.w !== o.rotation.w)) {
         const mesh = objectGroup.children.find(c => c.userData.objectId === o.id);
@@ -592,7 +601,7 @@ function rebuildVegetation() {
         if (!snowy && biome.biome !== "forest" && biome.biome !== "grass") continue;
         if (snowy && biome.biome !== "snow") continue;
         if (snowy && state.biomeRules.preset==="starter-island" &&
-            market.some(s=>Math.hypot(wx-s.x,wz-s.z)<2.7)) continue;
+            (market.some(s=>Math.hypot(wx-s.x,wz-s.z)<2.7) || nearRunnerPath(wx,wz))) continue;
         placements.push({
           x: wx,
           y: height,
@@ -683,8 +692,9 @@ function syncDestruction(previous: WorldState | null, next: WorldState) {
     if (object.props.destroyed !== true || seenDestroyed.has(object.id)) continue;
     seenDestroyed.add(object.id);
     if (previous && previous.worldId === next.worldId) {
-      audio.effect("break", object.position);
-      debrisField.spawn(localDebris(object), origin.x, origin.z, performance.now());
+      const position=livePosition(object,groundY);
+      audio.effect("break", position);
+      debrisField.spawn(localDebris({...object,position}), origin.x, origin.z, performance.now());
     }
   }
   for (const id of [...seenDestroyed]) {
@@ -2171,6 +2181,26 @@ function bindMoveRing() {
   ring.addEventListener("pointerup", stop);
   ring.addEventListener("pointercancel", stop);
 }
+const firePosition=new THREE.Vector3();
+let nextFireUpdate=0;
+function syncFireAudio(time:number) {
+  if (time<nextFireUpdate) return;
+  nextFireUpdate=time+50;
+  for (let slot=0;slot<6;slot++) {
+    const torch=slot>=4 ? xrSystem.torches[slot-4] : null;
+    const pit=christmasWorld?.hearths[slot];
+    const emitter=torch?.light ?? pit?.light;
+    if (!emitter || !(torch?.visible ?? pit?.group.visible)) {
+      audio.fire(slot,null,0);
+      continue;
+    }
+    emitter.getWorldPosition(firePosition);
+    firePosition.x+=origin.x;
+    firePosition.z+=origin.z;
+    audio.fire(slot,firePosition,Math.hypot(firePosition.x-player.x,firePosition.y-player.y-1.6,firePosition.z-player.z),!!torch);
+  }
+}
+
 renderer.setAnimationLoop((time) => {
   const dt = Math.min(0.05, (time - last) / 1000);
   last = time;
@@ -2195,6 +2225,7 @@ renderer.setAnimationLoop((time) => {
   } else {
     audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   }
+  syncFireAudio(time);
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
@@ -2209,6 +2240,11 @@ renderer.setAnimationLoop((time) => {
   }
   setTreeWind(clock * skyNow.wind);
   if (christmasWorld && state) {
+    const runner=objectGroup.children.find(o=>o.userData.objectId===runnerId);
+    if (runner?.userData.patrol && !xrSystem.manipulating(runnerId)) {
+      runner.visible=winterDistance<75;
+      if (runner.visible) runGrey(runner,Date.now()/1000,origin.x,origin.z,groundY);
+    }
     const flurry=atmosphere.weather==="snow_flurry" || atmosphere.weather==="rainstorm";
     if (winterDistance<70) powder.advance(dt,flurry);
     const onSnow=!glide && winterDistance<27 &&

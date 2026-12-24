@@ -1,7 +1,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Weapon } from "./gravity.ts";
+import type { Gun } from "./gravity.ts";
 import type { Kick } from "./recoil.ts";
 
 export const RELOAD_MS = 850;
@@ -42,7 +42,7 @@ class Assembly {
   }
 }
 
-function build(weapon:Weapon) {
+function build(weapon:Gun) {
   const model=new T.Group();
   model.scale.setScalar(.001);
   const shell=new Assembly(), glow=new Assembly(), moving=new Assembly();
@@ -166,7 +166,7 @@ function build(weapon:Weapon) {
   return model;
 }
 
-const prototypes=new Map<Weapon,T.Group>();
+const prototypes=new Map<Gun,T.Group>();
 
 export class WeaponModel extends T.Group {
   private mechanism:T.Object3D;
@@ -175,7 +175,7 @@ export class WeaponModel extends T.Group {
   private activeAt=-Infinity;
   private opening=0;
 
-  constructor(readonly weapon:Weapon) {
+  constructor(readonly weapon:Gun) {
     super();
     this.name=weapon;
     if (!prototypes.has(weapon)) prototypes.set(weapon,build(weapon));

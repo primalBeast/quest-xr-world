@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { Mesh, Vector3 } from "three";
-import { weapons } from "../src/client/gravity.ts";
+import { guns } from "../src/client/gravity.ts";
 import { RELOAD_MS, WeaponModel } from "../src/client/weaponModels.ts";
 
-it.each(weapons)("shares %s geometry but keeps hand animations independent", weapon => {
+it.each(guns)("shares %s geometry but keeps hand animations independent", weapon => {
   const left = new WeaponModel(weapon);
   const right = new WeaponModel(weapon);
   const part = (model: WeaponModel) => model.getObjectByName("mechanism") as Mesh;

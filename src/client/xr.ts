@@ -1,3 +1,4 @@
+import { TorchModel } from "./torch.ts";
 import { WeaponModel, RELOAD_MS } from "./weaponModels.ts";
 import { Recoil, vibrate, type Kick } from "./recoil.ts";
 import { weaponBeam } from "./weaponBeam.ts";
@@ -97,7 +98,7 @@ interface ControllerState {
   grabDistance: number;
   reach: number;
   position: THREE.Vector3;
-  models: WeaponModel[];
+  models: (WeaponModel | TorchModel)[];
   recoil: Recoil;
   flashUntil: number;
   reloadAt: number;
@@ -272,7 +273,7 @@ export function createXrSystem(ctx: XrContext) {
       grabDistance: 2.4,
       reach: 2.4,
       position: new THREE.Vector3(),
-      models: weapons.map(weapon => new WeaponModel(weapon)),
+      models: weapons.map(weapon => weapon === "Torch" ? new TorchModel() : new WeaponModel(weapon)),
       recoil: new Recoil(),
       flashUntil: 0, reloadAt: 0,
       lastToolAt: 0,
@@ -326,7 +327,7 @@ export function createXrSystem(ctx: XrContext) {
     const hand = state.handedness;
     if (hand === "none") return;
     const model = state.models.find(m => m.name === equipped[hand]);
-    if (model) {
+    if (model instanceof WeaponModel) {
       model.activate(kind,performance.now());
       state.recoil.kick(model,kind,gamepad(hand));
     } else pulse(state.controller);
@@ -397,7 +398,7 @@ export function createXrSystem(ctx: XrContext) {
     const {hit, direction, origin} = raycast(state.controller);
     const id = hit?.id;
     const weapon = equipped[hand];
-    if (state.handedness !== hand) return;
+    if (state.handedness !== hand || weapon === "Torch") return;
     const pickup = pressed(hand, "squeeze") || weapon === "Gravity";
     if (weapon && pickup) {
       ctx.effect("gravity", worldPoint(origin));
@@ -654,8 +655,8 @@ export function createXrSystem(ctx: XrContext) {
       g.font = "bold 40px sans-serif";
       g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,318);
       g.font = "30px sans-serif";
-      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Unequip  •  Return to bare-hand pickup",
-       "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,395+i*62));
+      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Torch  •  Always lit while equipped", "Unequip  •  Return to bare-hand pickup",
+       "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,366+i*54));
     }
     const summary = vrBindingSummary(vrConfig);
     lastSummary = summary.join("|");
@@ -1072,7 +1073,7 @@ export function createXrSystem(ctx: XrContext) {
       state.recoil.update(dt);
       const flash = performance.now()<state.flashUntil;
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);
-      const aiming = Boolean(hand && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
+      const aiming = Boolean(hand && equipped[hand] !== "Torch" && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
       const building = hand === "right" && !equipped.right && ctx.getMode() === "building" && ctx.getTool() !== "select";
       const showRay = aiming && (building || flash || state.grabId !== null || state.selecting || state.squeezing || Boolean(hit?.id));
       state.ray.visible = menuOpen ? hand === "right" : showRay && !tether;
@@ -1115,5 +1116,7 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   drawMenu();
-  return { update, controllers, setVrConfig };
+  const torches = controllers.map(c => c.models.find(m => m instanceof TorchModel)!);
+  const manipulating=(id:string)=>pending.has(id) || flights.has(id) || controllers.some(c=>c.grabId===id);
+  return { update, controllers, torches, setVrConfig, manipulating };
 }

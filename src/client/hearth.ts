@@ -100,7 +100,7 @@ function hearthBed() {
 
 // Plumes, embers and smoke have separate trajectories in world space. Each
 // eye expands the particles in its own view plane, without a post-process.
-function combustion() {
+export function combustion() {
   const geometry = new T.InstancedBufferGeometry();
   const quad = new T.PlaneGeometry(2, 2);
   geometry.index = quad.index;
@@ -136,7 +136,7 @@ function combustion() {
         }
         vec4 centre=modelViewMatrix*vec4(p,1.);
         v=position.xy;
-        centre.xy+=v*size;
+        centre.xy+=v*size*length(modelViewMatrix[0].xyz);
         gl_Position=projectionMatrix*centre;
       }`,
     fragmentShader: `

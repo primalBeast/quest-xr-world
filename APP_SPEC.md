@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.42**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.43**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.42`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.43`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -105,6 +105,9 @@ src/client/christmasTree.ts
 src/client/festiveFigures.ts
 src/client/rowan.ts
 src/client/hearth.ts
+src/client/torch.ts
+src/client/greyAlien.ts
+src/shared/runner.ts
 src/client/composite.ts
 src/client/transporter.ts
 src/client/debris.ts
@@ -142,7 +145,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.42"
+APP_VERSION = "0.5.43"
 SCHEMA_VERSION = 1
 ```
 
@@ -304,10 +307,12 @@ On preset `starter-island` only:
 - Seed missing stalls in existing Starter Island saves without moving existing objects. Each booth and its display form one movable cabin physics body with four breakable corner posts at local X ±1.46 and Z ±0.83. Retain moved positions, damage and destruction across reloads. Reset Island restores booths. No shopping or inventory system is implied.
 - Render local snow with one GPU point field of 3,400 flakes, rising to 5,200 during snow flurries and rainstorms. Vary drift with wind, wrap trajectories, soften edges, fade near the eyes and replace ordinary sky precipitation within 30 m of the village. Flakes ignore controller rays.
 - Use world-space terrain UVs and a 1,536-square single-channel bootprint mask spanning 56 m. On grounded snow within 27 m, alternate feet at 0.55 m intervals with 0.106 m lateral offsets. Skip glides, airborne segments and jumps over 1 m per frame. Within 70 m, fresh snow fills prints over about a minute and accumulates over 100 seconds, 2.5 times faster in flurries and rainstorms. Visually raise snow by up to 5.9 cm on terrain and 7.5 cm on market roofs. Preserve terrain physics and saved coordinates. Keep snow state local through chunk rebuilds and clear on reload or world change.
+- Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A new placement stops the run. Keep moved and destroyed states across reloads.
+- Follow the shared closed Catmull-Rom route around the cottages and through the market at 3.15 m/s using Unix time. Use the moving position for blast distances. Clear procedural trees along the route, follow terrain, articulate knees and feet at 1.7 strides per second, suspend during VR manipulation and hide the running model beyond 75 m from the village centre.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
 - A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
 - Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
-- Stable object ids: `xmas-market-0…3`, `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
+- Stable object ids: `xmas-grey`, `xmas-market-0…3`, `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
 
 ### Grounding invariant
 
@@ -445,7 +450,9 @@ Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity
 
 A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Menu and rotation feedback use a 0.35 pulse for 30 ms.
 
-Build the four controller models in `src/client/weaponModels.ts` along local −Z. Merge vertex-coloured parts by rigid assembly. Share geometry between hands and keep transforms independent. Each visible model uses at most ten meshes and fewer than 5,000 triangles. Include ribbed grips, machined collars, vents and a rear dial with luminous markings and a moving needle.
+The Torch has a tapered wooden handle, brass and iron bands, a glowing core, 24 animated flame and spark particles and a warm, shadowless point light with 8 m range and flicker around 10 candela. Keep the flame upright as the controller turns. Light automatically in either or both hands until switched or unequipped. Suppress shooting and pickup on Torch trigger presses while retaining menu selection.
+
+Build the four gun models in `src/client/weaponModels.ts` along local −Z. Merge vertex-coloured parts by rigid assembly. Share geometry between hands and keep transforms independent. Each visible model uses at most ten meshes and fewer than 5,000 triangles. Include ribbed grips, machined collars, vents and a rear dial with luminous markings and a moving needle.
 
 - Gravity opens three hinged claws to meet the tendrils at 44 mm radius, 365 mm forward. Spin the collar faster while carrying or assisting rotation.
 - Pulse cycles its top slide over 195 ms. Igniter spins and retracts a brass heat shield around the glowing core, with a 260 ms spin decay.
@@ -517,7 +524,7 @@ Selection:
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching worlds.
 - Choosing a tool clears right-hand equipment. Non-Select tools enter Building mode. After Y closes the menu, the bare right trigger over terrain applies the selected building tool once per press. Speak targets world coordinates. Object hits retain grab and selection behaviour.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds, Weapons.
-- Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores, travelling spiral filaments and endpoint flares fixed to the shot path for 180 ms. Expand a fading impact ring over 280 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
+- Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Torch, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores, travelling spiral filaments and endpoint flares fixed to the shot path for 180 ms. Expand a fading impact ring over 280 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
 - Footer lists the live binding summary.
 
 The menu must face the eyes at opening when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
@@ -580,6 +587,8 @@ Third-person local avatar is a realistic clothed person about 1.78 m tall: skin,
 Each browser keeps a `clientId` in `sessionStorage` key `qxr-client`. Pose posts include `clientId`, device label (`Quest 3`, `iPad`, `iPhone`, or `Desktop`), and accent. Presence rows expire after 25 seconds. Revision responses include peers except the caller's own `clientId`. Status bar shows how many people are here.
 
 ### Audio
+
+Use one mono crackle.mp3 loop for four independent hearth sources and two quieter handheld sources. Stagger playback offsets and rates, follow world position at 20 Hz, fade distant fires between 15 and 22 m and stop on removal, mute or unequip.
 
 Spatial audio master gain `0.18`. Wind noise lowpassed at 420 Hz. Water bandpassed at 900 Hz near flow. Interaction pings. Listener follows the player. Mute toggles master gain to 0. Unlock audio on VR and MR entry. Preload six mono MP3 effects for Gravity, Pulse, Igniter, launches, rocket impacts and destruction. Spatialize from world coordinates using headset yaw and height, cap playback at 12 simultaneous effects and play break sounds on new support damage or destruction within the same world.
 
@@ -986,10 +995,11 @@ The rebuild is complete only when all of the following are true:
 13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
-16. Typecheck, tests, and production build pass.
+16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
+17. Typecheck, tests, and production build pass.
 
 ---
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.42`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.43`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
