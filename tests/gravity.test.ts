@@ -95,6 +95,10 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     // Session enumeration may differ from Three's controller slots after reconnect.
     inputSources.reverse();
     const pad = (i:number)=>inputSources[1-i].gamepad;
+    tick();
+    for (const { controller } of system.controllers) {
+      expect(controller.getObjectByName("Gravity")?.visible).toBe(true);
+    }
     for (let i=0;i<2;i++) {
       pad(i).buttons[0].pressed=true;
       for(let frame=0;frame<120;frame++) tick();
@@ -138,6 +142,8 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(applyForce).not.toHaveBeenCalled();
     expect(system.controllers[0].controller.getObjectByName("Pulse")?.visible).toBe(true);
     expect(right.getObjectByName("Pulse")?.visible).toBe(false);
+    expect(right.getObjectByName("Gravity")?.visible).toBe(true);
+    expect(system.controllers[0].controller.getObjectByName("Gravity")?.visible).toBe(false);
     click(0,0);
     expect(applyForce).not.toHaveBeenCalled();
     writable=true;

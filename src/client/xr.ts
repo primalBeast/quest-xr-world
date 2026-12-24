@@ -186,7 +186,7 @@ export function createXrSystem(ctx: XrContext) {
   let menuOpen = false;
   let menuMessage = "";
   const readOnly = "Read-only • Builder access required to change the world";
-  const equipped: Record<VrHand, Weapon | null> = { left: null, right: null };
+  const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
   let page: "main" | "weapons" | "hands" = "main";
   let choice: Weapon | null = null;
   function buttons(): readonly string[] {

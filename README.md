@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.36**
+Current version: **0.5.37**
 
 ## What you get
 
@@ -52,7 +52,7 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
 - With world edit access, aim either controller at a world object within 14 m and hold the trigger to pull it in. Push that hand’s stick forward to extend reach or back to pull closer. Release gently to save its position, even in midair.
 - Flick and release to throw, or squeeze the grip while holding to launch straight ahead. Impacts damage both objects. An empty grip interacts with doors and switches.
-- Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse blasts and Igniter heats the target on trigger press. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
+- Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse blasts and Igniter heats the target on trigger press. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
 - Fire the **Rocket Launcher** with the equipped trigger. Rockets explode on contact with terrain or objects, with damage falling off over 7 m. Each hand reloads in 0.85 seconds.
 - Aim Pulse at the corner posts of a cabin, village cottage or dock. Break two posts along the same edge to bring that side down. A nearby rocket can take out multiple supports. Reset Island repairs structures and restores vegetation.
 - Quest 3 Y: show or hide the stationary menu three metres ahead. Aim with the right controller and use its trigger to select, including Exit VR. Checkmarks show the current mode, tool and Grid Snap setting.
