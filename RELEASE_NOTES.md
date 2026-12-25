@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.60 — 2026-12-25
+
+- Carve now only cuts or fills the terrain surface under the pointer. Deep cuts, slopes, and hills no longer spawn tunnel cylinders.
+- Pushing the right stick while holding the trigger carves deeper. Pulling the stick back fills the cut. Desktop click carves and Shift+click fills. Existing saved tunnel meshes are cleared.
+
 ## v0.5.59 — 2026-12-25
 
 - Visit Christmas Café Island from Worlds on desktop or Quest. Arrive at dusk in falling snow, facing Holly Lane. Christmas Island remains a separate destination.

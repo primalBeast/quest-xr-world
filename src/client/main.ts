@@ -36,8 +36,6 @@ import {
   type WorldState,
 } from "../shared/schema.ts";
 import { locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
-import { carveTunnel, hillside, nearTunnelMouth, tunnelFloorAt } from "../shared/carve.ts";
-import type { Tunnel } from "../shared/schema.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -195,7 +193,6 @@ const envRT = pmrem.fromScene(scene, 0.04);
 scene.environment = envRT.texture;
 
 const terrainGroup = new THREE.Group();
-const tunnelGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
@@ -206,7 +203,7 @@ ocean.receiveShadow = false;
 ocean.castShadow = false;
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
-scene.add(arcade, terrainGroup, tunnelGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+scene.add(arcade, terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
 const debrisField = new DebrisField();
 scene.add(debrisField.group);
@@ -478,7 +475,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     selectedId = null;
     $("mall-help").textContent = "Select an exhibit or its sign. Switch worlds and use Place to make a copy.";
   }
-  state = next;
+  state = { ...next, tunnels: [] };
   terrainMaterial.userData.laneEnabled.value=next.biomeRules.preset==="starter-island";
   syncArcade(next);
   $("mall-help").hidden = next.biomeRules.preset !== "object-mall";
@@ -486,7 +483,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
-  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.biomeRules.seed !== next.biomeRules.seed || terrainSignature(previous.terrainChunks) !== terrainSignature(next.terrainChunks) || JSON.stringify(previous.tunnels ?? []) !== JSON.stringify(next.tunnels ?? []);
+  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.biomeRules.seed !== next.biomeRules.seed || terrainSignature(previous.terrainChunks) !== terrainSignature(next.terrainChunks);
   if (hot && !arriving && previous) hotSyncObjects(next);
   else {
     worldReady = false;
@@ -503,7 +500,6 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   if (!hot || terrainChanged) {
     rebuildWater();
     refreshChunks(true);
-    syncTunnels();
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
   }
@@ -710,7 +706,7 @@ function refreshChunks(force = false) {
         terrainGroup.remove(existing);
         existing.geometry.dispose();
       }
-      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z, state.tunnels ?? []);
+      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z);
       const mesh = new THREE.Mesh(geometry, terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -730,21 +726,6 @@ function refreshChunks(force = false) {
     }
   }
   rebuildVegetation();
-}
-
-function syncTunnels() {
-  tunnelGroup.clear();
-  const material = new THREE.MeshStandardMaterial({ color: "#6d645c", roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide });
-  for (const tunnel of state?.tunnels ?? []) {
-    const start = new THREE.Vector3(tunnel.ax - origin.x, tunnel.ay, tunnel.az - origin.z);
-    const end = new THREE.Vector3(tunnel.bx - origin.x, tunnel.by, tunnel.bz - origin.z);
-    const length = start.distanceTo(end);
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(tunnel.radius, tunnel.radius, Math.max(0.4, length), 14, 1, true), material);
-    mesh.position.copy(start).add(end).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
-    mesh.receiveShadow = true;
-    tunnelGroup.add(mesh);
-  }
 }
 
 function rebuildVegetation() {
@@ -1140,13 +1121,9 @@ function meshHeightAt(x: number, z: number) {
   return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
 }
 
-function groundY(x: number, z: number, currentY = player.y) {
+function groundY(x: number, z: number, _currentY = player.y) {
   if (!state) return 0;
-  const surface = Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
-  const floor = tunnelFloorAt(state.tunnels, x, z);
-  if (floor == null) return surface;
-  if (nearTunnelMouth(state.tunnels, x, z) || (currentY < surface - 0.7 && currentY > floor - 1.4)) return floor;
-  return surface;
+  return Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
 }
 
 function standOnGround() {
@@ -1340,24 +1317,8 @@ let carveAim = { y: 0, dx: 0, dy: -0.2, dz: 1, fill: false };
 let strokeLive = false;
 const pendingStroke: Array<{ x: number; y: number; z: number; amount: number; mode: string; dx: number; dy: number; dz: number }> = [];
 
-let tunnelStamp = "";
-
 function patchSculpt(x: number, z: number) {
   if (!state) return;
-  const nextStamp = JSON.stringify(state.tunnels ?? []);
-  if (nextStamp !== tunnelStamp) {
-    tunnelStamp = nextStamp;
-    for (const mesh of [...chunks.values()]) {
-      const cx = Number(mesh.userData.chunkX);
-      const cz = Number(mesh.userData.chunkZ);
-      if (x + 10 < cx * CHUNK_SIZE || x - 10 > cx * CHUNK_SIZE + CHUNK_SIZE || z + 10 < cz * CHUNK_SIZE || z - 10 > cz * CHUNK_SIZE + CHUNK_SIZE) continue;
-      terrainGroup.remove(mesh);
-      mesh.geometry.dispose();
-      chunks.delete(`${cx},${cz}`);
-    }
-    refreshChunks(false);
-    syncTunnels();
-  }
   const brush = { x, z, radius: 8 };
   for (const mesh of chunks.values()) {
     const cx = Number(mesh.userData.chunkX) * CHUNK_SIZE;
@@ -1413,7 +1374,6 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z);
   else {
     refreshChunks(true);
-    syncTunnels();
   }
   if (modeName === "place") hotSyncObjects(merged);
   if (modeName === "water") {

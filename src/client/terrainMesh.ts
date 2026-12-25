@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type TerrainChunkDelta, type Tunnel } from "../shared/schema.ts";
+import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type TerrainChunkDelta } from "../shared/schema.ts";
 import { biomeAt, biomeColor, sampleHeight } from "../shared/terrain.ts";
-import { insideTunnel } from "../shared/carve.ts";
 
 export function lodResolution(distanceChunks: number): number {
   if (distanceChunks <= 2) return CHUNK_RES;
@@ -17,7 +16,6 @@ export function buildChunkGeometry(
   resolution: number,
   originX: number,
   originZ: number,
-  tunnels: Tunnel[] = [],
 ): THREE.BufferGeometry {
   const verts = resolution + 1;
   const positions = new Float32Array(verts * verts * 3);
@@ -68,14 +66,7 @@ export function buildChunkGeometry(
       const b = a + 1;
       const c = a + verts;
       const d = c + 1;
-      const cx = (positions[a * 3] + positions[c * 3] + positions[b * 3]) / 3 + originX;
-      const cy = (positions[a * 3 + 1] + positions[c * 3 + 1] + positions[b * 3 + 1]) / 3;
-      const cz = (positions[a * 3 + 2] + positions[c * 3 + 2] + positions[b * 3 + 2]) / 3 + originZ;
-      if (!insideTunnel(tunnels, cx, cy, cz)) indices.push(a, c, b);
-      const dx = (positions[b * 3] + positions[c * 3] + positions[d * 3]) / 3 + originX;
-      const dy = (positions[b * 3 + 1] + positions[c * 3 + 1] + positions[d * 3 + 1]) / 3;
-      const dz = (positions[b * 3 + 2] + positions[c * 3 + 2] + positions[d * 3 + 2]) / 3 + originZ;
-      if (!insideTunnel(tunnels, dx, dy, dz)) indices.push(b, c, d);
+      indices.push(a, c, b, b, c, d);
     }
   }
 

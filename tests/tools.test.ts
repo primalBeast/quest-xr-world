@@ -14,6 +14,10 @@ it("names the control for every building tool on desktop and in VR", () => {
   expect(toolHint("raise", "vr")).toMatch(/hold trigger/i);
   expect(toolHint("raise", "vr")).toMatch(/right stick/i);
   expect(toolHint("raise", "desktop")).toMatch(/Raise\/Lower/);
+  expect(toolHint("carve", "vr")).toMatch(/carve valleys/i);
+  expect(toolHint("carve", "desktop")).toMatch(/valleys, canyons, or river beds/i);
+  expect(toolHint("carve", "vr")).not.toMatch(/tunnel|cylinder|hill/i);
+  expect(toolHint("carve", "desktop")).not.toMatch(/tunnel|cylinder|hill/i);
 });
 
 it("aims a building tool at the ground even when the ray hits an object first", () => {

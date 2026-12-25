@@ -3,7 +3,6 @@ import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } 
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
-import { carveTunnel, hillside } from "../shared/carve.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
@@ -122,7 +121,7 @@ export class WorldEngine {
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
     this.portalAway = new Set(JSON.parse(metaMap.get("portalAway") ?? "[]"));
     this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
-    this.tunnels = metaMap.get("tunnels") ? JSON.parse(metaMap.get("tunnels")!) as Tunnel[] : [];
+    this.tunnels = [];
 
     this.templates.clear();
     for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
@@ -165,7 +164,8 @@ export class WorldEngine {
     this.ensureCompositeTemplate();
     const addedFigures = this.ensureFestiveFigures();
     const addedActors = this.ensureVillageActors();
-    if (this.installDesigns() || addedActors || addedFigures) this.persistAll();
+    const leftoverTunnels = (metaMap.get("tunnels") ?? "[]") !== "[]";
+    if (this.installDesigns() || addedActors || addedFigures || leftoverTunnels) this.persistAll();
     this.loadAccess();
   }
 
@@ -390,7 +390,7 @@ export class WorldEngine {
       landmarks: [...this.landmarks.values()],
       waterSources: [...this.waterSources.values()],
       terrainChunks: [...this.terrain.values()],
-      tunnels: this.tunnels.map((tunnel) => ({ ...tunnel })),
+      tunnels: [],
       buildRequests: [...this.buildRequests.values()],
       destroyedVeg: [...this.destroyedVeg],
       portalAway: [...this.portalAway],
@@ -598,7 +598,7 @@ export class WorldEngine {
     this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
     this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
     this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
-    this.tunnels = (state.tunnels ?? []).map((tunnel) => ({ ...tunnel }));
+    this.tunnels = [];
     this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
@@ -662,7 +662,7 @@ export class WorldEngine {
       );
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "tunnels",
-        JSON.stringify(this.tunnels),
+        "[]",
       );
     });
     tx();
@@ -940,16 +940,11 @@ export class WorldEngine {
   carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
     const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
     const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
-    const direction = { x: Number(input.dx ?? 0), y: Number(input.dy ?? 0), z: Number(input.dz ?? 1) };
-    const heightAt = (x: number, z: number) => sampleHeight(x, z, this.biomeRules, this.terrain);
     return this.mutate(() => {
-      if (hillside(heightAt, point.x, point.z, direction.x, direction.z) || this.tunnels.some((tunnel) => Math.hypot(point.x - tunnel.ax, point.z - tunnel.az) < 8 || Math.hypot(point.x - tunnel.bx, point.z - tunnel.bz) < 8)) {
-        this.tunnels = carveTunnel(this.tunnels, { x: point.x, y: point.y || heightAt(point.x, point.z), z: point.z }, direction, amount, input.fill === true);
-        return { chunks: [], tunnels: this.tunnels };
-      }
+      this.tunnels = [];
       const chunks = sculptAt(this.terrain, point.x, point.z, 6, amount, input.fill ? "raise" : "lower", this.biomeRules);
       this.compactTerrain();
-      return { chunks, tunnels: this.tunnels };
+      return { chunks, tunnels: [] };
     });
   }
 
