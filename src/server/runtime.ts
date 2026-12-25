@@ -371,10 +371,11 @@ async function hydrateFromPostgres(): Promise<void> {
   }
   const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
   const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
+  let upgradedIsland = false;
   let restored = false;
   if (imported?.worlds?.length) {
     try {
-      library.importCatalog(imported);
+      upgradedIsland = library.importCatalog(imported);
       restored = true;
     } catch (error) {
       console.error("[hydrate] catalog import failed", error);
@@ -383,7 +384,7 @@ async function hydrateFromPostgres(): Promise<void> {
   if (!restored && main) {
     try {
       const recoveredId = typeof main.worldId === "string" && main.worldId ? main.worldId : "starter-island";
-      library.importCatalog({
+      upgradedIsland = library.importCatalog({
         activeId: recoveredId,
         worlds: [{
           id: recoveredId,
@@ -415,14 +416,16 @@ async function hydrateFromPostgres(): Promise<void> {
   } catch (error) {
     console.error("[hydrate] controller config load failed", error);
   }
-  if (!main) await persistPostgres();
+  if (!main || upgradedIsland) await persistPostgres();
   lastBlobStamp = await blobStamp();
   lastHydrateAt = Date.now();
 }
 
 async function persistPostgres(): Promise<void> {
   if (!usingPostgres()) return;
-  const payload = JSON.stringify(world.getState());
+  const active=world.getState();
+  if (active.worldId==="starter-island") active.christmasRepair50=true;
+  const payload = JSON.stringify(active);
   await sql(
     "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
     ["main", payload],
@@ -735,6 +738,15 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     if (preset !== "starter-island" && preset !== "object-mall") {
       json(res, 400, { error: "Unknown destination" });
       return true;
+    }
+    if (url.searchParams.get("saved")==="1") {
+      if (!(await requireOwner(req,res))) return true;
+      await refreshWorldIfStale();
+      const card=library.destinationCard(preset);
+      if (card) {
+        json(res,200,publicWorldState(library.preview(card.id),false));
+        return true;
+      }
     }
     if (!playScenes.has(preset)) {
       const scene = new WorldEngine(createMemoryStore());

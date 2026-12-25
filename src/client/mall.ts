@@ -4,22 +4,22 @@ import type { WorldState } from "../shared/schema.ts";
 
 // The arcade is scenery. Only the saved exhibits participate in pickup and editing.
 export const arcade = new T.Group();
-let signature = "";
-export function syncArcade(state:WorldState) {
+const signatures = new WeakMap<T.Group,string>();
+export function syncArcade(state:WorldState, group=arcade, endZ=Infinity) {
   const aisles = state.biomeRules.preset==="object-mall" ? layout(state.templates) : [];
   const key = JSON.stringify(aisles.map(a=>a.bays.map(b=>[b.item.id,b.item.name])));
-  if (key===signature) return;
-  signature=key;
-  arcade.traverse(o=>{
+  if (key===signatures.get(group)) return;
+  signatures.set(group,key);
+  group.traverse(o=>{
     if (!(o instanceof T.Mesh)) return;
     if (o instanceof T.InstancedMesh) o.dispose();
     o.material.map?.dispose();
     o.material.dispose();
     o.geometry.dispose();
   });
-  arcade.clear();
+  group.clear();
   if (!aisles.length) return;
-  const end=aisles.at(-1)!.bays.at(-1)!.z+5;
+  const end=Math.min(endZ,aisles.at(-1)!.bays.at(-1)!.z+5);
   const batches=new Map<number,T.Matrix4[]>();
   function beam(color:number,x:number,y:number,z:number,w:number,h:number,d:number,angle=0) {
     const m=new T.Matrix4().makeRotationZ(angle).scale(new T.Vector3(w,h,d)).setPosition(x,y,z);
@@ -41,7 +41,7 @@ export function syncArcade(state:WorldState) {
     map.colorSpace=T.SRGBColorSpace;
     const sign=new T.Mesh(new T.PlaneGeometry(width,width/4),new T.MeshBasicMaterial({map,toneMapped:false}));
     sign.position.set(x,y,z); sign.rotation.y=yaw;
-    arcade.add(sign);
+    group.add(sign);
     return sign;
   }
   const length=end-2, center=2+length/2;
@@ -64,6 +64,7 @@ export function syncArcade(state:WorldState) {
     }
   }
   aisles.forEach(({name,start,bays},i)=>{
+    if (start>end) return;
     const z=start-4.5;
     beam(slate,0,5.3,z,22,.22,.25);
     beam(brass,0,5.15,z,22,.08,.26);
@@ -71,6 +72,7 @@ export function syncArcade(state:WorldState) {
     plaque(name,"Object Mall   /   "+number,0,4.4,z-.16,6,Math.PI);
     plaque(name,"Object Mall   /   "+number,0,4.4,z+.16,6,0);
     for (const bay of bays) {
+      if (bay.z>end) continue;
       const side=Math.sign(bay.x);
       beam(0x344e5b,side*6.8,.016,bay.z,8,.014,8.6);
       beam(mint,side*2.82,.029,bay.z,.04,.014,8.6);
@@ -85,6 +87,6 @@ export function syncArcade(state:WorldState) {
         ...(color===0x87d5ea ? {transparent:true,opacity:.19,depthWrite:false,side:T.DoubleSide} : {})});
     const mesh=new T.InstancedMesh(new T.BoxGeometry(),material,matrices.length);
     matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));
-    arcade.add(mesh);
+    group.add(mesh);
   }
 }

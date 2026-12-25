@@ -1,3 +1,4 @@
+import { repairChristmas } from "../shared/islandRepair.ts";
 import { destinations, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import { createId, nowIso } from "../shared/ids.ts";
 import type { WorldPresetId, WorldState } from "../shared/schema.ts";
@@ -36,6 +37,15 @@ export class WorldLibrary {
     this.syncDesigns();
   }
 
+  private upgradeIsland() {
+    const row=this.row(STARTER_WORLD_ID);
+    if (!row || row.preset!=="starter-island") return false;
+    const state=JSON.parse(row.payload) as WorldState;
+    if (!repairChristmas(state)) return false;
+    this.writeRecord(row.id,row.name,"starter-island",state,row.thumbnail);
+    return true;
+  }
+
   private clearHistory() {
     this.db.prepare("delete from undo_log").run();
     this.db.prepare("delete from redo_log").run();
@@ -49,12 +59,14 @@ export class WorldLibrary {
       const id = STARTER_WORLD_ID;
       const state = this.world.getState();
       state.worldId = id;
+      if (repairChristmas(state)) this.world.restoreFromState(state);
       this.writeRecord(id, "Starter Island", (this.world.biomeRules.preset ?? "starter-island") as WorldPresetId, state, null);
       this.activeId = id;
       this.setMeta("activeWorldId", id);
       this.world.worldId = id;
       return;
     }
+    this.upgradeIsland();
     this.activeId = this.meta("activeWorldId") || (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
     const row = this.row(this.activeId);
     if (row) this.load(row);
@@ -119,11 +131,15 @@ export class WorldLibrary {
     return this.list().find((item) => item.id === id)!;
   }
 
+  destinationCard(destination:Destination) {
+    const matches=this.list().filter(w=>w.preset===destination).sort((a,b)=>a.id.localeCompare(b.id));
+    return matches.find(w=>w.id===STARTER_WORLD_ID) ?? matches[0];
+  }
+
   travel(destination:Destination,from:string,carry:PortalGrip[]=[]):WorldState {
     if (this.activeId!==from) throw new Error("World changed. Choose your destination again.");
     if (destination!=="starter-island" && destination!=="object-mall") throw new Error("Unknown destination");
-    const matches=this.list().filter(w=>w.preset===destination).sort((a,b)=>a.id.localeCompare(b.id));
-    const target=matches.find(w=>w.id===STARTER_WORLD_ID) ?? matches[0];
+    const target=this.destinationCard(destination);
     if (!Array.isArray(carry) || carry.length>2) throw new Error("Invalid portal grips");
     if (carry.length) {
       if (portalTarget(this.world.biomeRules.preset)!==destination || target?.id===from) throw new Error("Invalid portal destination");
@@ -235,7 +251,7 @@ export class WorldLibrary {
     };
   }
 
-  importCatalog(catalog: { activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): void {
+  importCatalog(catalog: { activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): boolean {
     const worlds = Array.isArray(catalog.worlds) ? catalog.worlds : [];
     if (!worlds.length) throw new Error("catalog has no worlds");
     this.db.prepare("delete from saved_worlds").run();
@@ -260,12 +276,14 @@ export class WorldLibrary {
       imported += 1;
     }
     if (!imported) throw new Error("catalog worlds could not be imported");
+    const upgraded = this.upgradeIsland();
     const activeId = catalog.activeId && this.row(catalog.activeId) ? catalog.activeId : (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
     this.activeId = activeId;
     this.setMeta("activeWorldId", activeId);
     const row = this.row(activeId);
     if (row) this.load(row);
     this.world.repairStarterIsland();
+    return upgraded;
   }
 
   private row(id: string) {
@@ -278,6 +296,7 @@ export class WorldLibrary {
     state.worldId = id;
     state.worldName = name;
     state.startPreset = preset;
+    if (id===STARTER_WORLD_ID) state.christmasRepair50=true;
     this.db.prepare(
       "insert into saved_worlds(id, name, preset, updated_at, thumbnail, payload) values (?, ?, ?, ?, ?, ?) on conflict(id) do update set name = excluded.name, preset = excluded.preset, updated_at = excluded.updated_at, thumbnail = excluded.thumbnail, payload = excluded.payload",
     ).run(id, name, preset, nowIso(), thumbnail, JSON.stringify(state));

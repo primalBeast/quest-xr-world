@@ -139,6 +139,7 @@ export interface WorldState {
   buildRequests: BuildRequest[];
   destroyedVeg?: string[];
   portalAway?: string[];
+  christmasRepair50?: boolean;
 }
 
 export const CHUNK_SIZE = 32;

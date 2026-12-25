@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.50 — 2026-12-25
+
+- Look through either portal to see the opposite spawn. The view shifts with your head or desktop camera. Both doors stay usable while the view loads.
+- Repair old damage on Christmas Island once, including destroyed objects, vegetation, fires caused by weapons and broken structural supports. The upgrade preserves placements, objects carried away and damage on other islands. New damage still persists under the usual save rules.
+
 ## v0.5.49 — 2026-12-25
 
 - Everyone can walk through the spawn portals and select Starter Island or Object Mall in VR and desktop Worlds. The desktop dialog opens immediately, even without saved-world access. Owners can click a saved world’s name to enter it.

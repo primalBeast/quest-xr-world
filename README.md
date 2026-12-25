@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.49**
+Current version: **0.5.50**
 
 ## What you get
 
@@ -77,9 +77,15 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
 
+### Christmas Island repair in v0.5.50
+
+The upgrade repairs damaged and destroyed objects on Christmas Island in the original Starter Island save once. It clears old fire and structural damage and brings back destroyed vegetation. It preserves placements, leaves objects carried to the mall there and keeps damage elsewhere. Browser visitors also get a one-time repair of damage stored in their tab. New damage works normally.
+
 ### Spawn portals and world switching
 
 Look diagonally ahead and to your left at spawn for a glowing arch. Walk through the teal door on Starter Island to visit the Object Mall. Walk through the gold door in the mall to return. The Street map labels each portal. Your arrival point is clear of the door and the main aisle stays open.
+
+Look through the arch before crossing. Lean to either side to see more of the mall aisle or the island shore. The view uses the destination’s spawn area and follows your head or desktop camera. Its glowing surface remains visible while the scene loads. You can still cross if the preview is unavailable.
 
 - On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Owners can also click a saved world’s name or **Open** to enter it. Click its image for a preview.
 - On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** alternates between the two destinations in solo play and cycles saved worlds for owners. The menu closes on arrival.

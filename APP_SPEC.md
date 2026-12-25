@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.49**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.50**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.49`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.50`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -91,6 +91,8 @@ src/shared/templates.ts
 src/shared/catalog.ts
 src/shared/portal.ts
 src/client/portal.ts
+src/client/portalView.ts
+src/shared/islandRepair.ts
 src/client/playTravel.ts
 src/client/catalogModels.ts
 src/client/mall.ts
@@ -152,7 +154,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.49"
+APP_VERSION = "0.5.50"
 SCHEMA_VERSION = 1
 ```
 
@@ -341,6 +343,8 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 - Both desktop Worlds and VR Y → Worlds offer direct Starter Island and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
 - During the first upgrade of each Starter Island and Object Mall save, add a `spawn-portal` landmark three metres along each positive X and Z axis from spawn. Move only obstructing objects to clear, dry ground with the same terrain-relative elevation. Preserve IDs, rotations, damage and unrelated placements. Keep generated vegetation off the approach. The landmark records that migration is complete.
 - Draw a two-sided, brass-trimmed arch with a glowing animated surface and destination label. Teal leads to the mall and gold to the island. Use a 45-degree yaw, a 2.16 m wide passage and a 0.96 m deep trigger. Every player can activate it. Arm outside the door, suppress repeated requests and let the straight aisle bypass the trigger.
+- Render a live 320 × 544 view of the opposite spawn inside the arch. Resolve the owner’s actual saved destination with the same selection logic as travel. For solo players use the cached destination when present, otherwise the built-in preset. Load scene data on approach. Never open the save or change the active world to preview it.
+- Share the real arcade, landscape, ocean, vegetation and object builders. Render nearby intact props, animated models and current lighting in a separate scene. Use a head-relative off-axis camera from either side, a single texture for both eyes, an 18 m cutoff and caps of 18 updates per second in XR and 30 on desktop. Restore the prior render target and XR flag even on errors. Keep the animated rim, fallback surface and trigger independent of preview availability. Release preview resources on arrival.
 - When a player enters the doorway in XR, capture each Gravity gun’s held ID, pivot offset from the player and rotation. Rotate both the pose and the grip offset into the destination heading. Preserve the original hand and reach. Pause grip simulation during travel, clear stale throw velocity, then reattach before processing trigger release. A release in transit falls on the destination side. Ordinary menu travel does not transport objects.
 - Accept at most two unique grips on travel to the opposite preset. For shared travel resolve the objects from server state, promote procedural vegetation, remove world-local anchors and preserve identity, scale, health, parts and edits. Validate the entire transfer in a staged world before writing both saves together and announcing arrival. Reject stale movement writes. Store absent IDs in optional schema-1 `portalAway` so vegetation, exhibits and village structures are not regenerated. Clear those markers on return. Render transferred village decor with its corresponding catalogue model and authored yaw.
 - Position players at spawn before building destination chunks, reset the floating origin, clear transient movement and debris, and compensate for the tracked headset offset. Close the VR menu and clear teleport and jump state. Handle HTTP, WebSocket and polling arrivals consistently. Discard stale poll responses and keep the selected template.
@@ -887,6 +891,7 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | POST | `/api/landmarks` | writer | landmarks |
 | POST | `/api/physics/force`, `/api/physics/explode`, `/api/physics/restore` | writer | physics |
 | GET | `/api/play/preset?destination=…` | public | Generated Starter Island or Object Mall only, independent of saved worlds |
+| GET | `/api/play/preset?destination=…&saved=1` | owner | Saved portal destination without build requests, or the generated preset on first visit |
 | POST | `/api/worlds/travel` | owner | Open or create Starter Island or Object Mall using `from`, `destination` and optional `carry` entries with ID, offset and quaternion |
 | POST | `/api/worlds/thumbnail` | writer | thumbnail |
 | POST | `/api/worlds`, `/open`, `/close`, `/rename`, `/duplicate`, `/delete` | owner | library |
@@ -938,6 +943,8 @@ Owner share links can mint visitor or cobuilder invites. A random first visitor 
 - `player_presence`
 
 Published hosting must use Postgres. The app filesystem is ephemeral.
+
+The v0.5.50 upgrade marks the original Starter Island save with optional schema-1 `christmasRepair50`. On first migration or catalog import, repair damage inside the Christmas Island terrain mask even when another world is active. Restore maximum health, clear burning, torch timers, lean and broken posts, and remove destroyed vegetation IDs within the mask. Retain positions, rotations, portal transfers, other islands and other saves. Apply the same one-time cleanup to visitor damage in session storage, using moved positions when present. Subsequent damage must survive reload.
 
 Hydrate order: restore `main`, then `access`, then `catalog`. If catalog import fails, synthesize a catalog from `main` or `starter-island`. If hydrate cannot restore a world, migrate a fresh starter island and persist it. Then repair the starter island preset, Christmas decor, physics props, and VR config.
 
@@ -1024,7 +1031,7 @@ The rebuild is complete only when all of the following are true:
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
 12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, one rocket, kick and drum cycle per accepted trigger press, overlapping flights and the 500 ms cooldown, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, one-foot lift at the original reach, damage-free drops and throws, skidding and tumbling and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
-13. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+13. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
@@ -1036,4 +1043,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.49`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.50`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

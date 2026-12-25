@@ -1,3 +1,4 @@
+import { PortalView } from "./portalView.ts";
 import { PlayTravel } from "./playTravel.ts";
 import { buildDoor } from "./portal.ts";
 import { enteredDoor, inApproach, portalId, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
@@ -293,7 +294,7 @@ function sceneViews(): SceneObjectView[] {
   })).filter((item) => item.id);
 }
 
-function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
+function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
   if (object.id === runnerId && object.templateId==="village-grey") {
     const patrol=onRoute(object.position);
@@ -301,7 +302,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
     mesh.userData.patrol=patrol;
     mesh.visible=true;
   }
-  mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
+  mesh.position.set(object.position.x - base.x, object.position.y, object.position.z - base.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
@@ -338,6 +339,16 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
   if (villageOnly(object) || object.props.destroyed === true) return null;
+  const mesh=propModel(object,template,lod);
+  const isNew = !knownObjects.has(object.id);
+  knownObjects.add(object.id);
+  placeMesh(object, mesh);
+  if (framed(object)) syncPosts(mesh,Number(object.props.brokenPosts ?? 0));
+  if (worldReady && isNew) beginTransporter(mesh, scene);
+  return mesh;
+}
+
+function propModel(object:WorldObject,template:WorldState["templates"][number]|undefined,lod:number) {
   const small = ["tuft","flower","pebble"].includes(object.templateId) ? details[object.templateId==="pebble" ? "rock" : object.templateId].clone() : null;
   if (small) small.position.y=object.templateId==="tuft" ? .14 : .07;
   const detail = details[object.id.split(":")[1]];
@@ -346,11 +357,6 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
     : template?.parts ? createComposite(template.parts)
     : small ? new THREE.Group().add(small)
     : catalogModel(object.templateId) ?? createProp(object, template!, maps, lod);
-  const isNew = !knownObjects.has(object.id);
-  knownObjects.add(object.id);
-  placeMesh(object, mesh);
-  if (framed(object)) syncPosts(mesh,Number(object.props.brokenPosts ?? 0));
-  if (worldReady && isNew) beginTransporter(mesh, scene);
   return mesh;
 }
 
@@ -401,6 +407,10 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     ocean.position.z=-origin.z;
     armed=false;
     arrivalTime=state ? performance.now() : -Infinity;
+    portalView?.dispose();
+    portalView=undefined;
+    previewPending=false;
+    previewRetry=0;
     if (door) scene.remove(door.root);
     door=undefined;
     gate=next.landmarks.find(mark=>mark.id===portalId)?.position;
@@ -699,7 +709,14 @@ function rebuildVegetation() {
     rebuildChristmas();
     return;
   }
-  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  const excluded=plantTrees(state,vegGroup,player,origin,deltas,gate);
+  rebuildGroundDetail(excluded);
+  rebuildChristmas();
+}
+
+function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:number;z:number},
+                    deltas:Map<string,TerrainChunkDelta>,gate?:Vec3) {
+  const { chunkX, chunkZ } = worldToChunk(center.x, center.z);
   const excluded = new Set([...state.portalAway ?? [], ...state.destroyedVeg ?? [], ...state.objects.map(o=>o.id)]);
   const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
   for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
@@ -757,11 +774,10 @@ function rebuildVegetation() {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       mesh.instanceMatrix.needsUpdate = true;
-      vegGroup.add(mesh);
+      group.add(mesh);
     });
   }
-  rebuildGroundDetail(excluded);
-  rebuildChristmas();
+  return excluded;
 }
 
 function rebuildChristmas() {
@@ -1459,6 +1475,60 @@ function visit(destination:Destination,carry:PortalGrip[]=[]) {
     }
     return next;
   });
+}
+
+let portalView:PortalView|undefined;
+let previewPending=false,previewRetry=0;
+const portalEye=new THREE.Vector3(),portalLook=new THREE.Vector3(),toDoor=new THREE.Vector3();
+
+async function preparePreview(entry:ReturnType<typeof buildDoor>) {
+  const epoch=travelEpoch;
+  previewPending=true;
+  try {
+    const url="/api/play/preset?destination="+entry.target;
+    const destination=play.preview(entry.target) ?? await (owner
+      ? api(url+"&saved=1").catch(()=>api(url))
+      : api(url));
+    if (epoch!==travelEpoch || door!==entry) return;
+    portalView=new PortalView(entry,destination,{
+      sky,sun,hemi,terrain:terrainMaterial,water:waterMaterial,trees:plantTrees,
+      model:(world,o)=>{
+        const template=world.templates.find(t=>t.id===o.templateId);
+        if (!template && o.templateId!=="custom_composite") return null;
+        const mesh=propModel(o,template,2);
+        placeMesh(o,mesh,{x:0,z:0});
+        if (framed(o)) syncPosts(mesh,Number(o.props.brokenPosts ?? 0));
+        return mesh;
+      }
+    });
+  } catch (error) {
+    previewRetry=performance.now()+10000;
+    console.warn("Portal preview unavailable",error);
+  } finally {
+    if (entry===door) previewPending=false;
+  }
+}
+
+function drawPortal(clock:number) {
+  if (!door || !gate || switching || Math.hypot(player.x-gate.x,player.z-gate.z)>18) return;
+  camera.getWorldPosition(portalEye);
+  camera.getWorldDirection(portalLook);
+  toDoor.copy(door.root.position).sub(portalEye);
+  toDoor.y+=1.6;
+  if (toDoor.dot(portalLook)<-1.5) return;
+  if (!portalView) {
+    if (!previewPending && performance.now()>=previewRetry) void preparePreview(door);
+    return;
+  }
+  door.root.worldToLocal(portalEye);
+  try {
+    portalView.draw(renderer,portalEye,clock,scene);
+  } catch (error) {
+    portalView.dispose();
+    portalView=undefined;
+    previewRetry=performance.now()+30000;
+    console.warn("Portal rendering paused",error);
+  }
 }
 
 function checkDoor(time:number) {
@@ -2552,6 +2622,7 @@ renderer.setAnimationLoop((time) => {
   animateBurns(clock);
   syncFireAudio(time);
   tickTransporters(performance.now(), scene);
+  drawPortal(clock);
   renderer.render(scene, cam);
   mapTimer += dt;
   poseTimer += dt;

@@ -8,6 +8,8 @@ export class PlayTravel {
   private scenes = new Map<Destination,WorldState>();
   get active() { return this.scenes.size > 0; }
 
+  preview(destination:Destination) { return this.scenes.get(destination); }
+
   async visit(source:WorldState, destination:Destination, carry:PortalGrip[],
               load:(preset:Destination)=>Promise<WorldState>) {
     const from = source.biomeRules.preset;

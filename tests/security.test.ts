@@ -93,7 +93,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.49");
+    expect(health.version).toBe("0.5.50");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -167,6 +167,7 @@ describe("live server locks", () => {
     const preset=(name:string)=>fetch(`http://127.0.0.1:${port}/api/play/preset?destination=${name}`,
       {headers:{cookie:visitorCookie}});
     expect((await preset("private-save")).status).toBe(400);
+    expect((await preset("starter-island&saved=1")).status).toBe(403);
     for (const name of ["object-mall","starter-island"]) {
       const scene = await (await preset(name)).json() as import("../src/shared/schema.ts").WorldState;
       expect(scene.worldId).toBe("play-"+name);
@@ -184,6 +185,8 @@ describe("live server locks", () => {
     expect(mall.status).toBe(200);
     const entered=await mall.json() as {worldId:string,worldName:string};
     expect(entered.worldName).toBe("Object Mall");
+    const preview=await fetch(`http://127.0.0.1:${port}/api/play/preset?destination=starter-island&saved=1`,{headers:{cookie:ownerCookie}});
+    expect(await preview.json()).toMatchObject({worldId:worlds.activeId,buildRequests:[]});
     const item={id:"exhibit-starlight-stag",offset:{x:1,y:2,z:4},rotation:{x:0,y:0,z:0,w:1}};
     const back=await travel(ownerCookie,entered.worldId,"starter-island",[item]);
     const received=await back.json() as {worldId:string,objects:{id:string}[]};

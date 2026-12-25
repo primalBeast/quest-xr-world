@@ -1,3 +1,4 @@
+import { onChristmasIsland } from "../shared/islandRepair.ts";
 import { livePosition } from "../shared/runner.ts";
 import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
 import type { Quat, Vec3, WorldObject, WorldState } from "../shared/schema.ts";
@@ -17,7 +18,17 @@ export class LocalPhysics {
       this.key = key;
       this.changes.clear();
       try {
-        if (this.persist) this.changes = new Map(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+        if (this.persist) {
+          this.changes = new Map(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+          if (world.worldId==="starter-island" && !sessionStorage.getItem(key+":repair50")) {
+            for (const [id,change] of this.changes) {
+              const position=change.position ?? world.objects.find(o=>o.id===id)?.position;
+              if (onChristmasIsland(id,position)) delete change.damage;
+            }
+            this.save();
+            sessionStorage.setItem(key+":repair50","1");
+          }
+        }
       } catch { /* Storage can be disabled in private browsing. */ }
     }
     if (!this.changes.size) return world;

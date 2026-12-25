@@ -35,11 +35,12 @@ export function buildDoor(target:Destination) {
   shape.absarc(0,2.5,1.13,0,Math.PI,false);
   shape.closePath();
   const time={value:0};
+  const view={value:null as T.Texture|null}, ready={value:0};
   const surface=new T.ShaderMaterial({
-    side:T.DoubleSide,uniforms:{time,tint:{value:new T.Color(light)}},
+    side:T.DoubleSide,uniforms:{time,view,ready,tint:{value:new T.Color(light)}},
     vertexShader:`varying vec2 p;
       void main(){p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec2 p; uniform float time; uniform vec3 tint;
+    fragmentShader:`varying vec2 p; uniform float time; uniform vec3 tint; uniform sampler2D view; uniform float ready;
       void main(){
         vec2 q=(p-vec2(0.,1.65))*vec2(1.,.63);
         float r=length(q), a=atan(q.y,q.x+.00001);
@@ -48,7 +49,12 @@ export function buildDoor(target:Destination) {
         float dust=pow(.5+.5*sin(4.*a-13.*r+time+.38*wave),6.);
         vec3 c=vec3(.022,.036,.14)+vec3(.11,.05,.30)*(.5+.5*wave);
         c+=tint*(.32*dust+.23*exp(-5.*r)+.95*pow(edge/1.13,10.));
+        vec2 uv=vec2(.5+(gl_FrontFacing?p.x:-p.x)/2.26,(p.y+.25)/3.88);
+        float rim=smoothstep(.94,1.13,edge+.018*wave);
+        vec3 beyond=texture2D(view,uv).rgb;
+        c=mix(c,beyond+tint*(.028*dust+.56*rim),ready*(1.-.32*rim));
         gl_FragColor=vec4(c,1.);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   });
@@ -69,5 +75,5 @@ export function buildDoor(target:Destination) {
   const reverse=sign.clone();
   reverse.position.z=.26; reverse.rotation.y=0;
   root.add(sign,reverse);
-  return {root,time};
+  return {root,time,view,ready,target};
 }
