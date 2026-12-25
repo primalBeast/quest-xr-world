@@ -1,5 +1,6 @@
+import { PlayTravel } from "./playTravel.ts";
 import { buildDoor } from "./portal.ts";
-import { enteredDoor, inApproach, portalId, portalTarget, type Destination } from "../shared/portal.ts";
+import { enteredDoor, inApproach, portalId, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import { shelves } from "../shared/catalog.ts";
 import { catalogModel, modelTicks } from "./catalogModels.ts";
 import { tickFir } from "./christmasTree.ts";
@@ -207,7 +208,8 @@ const pointer = new THREE.Vector2();
 const keys = new Set<string>();
 
 let state: WorldState | null = null;
-const localPhysics = new LocalPhysics();
+const play = new PlayTravel();
+let localPhysics = new LocalPhysics();
 let sharedSnapshot: WorldState | null = null;
 
 function renderLocalChanges() {
@@ -268,13 +270,17 @@ function setStatus(text: string) {
 
 async function api(path: string, body?: unknown, method?: string) {
   const verb = method ?? (body ? "POST" : "GET");
+  if (play.active && verb!=="GET" && path!=="/api/prefs") throw new Error("Reload to edit the shared world");
   const res = await fetch(path, {
     method: verb,
     credentials: "include",
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const detail = await res.json().catch(()=>null);
+    throw Object.assign(new Error(detail?.error ?? "Request failed ("+res.status+")"),{status:res.status});
+  }
   return res.json();
 }
 
@@ -370,6 +376,7 @@ function hotSyncObjects(next: WorldState) {
 }
 
 function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=false) {
+  if (play.active && !respawn && next!==sharedSnapshot) return;
   const arriving=respawn || !state || state.worldId!==next.worldId;
   if (arriving) {
     // Build chunks at the destination, even when arriving by socket or polling.
@@ -399,7 +406,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     gate=next.landmarks.find(mark=>mark.id===portalId)?.position;
     const target=portalTarget(next.biomeRules.preset);
     if (gate && target) {
-      door=doors.get(target) ?? buildDoor(target,owner);
+      door=doors.get(target) ?? buildDoor(target);
       doors.set(target,door);
       scene.add(door.root);
     }
@@ -1320,6 +1327,7 @@ async function interactPlay(event: PointerEvent) {
 }
 
 function connectSocket() {
+  if (play.active) return;
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
@@ -1329,6 +1337,7 @@ function connectSocket() {
     sendPose(true);
   };
   socket.onclose = () => {
+    if (play.active) return;
     setStatus("Polling");
     window.clearTimeout(socketRetryTimer);
     socketRetryTimer = window.setTimeout(connectSocket, socketRetryMs);
@@ -1338,6 +1347,7 @@ function connectSocket() {
     setStatus("Polling");
   };
   socket.onmessage = (event) => {
+    if (play.active) return;
     const message = JSON.parse(event.data);
     if (!switching && message.state && (!state || message.state.revision>=state.revision)) {
       applyState(message.state, message.waterPaths);
@@ -1404,7 +1414,6 @@ async function renderGrants() {
 }
 
 async function switchWorld(request:()=>Promise<WorldState>) {
-  if (!owner) throw new Error("Only the owner can switch worlds");
   if (switching) return;
   switching=true;
   travelEpoch++;
@@ -1413,11 +1422,11 @@ async function switchWorld(request:()=>Promise<WorldState>) {
     const next=await request();
     applyState(next,undefined,false,true);
     sendPose(true);
-    setStatus(next.worldName ?? "World opened");
+    setStatus((next.worldName ?? "World opened") + (play.active ? " • Solo" : ""));
     ($("world-manager") as HTMLDialogElement).close();
   } catch (error) {
     $("world-preview-label").textContent=String(error);
-    setStatus("Travel failed");
+    setStatus("Travel failed • "+String(error));
     throw error;
   } finally {
     switching=false;
@@ -1425,14 +1434,37 @@ async function switchWorld(request:()=>Promise<WorldState>) {
   }
 }
 
-function visit(destination:Destination) {
-  return switchWorld(()=>api("/api/worlds/travel",{destination,from:state?.worldId}));
+function visit(destination:Destination,carry:PortalGrip[]=[]) {
+  return switchWorld(async()=>{
+    if (!state) throw new Error("World still loading");
+    if (owner) {
+      try {
+        return await api("/api/worlds/travel",{destination,from:state.worldId,carry});
+      } catch (error) {
+        // A hosted browser may not have retained its owner session cookie.
+        if (![401,403].includes((error as {status:number}).status)) throw error;
+      }
+    }
+    const next = await play.visit(state,destination,carry,
+      preset=>api("/api/play/preset?destination="+preset));
+    if (play.active) {
+      socket?.close();
+      owner=false;
+      role="visitor";
+      document.body.classList.add("visitor");
+      $("btn-close-world").hidden=$("new-world-form").hidden=true;
+      $("world-gallery").replaceChildren();
+      // The cached scene already includes all local damage and placements.
+      localPhysics=new LocalPhysics(false);
+    }
+    return next;
+  });
 }
 
 function checkDoor(time:number) {
   if (!door || !gate || !state) return;
   door.time.value=time*.001;
-  if (!owner || switching || ($("world-manager") as HTMLDialogElement).open) return;
+  if (switching || ($("world-manager") as HTMLDialogElement).open) return;
   if (!enteredDoor(player,gate)) {
     if (time-arrivalTime>300) armed=true;
     return;
@@ -1441,16 +1473,27 @@ function checkDoor(time:number) {
   if (!armed || !destination) return;
   armed=false;
   const carry=xrSystem.beginPortal();
-  void switchWorld(()=>api("/api/worlds/travel",{destination,from:state?.worldId,carry}))
-    .catch(error=>setStatus(String(error))).finally(xrSystem.endPortal);
+  void visit(destination,carry).catch(xrSystem.travelError).finally(xrSystem.endPortal);
 }
 
 async function openWorldManager() {
-  const data = await api("/api/worlds");
-  selectedWorldId = data.activeId;
-  renderWorldGallery(data.worlds, data.activeId);
   const manager = $("world-manager") as HTMLDialogElement;
   if (!manager.open) manager.showModal();
+  $("world-preview").hidden=true;
+  if (role==="visitor") {
+    $("world-preview-label").textContent="Travel in this tab. Reload to rejoin the shared world.";
+    return;
+  }
+  $("world-preview-label").textContent="Loading saved worlds…";
+  const data = await api("/api/worlds").catch(()=>null);
+  if (!manager.open || play.active) return;
+  if (!data) {
+    $("world-preview-label").textContent="Saved worlds unavailable. Choose a destination to travel.";
+    return;
+  }
+  selectedWorldId = data.activeId;
+  renderWorldGallery(data.worlds, data.activeId);
+  $("world-preview").hidden=false;
   if (!worldPreview) {
     try { worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement); }
     catch { $("world-preview").hidden=true; }
@@ -1497,6 +1540,7 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
         event.stopPropagation();
         await switchWorld(()=>api("/api/worlds/open",{id:world.id})).catch(console.error);
       };
+      title.onclick = event => { event.stopPropagation(); open.click(); };
       const rename = document.createElement("button");
       rename.type = "button";
       rename.textContent = "Rename";
@@ -1552,9 +1596,7 @@ async function boot() {
   const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
   role = session.role;
   owner = session.owner === true;
-  $("open-mall").hidden = $("open-island").hidden = !owner;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
-  ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
   ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
   ($("new-world-form") as HTMLFormElement).hidden = !owner;
   const version = await api("/api/version");
@@ -1586,7 +1628,7 @@ async function boot() {
   bindMoveRing();
   bindInteractBar();
   const pollWorld = async () => {
-    if (switching) return;
+    if (switching || play.active) return;
     const epoch=travelEpoch;
     try {
       let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
@@ -2095,12 +2137,14 @@ const xrSystem = createXrSystem({
   },
   visitMall: ()=>visit("object-mall"),
   visitIsland: ()=>visit("starter-island"),
-  cycleWorld: () => switchWorld(async () => {
+  cycleWorld: () => !owner ? visit(portalTarget(state?.biomeRules.preset) ?? "starter-island") : switchWorld(async () => {
     const data = await api("/api/worlds");
     data.worlds.sort((a:{id:string},b:{id:string})=>a.id.localeCompare(b.id));
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
-    if (!next || next.id === data.activeId) throw new Error("No other worlds available");
+    if (!next || next.id === data.activeId) {
+      return api("/api/worlds/travel",{destination:portalTarget(state?.biomeRules.preset) ?? "starter-island",from:state?.worldId});
+    }
     return api("/api/worlds/open", { id: next.id });
   }),
   setSpeakPoint: (point) => {
@@ -2222,7 +2266,7 @@ function applyPeers(list: PeerPose[]) {
     existing.to = pose;
     existing.receivedAt = performance.now();
   }
-  $("status-presence").textContent = `${peers.size + 1} here`;
+  $("status-presence").textContent = play.active ? "Solo" : `${peers.size + 1} here`;
 }
 
 function lerpAngle(from: number, to: number, t: number): number {
@@ -2255,6 +2299,7 @@ let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: numb
 const stick = { x: 0, y: 0 };
 
 function sendPose(force = false) {
+  if (play.active) return;
   if (!force && poseTimer < 0.35) return;
   let fx = -Math.sin(player.yaw);
   let fz = -Math.cos(player.yaw);
@@ -2292,7 +2337,7 @@ function sendPose(force = false) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     }).then(async (res) => {
-      if (res.status !== 401) return;
+      if (play.active || res.status !== 401) return;
       await fetch("/api/session", { credentials: "include" });
       await fetch("/api/pose", {
         method: "POST",

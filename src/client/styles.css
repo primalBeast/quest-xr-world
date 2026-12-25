@@ -189,7 +189,7 @@ body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
   #status-bar { width: calc(100vw - 20px); justify-content: center; flex-wrap: wrap; }
 }
 
-#open-island[hidden], #open-mall[hidden], #new-world-form[hidden] { display: none; }
+#world-preview[hidden], #btn-close-world[hidden], #new-world-form[hidden] { display: none; }
 #open-island, #open-mall {
   width: 100%; justify-content: center; margin-bottom: 12px; min-height: 44px;
   background: linear-gradient(110deg, #153648, #235b59);

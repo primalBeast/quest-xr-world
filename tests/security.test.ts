@@ -93,7 +93,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.48");
+    expect(health.version).toBe("0.5.49");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -164,6 +164,16 @@ describe("live server locks", () => {
     const visitorCookie = (visitorSession.headers.get("set-cookie") ?? "").split(";")[0];
     const visitorWorlds = await fetch(`http://127.0.0.1:${port}/api/worlds`, { headers: { cookie: visitorCookie } });
     expect(visitorWorlds.status).toBe(403);
+    const preset=(name:string)=>fetch(`http://127.0.0.1:${port}/api/play/preset?destination=${name}`,
+      {headers:{cookie:visitorCookie}});
+    expect((await preset("private-save")).status).toBe(400);
+    for (const name of ["object-mall","starter-island"]) {
+      const scene = await (await preset(name)).json() as import("../src/shared/schema.ts").WorldState;
+      expect(scene.worldId).toBe("play-"+name);
+      expect(scene.landmarks.some(mark=>mark.id==="spawn-portal")).toBe(true);
+      expect(scene.objects.length).toBeGreaterThan(10);
+      expect(scene.buildRequests).toEqual([]);
+    }
     const travel=(cookie:string,from:string,destination:string,carry:unknown[]=[])=>fetch(`http://127.0.0.1:${port}/api/worlds/travel`,{
       method:"POST",headers:{"content-type":"application/json",cookie},body:JSON.stringify({from,destination,carry})
     });

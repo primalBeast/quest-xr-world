@@ -1,3 +1,5 @@
+import {PlayTravel} from "../src/client/playTravel.ts";
+import {createMemoryStore} from "../src/server/store.ts";
 import {expect,it,vi} from "vitest";
 import * as T from "three";
 import {WorldLibrary} from "../src/server/library.ts";
@@ -56,7 +58,7 @@ it("builds a two-sided labelled arch and keeps other presets free of portals",()
   const labels=vi.fn();
   vi.stubGlobal("document",{createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText:labels})})});
   try {
-    const door=buildDoor("object-mall",true);
+    const door=buildDoor("object-mall");
     expect(labels.mock.calls.map(c=>c[0])).toEqual(["Object Mall","WALK THROUGH"]);
     const bounds=new T.Box3().setFromObject(door.root);
     expect(bounds.max.y).toBeGreaterThan(3.8);
@@ -119,4 +121,32 @@ it("keeps absent mall exhibits, procedural trees and village decorations from re
   expect(world.objects.has(deer.id)).toBe(true);
   expect(world.objects.has(house.id)).toBe(false);
   db.close();
+});
+
+it("lets a visitor travel both ways with grips without changing the shared world",async()=>{
+  const db=createMemoryStore(), world=openWorld(db), library=new WorldLibrary(db,world);
+  library.migrate();
+  const island=world.getState();
+  const play=new PlayTravel();
+  const load=vi.fn(async()=>{
+    const scratch=createMemoryStore(), engine=openWorld(scratch);
+    const presets=new WorldLibrary(scratch,engine);
+    presets.migrate();
+    return presets.travel("object-mall",presets.activeId);
+  });
+  const crate=island.objects.find(o=>o.templateId==="crate")!;
+  const grip={id:crate.id,offset:{x:1,y:2,z:3},rotation:crate.rotation};
+  await expect(play.visit(island,"object-mall",[grip,{...grip,id:"missing"}],load)).rejects.toThrow();
+  expect(play.active).toBe(false);
+  const mall=await play.visit(island,"object-mall",[grip],load);
+  expect(mall.objects.find(o=>o.id===crate.id)?.position).toEqual({x:1,y:7,z:11});
+  const home=await play.visit(mall,"starter-island",[],load);
+  expect(home.objects.some(o=>o.id===crate.id)).toBe(false);
+  const again=await play.visit(home,"object-mall",[],load);
+  const back=await play.visit(again,"starter-island",[grip],load);
+  expect(back.objects.filter(o=>o.id===crate.id)).toHaveLength(1);
+  expect(back.portalAway).not.toContain(crate.id);
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(library.activeId).toBe(island.worldId);
+  expect(world.objects.get(crate.id)).toEqual(crate);
 });

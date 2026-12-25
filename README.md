@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.48**
+Current version: **0.5.49**
 
 ## What you get
 
@@ -69,20 +69,20 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Aim Pulse at the corner posts of a cabin, village cottage or dock. Break two posts along the same edge to bring that side down. A nearby rocket can take out multiple supports. Reset Island repairs structures and restores vegetation.
 - Quest 3 Y: show or hide the stationary menu three metres ahead. The title bar on every page shows your island or region, in-game time, current weather and app version. Aim with the right controller and use its trigger to select, including Exit VR. Checkmarks show the current mode, tool and Grid Snap setting.
 - Choosing a tool frees your right hand. For Place, Raise, Lower, Smooth, Paint, Water or Speak, close the menu with **Y**, aim at terrain and press the right trigger. Aiming at objects still grabs them.
-- Visitors can browse the menu, change local settings and equip weapons. Visitor moves and damage stay in the current tab, including across reloads when session storage is available. Close the tab to discard them. Builders save changes to the shared world. Only the owner can switch worlds.
+- Visitors can browse the menu, change local settings and equip weapons. Before solo travel, visitor moves and damage stay in the current tab across reloads when session storage is available. Close the tab to discard them. Builders save changes to the shared world. Everyone can travel. Only the owner switches the shared world.
 - MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger
 
 ## Worlds
 
-Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
+As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
 
 ### Spawn portals and world switching
 
 Look diagonally ahead and to your left at spawn for a glowing arch. Walk through the teal door on Starter Island to visit the Object Mall. Walk through the gold door in the mall to return. The Street map labels each portal. Your arrival point is clear of the door and the main aisle stays open.
 
-- On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Use **Open** on another saved world or **Return to spawn** on the current one.
-- On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** cycles all saved worlds. The menu closes on arrival.
+- On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Owners can also click a saved world’s name or **Open** to enter it. Click its image for a preview.
+- On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** alternates between the two destinations in solo play and cycles saved worlds for owners. The menu closes on arrival.
 
 **Carry objects through a portal in VR**
 
@@ -92,7 +92,9 @@ Look diagonally ahead and to your left at spawn for a glowing arch. Walk through
 
 This moves the actual object, including its size, rotation relative to you and current damage. Carry it back to return it. A mall exhibit leaves its bay while away. Use **Select → Place** instead if you want independent copies. Switching through the Worlds menu leaves objects behind.
 
-The owner controls travel for the shared session. The first visit creates a missing destination. The game moves obstructions aside when it installs a portal, keeping their height relative to the terrain. Later edits stay where you put them.
+**Solo travel** starts when a visitor or co-builder switches destinations. You take your current scene with you and visit a fresh built-in version of the other world. Your changes and carried objects stay in this tab while you travel back and forth. Reload to leave solo play, discard solo changes and rejoin the shared world.
+
+**Owner travel** switches the shared session. The first visit creates a missing destination. The game moves obstructions aside when it installs a portal, keeping their height relative to the terrain. Later edits stay where you put them.
 
 ### Object Mall
 
@@ -104,7 +106,7 @@ Walk under the department signs to browse Plants, Animals, Intelligent Beings, T
 2. Open your destination in **Worlds**. In VR use **Y → Worlds → Next World** to cycle saved worlds.
 3. Choose **Place** and target the ground. Each placement creates a fresh, independently destructible copy. Repeat to make more.
 
-You can also choose a design in any world from **Tools → Template** or **Y → Worlds → Browse Designs**, then use **Place**. Builders can place copies. Only the owner can change worlds. Device displays are props. Equip working devices from **Y → Weapons**.
+You can also choose a design in any world from **Tools → Template** or **Y → Worlds → Browse Designs**, then use **Place**. Builders can place copies. Only the owner can change the shared world. Device displays are props. Equip working devices from **Y → Weapons**.
 
 The game saves a design as a template, with a list of parts for custom builds. Three.js generates the models. Individual objects save their own location, rotation, scale and condition. The library shares designs across saves in this installation, within the existing 128-template limit per world. The running alien's patrol and village weather stay on Christmas Island.
 

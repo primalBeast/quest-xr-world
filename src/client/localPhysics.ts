@@ -7,6 +7,7 @@ type Change = {rotation?: Quat; position?: Vec3; damage?: WorldObject["props"]};
 
 // Keep visitor gameplay separate from shared snapshots and builder API calls.
 export class LocalPhysics {
+  constructor(private persist = true) {}
   private key = "";
   private changes = new Map<string, Change>();
 
@@ -16,7 +17,7 @@ export class LocalPhysics {
       this.key = key;
       this.changes.clear();
       try {
-        this.changes = new Map(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+        if (this.persist) this.changes = new Map(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
       } catch { /* Storage can be disabled in private browsing. */ }
     }
     if (!this.changes.size) return world;
@@ -44,6 +45,7 @@ export class LocalPhysics {
   }
 
   private save() {
+    if (!this.persist) return;
     try { sessionStorage.setItem(this.key, JSON.stringify([...this.changes])); }
     catch { /* Keep playing in memory when storage is unavailable. */ }
   }

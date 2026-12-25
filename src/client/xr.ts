@@ -143,6 +143,16 @@ const MENU_BUTTONS = [
   "Worlds", "Weapons",
 ] as const;
 
+export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Back","Exit VR"] as const;
+
+export function travelCommand(button:string, ctx:Pick<XrContext,"visitMall"|"visitIsland"|"cycleWorld">) {
+  switch (button) {
+    case "Object Mall": return ctx.visitMall;
+    case "Starter Island": return ctx.visitIsland;
+    case "Next World": return ctx.cycleWorld;
+  }
+}
+
 const MENU_BUTTON_ROWS = Math.ceil(MENU_BUTTONS.length / 2);
 const MENU_BUTTON_TOP = 78;
 const MENU_BUTTON_HEIGHT = 58;
@@ -225,7 +235,7 @@ export function createXrSystem(ctx: XrContext) {
   let choice: Weapon | null = null;
   function buttons(): readonly string[] {
     if (page === "main") return MENU_BUTTONS;
-    if (page === "worlds") return ["Object Mall","Starter Island","Browse Designs","Next World","Back","Exit VR"];
+    if (page === "worlds") return WORLD_BUTTONS;
     if (page === "departments") return [...new Set(ctx.templates().map(t=>t.department)),"Back","Exit VR"];
     if (page === "designs") {
       const items = designs();
@@ -692,6 +702,14 @@ export function createXrSystem(ctx: XrContext) {
     } else if (button === "Grid Snap") {
       ctx.toggleSnap();
       menuMessage = ctx.snapGrid() ? "Grid snap on" : "Grid snap off";
+    } else if (page==="worlds") {
+      const travel = travelCommand(button,ctx);
+      if (!travel) return;
+      menuMessage = "Travelling…";
+      drawMenu();
+      await travel();
+      page="main";
+      menuOpen=false;
     } else if (!ctx.canWrite()) {
       menuMessage = readOnly;
     } else if ((button === "Duplicate" || button === "Delete") && !ctx.selectedId()) {
@@ -699,12 +717,11 @@ export function createXrSystem(ctx: XrContext) {
     } else {
       const commands: Record<string, () => Promise<void>> = {
         Duplicate: ctx.duplicateSelected, Delete: ctx.deleteSelected,
-        Undo: ctx.undo, Redo: ctx.redo, "Next World": ctx.cycleWorld, "Object Mall": ctx.visitMall, "Starter Island": ctx.visitIsland,
+        Undo: ctx.undo, Redo: ctx.redo,
       };
       menuMessage = button + "…";
       drawMenu();
       await commands[button]();
-      if (page==="worlds") {page="main"; menuOpen=false;}
       if (menuMessage === button + "…") menuMessage = button + " complete";
     }
     drawMenu();
@@ -744,8 +761,8 @@ export function createXrSystem(ctx: XrContext) {
     if (page === "worlds") {
       g.fillStyle = "#9fffe1";
       g.font = "32px sans-serif";
-      g.fillText("Select a display in the mall to keep its template.",46,378);
-      g.fillText("Use Next World, then Place to make a copy.",46,428);
+      g.fillText("Choose a world above to travel to its spawn.",46,378);
+      g.fillText("Walk through the portal to bring held objects.",46,428);
     } else if (page === "weapons" || page === "hands") {
       g.fillStyle = "#9fffe1";
       g.font = "bold 40px sans-serif";
@@ -1294,5 +1311,12 @@ export function createXrSystem(ctx: XrContext) {
     }
     endPortal();
   }
-  return { update, controllers, torches, setVrConfig, manipulating, arrive, beginPortal, endPortal };
+  function travelError(error:unknown) {
+    if (!ctx.renderer.xr.isPresenting) return;
+    page="worlds";
+    menuOpen=true;
+    menuMessage=error instanceof Error ? error.message : "Travel failed. Try again.";
+    drawMenu();
+  }
+  return { travelError, update, controllers, torches, setVrConfig, manipulating, arrive, beginPortal, endPortal };
 }

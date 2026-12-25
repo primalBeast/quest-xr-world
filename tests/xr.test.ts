@@ -1,4 +1,4 @@
-import { menuCommand, menuPosition } from "../src/client/xr.ts";
+import { menuCommand, menuPosition, WORLD_BUTTONS, travelCommand } from "../src/client/xr.ts";
 import { describe, expect, it } from "vitest";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import { sampleHeight } from "../src/shared/terrain.ts";
@@ -160,4 +160,19 @@ it("keeps a rocky alpine shoulder below a snow-covered summit", () => {
   expect(heights[0]).toBeGreaterThan(rules.snowLine+16);
   expect(heights.some(h=>h>rules.treeLine && h<rules.snowLine)).toBe(true);
   expect(heights[35]).toBeLessThan(rules.treeLine);
+});
+
+it("routes both VR destination names and Next World without a write permission",async()=>{
+  const visits:string[]=[];
+  const ctx={
+    visitMall:async()=>{visits.push("mall");},
+    visitIsland:async()=>{visits.push("island");},
+    cycleWorld:async()=>{visits.push("next");}
+  };
+  for (const [x,y] of [[250,107],[750,107],[750,173]]) {
+    const button=menuCommand(x/1024,1-y/1040,WORLD_BUTTONS);
+    await travelCommand(button!,ctx)?.();
+  }
+  expect(visits).toEqual(["mall","island","next"]);
+  expect(travelCommand("Delete",ctx)).toBeUndefined();
 });

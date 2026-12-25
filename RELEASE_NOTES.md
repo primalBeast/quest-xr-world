@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.49 — 2026-12-25
+
+- Everyone can walk through the spawn portals and select Starter Island or Object Mall in VR and desktop Worlds. The desktop dialog opens immediately, even without saved-world access. Owners can click a saved world’s name to enter it.
+- Visitors and co-builders travel in their own tab. Gravity gun cargo follows through the portal, and live updates cannot pull players back. Reload to rejoin the shared world. Owners retain shared travel and save management.
+- Show travel errors in the VR menu or desktop dialog. Next World can open a second destination when only one world exists.
+
 ## v0.5.48 — 2026-12-24
 
 - Carry one object in each Gravity gun through the portal between Starter Island and the Object Mall. Each object stays in its original hand with the same reach and relative orientation. Release during loading to drop it on arrival.

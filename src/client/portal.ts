@@ -1,7 +1,7 @@
 import * as T from "three";
 import { destinations, type Destination } from "../shared/portal.ts";
 
-export function buildDoor(target:Destination,owner:boolean) {
+export function buildDoor(target:Destination) {
   const root=new T.Group();
   root.name="Portal to "+destinations[target];
   root.rotation.y=Math.PI/4;
@@ -61,7 +61,7 @@ export function buildDoor(target:Destination,owner:boolean) {
   g.textAlign="center"; g.fillStyle="#ffedce"; g.font="bold 70px Georgia, serif";
   g.fillText(destinations[target],384,90,710);
   g.font="bold 33px sans-serif"; g.fillStyle="#"+light.toString(16);
-  g.fillText(owner?"WALK THROUGH":"OWNER OPENS THIS PORTAL",384,151,710);
+  g.fillText("WALK THROUGH",384,151,710);
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
   const sign=new T.Mesh(new T.PlaneGeometry(2.35,.588),new T.MeshBasicMaterial({map,toneMapped:false}));

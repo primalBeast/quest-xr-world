@@ -1,10 +1,10 @@
-import type { PortalGrip } from "../shared/portal.ts";
+import { destinations, type PortalGrip } from "../shared/portal.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { ForceKind } from "../shared/physics.ts";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
-import { openWorld, type WorldEngine } from "./world.ts";
+import { openWorld, WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
 import { createMemoryStore, type WorldStore } from "./store.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
@@ -716,6 +716,9 @@ async function sessionCanWrite(req: IncomingMessage): Promise<boolean> {
   return Boolean(session && session.role !== "visitor");
 }
 
+// Public travel never opens a saved world or changes the live library.
+const playScenes = new Map<string, ReturnType<WorldEngine["getState"]>>();
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname === "/api/version" && req.method === "GET") {
     json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
@@ -725,6 +728,23 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     await ensureVrControllerConfig(worldDb);
     if (usingPostgres()) await loadVrControllerConfig(worldDb);
     json(res, 200, getVrControllerConfig());
+    return true;
+  }
+  if (url.pathname === "/api/play/preset" && req.method === "GET") {
+    const preset = url.searchParams.get("destination");
+    if (preset !== "starter-island" && preset !== "object-mall") {
+      json(res, 400, { error: "Unknown destination" });
+      return true;
+    }
+    if (!playScenes.has(preset)) {
+      const scene = new WorldEngine(createMemoryStore());
+      scene.resetToPreset(preset);
+      scene.worldId = "play-" + preset;
+      scene.worldName = destinations[preset];
+      scene.shareDesigns([]);
+      playScenes.set(preset, scene.getState());
+    }
+    json(res, 200, playScenes.get(preset));
     return true;
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
