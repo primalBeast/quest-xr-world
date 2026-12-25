@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.54 — 2026-12-25
+
+- Building tools now apply on the ground even when the VR ray crosses an object, either bare trigger can use them, and choosing a tool closes the menu. Desktop tool buttons switch to Building, refresh the world immediately, and report what changed.
+- The VR menu, wrist hint, and desktop builder panel show one line naming the control for the active building tool.
+
 ## v0.5.53 — 2026-12-25
 
 - Saving shows a confirmation toast and a short sound. Used Save Slots are highlighted and show the saved date and time, including immediately after a save, on both the VR menu and the desktop builder panel.

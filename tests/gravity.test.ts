@@ -287,11 +287,14 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     choose(753,113); // Place
     expect([mode,tool]).toEqual(["building","place"]);
     expect(applyTool).not.toHaveBeenCalled();
-    click(0,5);
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);
     expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false);
     raycastGround.mockReturnValue(null);
+    right.quaternion.identity();
+    click(0,5);
+    choose(263,113); // Select
+    click(0,5);
     right.quaternion.identity();
     writable=false;
     commitMove.mockClear();

@@ -44,7 +44,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.53</span>
+        <span id="version-badge" class="badge">v0.5.54</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -88,6 +88,7 @@
         <h2>Builder Tools</h2>
         <button type="button" class="collapse-btn" data-collapse="build-panel" aria-expanded="true">Collapse</button>
       </div>
+      <p id="tool-hint" class="hint">Select: click an object, then drag to move it. Delete, Duplicate, and Ground use the selection.</p>
       <div class="tool-grid">
         <button type="button" data-tool="select" class="active">Select</button>
         <button type="button" data-tool="place">Place</button>
@@ -160,6 +161,7 @@
 
     <footer id="status-bar">
       <span id="status-mode">Building</span>
+      <span id="tool-hint-bar" class="hint"></span>
       <span id="status-pos">0, 0, 0</span>
       <span id="status-sync">Connecting…</span>
       <span id="status-presence">1 here</span>

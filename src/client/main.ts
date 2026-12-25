@@ -10,6 +10,7 @@ import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
 import { home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
+import { toolHint } from "./toolHints.ts";
 import { LocalPhysics } from "./localPhysics.ts";
 import { Powder } from "./winter.ts";
 import { market } from "../shared/market.ts";
@@ -1268,7 +1269,7 @@ function pick(event: PointerEvent) {
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
   const signs = tool === "select" ? arcade.children.filter(c=>c.userData.objectId) : [];
-  const hits = raycaster.intersectObjects([...objectGroup.children, ...signs, ...terrainGroup.children], true);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...signs, ...terrainGroup.children], true);
   return hits[0] ?? null;
 }
 
@@ -1276,10 +1277,32 @@ function worldFromHit(hit: THREE.Intersection): Vec3 {
   return { x: hit.point.x + origin.x, y: hit.point.y, z: hit.point.z + origin.z };
 }
 
+function showToolHint() {
+  const text = mode === "building" ? toolHint(tool, "desktop") : "Playing: click doors, lanterns, and the shore.";
+  if ($("tool-hint")) $("tool-hint").textContent = text;
+  if ($("tool-hint-bar")) $("tool-hint-bar").textContent = text;
+}
+
+async function refreshWorld() {
+  const world = await api("/api/world");
+  if (!state || world.worldId === state.worldId) applyState(world, world.waterPaths, true);
+}
+
 async function handleBuildClick(event: PointerEvent) {
-  if (!state || role === "visitor" || mode !== "building") return;
+  if (!state) return;
+  if (role === "visitor") {
+    setStatus("Building needs builder access");
+    return;
+  }
+  if (mode !== "building") {
+    setStatus("Switch to Building to use this tool");
+    return;
+  }
   const hit = pick(event);
-  if (!hit) return;
+  if (!hit) {
+    setStatus("Aim at the ground");
+    return;
+  }
   const point = worldFromHit(hit);
   if (tool === "select") {
     let obj: THREE.Object3D | null = hit.object;
@@ -1294,18 +1317,27 @@ async function handleBuildClick(event: PointerEvent) {
     const x = snapGrid ? Math.round(point.x) : point.x;
     const z = snapGrid ? Math.round(point.z) : point.z;
     await api("/api/objects", { templateId, position: { x, y, z } });
+    await refreshWorld();
+    setStatus(`Placed ${templateId}`);
     return;
   }
   if (tool === "raise" || tool === "lower" || tool === "smooth") {
     await api("/api/terrain/sculpt", { x: point.x, z: point.z, radius: 6, amount: 1.3, mode: tool });
+    await refreshWorld();
+    setStatus(`${tool[0].toUpperCase()}${tool.slice(1)} terrain`);
     return;
   }
   if (tool === "paint") {
-    await api("/api/terrain/paint", { x: point.x, z: point.z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+    const paint = ($("paint-select") as HTMLSelectElement).value;
+    await api("/api/terrain/paint", { x: point.x, z: point.z, radius: 5, paint });
+    await refreshWorld();
+    setStatus(`Painted ${paint}`);
     return;
   }
   if (tool === "water") {
     await api("/api/water", { x: point.x, z: point.z, flow: 1 });
+    await refreshWorld();
+    setStatus("Water source added");
     return;
   }
   if (tool === "speak") {
@@ -1318,13 +1350,23 @@ async function handleBuildClick(event: PointerEvent) {
 function startSpeech() {
   const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void }; SpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).SpeechRecognition
     ?? (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).webkitSpeechRecognition;
-  if (!Speech) return;
+  if (!Speech) {
+    $("speak-status").textContent = "Speech is unavailable. Type what to build, then Queue build request.";
+    return;
+  }
   const rec = new Speech();
   rec.lang = "en-US";
   rec.onresult = (event) => {
-    ($("speak-text") as HTMLTextAreaElement).value = event.results[0][0].transcript;
+    const text = event.results[0][0].transcript;
+    ($("speak-text") as HTMLTextAreaElement).value = text;
+    const position = speakPoint ?? { x: player.x, y: player.y, z: player.z };
+    void api("/api/build-requests", { text, position }).then(() => {
+      $("speak-status").textContent = "Build request queued for Grok.";
+      setStatus("Build request queued");
+    }).catch((error: Error) => setStatus(error.message));
   };
   rec.start();
+  $("speak-status").textContent = "Listening… say what to build here.";
 }
 
 async function interactPlay(event: PointerEvent) {
@@ -1942,6 +1984,7 @@ function bindUi() {
     }
   };
   $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
+  showToolHint();
   $("btn-notes").onclick = () => {
     const dialog = $("notes-dialog") as HTMLDialogElement;
     if (!dialog.open) dialog.showModal();
@@ -1962,7 +2005,13 @@ function bindUi() {
   document.querySelectorAll("[data-tool]").forEach((button) => {
     button.addEventListener("click", () => {
       tool = (button as HTMLElement).dataset.tool as Tool;
+      mode = "building";
+      document.body.classList.remove("playing");
+      $("mode-toggle").textContent = "Building";
+      $("status-mode").textContent = "Building";
+      document.body.classList.add("tools-open");
       document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", item === button));
+      showToolHint();
     });
   });
   $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
@@ -2038,8 +2087,13 @@ function bindUi() {
     const physicsClick = mode === "playing" || interact === "blast" || interact === "slash" || interact === "heat" || interact === "grab" || interact === "throw";
     if (physicsClick && await handlePhysicsClick(event.clientX, event.clientY)) return;
     if (mode === "playing") await interactPlay(event);
-    else if (tool !== "select" || event.shiftKey) await handleBuildClick(event);
-    else await handleBuildClick(event);
+    else {
+      try {
+        await handleBuildClick(event);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Build failed");
+      }
+    }
   });
   canvas.addEventListener("dblclick", (event) => {
     event.preventDefault();
@@ -2150,6 +2204,7 @@ const xrSystem = createXrSystem({
   setTool: (next) => {
     tool = next;
     document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", (item as HTMLElement).dataset.tool === next));
+    showToolHint();
   },
   getPlayer: () => player,
   setPlayer: (patch) => {
@@ -2200,6 +2255,7 @@ const xrSystem = createXrSystem({
     } else if (tool === "water") {
       await api("/api/water", { x, z, flow: 1 });
     }
+    await refreshWorld();
   },
   effect: (name, point) => audio.effect(name, point),
   applyForce: applyInteract,

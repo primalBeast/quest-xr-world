@@ -11,6 +11,7 @@ import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerM
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
 import { APP_VERSION } from "../shared/version.ts";
 import { slotLabel, slotSave } from "./saves.ts";
+import { terrainAim, toolHint } from "./toolHints.ts";
 import { withinRayRange } from "../shared/xrPerf.ts";
 import {
   TELEPORT_ARC_POINTS,
@@ -506,10 +507,20 @@ export function createXrSystem(ctx: XrContext) {
       state.flashUntil = performance.now() + 140;
     }
     if (!weapon && !ctx.canWrite() && !id) return;
-    if (hand === "right" && !weapon && hit && !id && ctx.getMode() === "building" && ctx.getTool() !== "select") {
+    if (!weapon && ctx.getMode() === "building" && ctx.getTool() !== "select") {
+      const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
+      const aim = terrainAim(ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : null, hit?.point ?? null);
+      if (!ctx.canWrite()) {
+        menuMessage = readOnly;
+        menuOpen = true;
+        page = "main";
+        drawMenu();
+        return;
+      }
+      if (!aim) return;
       pulse(state.controller);
-      if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(hit.point));
-      else void ctx.applyTool(hit.point.clone(), false).catch(() => {
+      if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(aim));
+      else void ctx.applyTool(aim.clone(), false).catch(() => {
         menuMessage = "Edit failed • Check your connection and edit access";
         menuOpen = true;
         page = "main";
@@ -743,11 +754,14 @@ export function createXrSystem(ctx: XrContext) {
       menuMessage = button + " mode selected";
     } else if (["Select", "Place", "Raise", "Lower", "Smooth", "Paint", "Water", "Speak"].includes(button)) {
       ctx.setTool(button.toLowerCase() as Tool);
-      if (button !== "Select") ctx.setMode("building");
-      equipped.right = null;
-      menuMessage = !ctx.canWrite() ? readOnly : button === "Select" && ctx.displaySigns().length ? "Select • Close with Y and point at an exhibit or sign" : button === "Select"
-        ? "Select • Close with Y and grab an object to select it"
-        : button + " • Close with Y and pull the right trigger over terrain";
+      if (button !== "Select") {
+        ctx.setMode("building");
+        equipped.left = null;
+        equipped.right = null;
+      } else equipped.right = null;
+      menuMessage = !ctx.canWrite() ? readOnly : toolHint(button.toLowerCase(), "vr");
+      if (button !== "Select") menuOpen = false;
+      showToolHint();
     } else if (button === "◀ Template" || button === "Template ▶") {
       const templates = ctx.templates();
       const index = Math.max(0, templates.findIndex(item => item.id === ctx.getTemplateId()));
@@ -846,7 +860,8 @@ export function createXrSystem(ctx: XrContext) {
     g.fillRect(28, MENU_BUTTON_AREA + 8, 968, 168);
     g.fillStyle = "#d7efe6";
     g.font = "26px Inter, sans-serif";
-    g.fillText(menuMessage || (ctx.canWrite() ? "Live controller bindings" : readOnly), 46, MENU_BUTTON_AREA + 42, 930);
+    const toolLine = ctx.getMode() === "building" ? toolHint(ctx.getTool(), "vr") : "";
+    g.fillText(menuMessage || toolLine || (ctx.canWrite() ? "Live controller bindings" : readOnly), 46, MENU_BUTTON_AREA + 42, 930);
     g.fillStyle = "#f4f7fb";
     g.font = "24px Inter, sans-serif";
     summary.forEach((line, index) => {
@@ -956,7 +971,25 @@ export function createXrSystem(ctx: XrContext) {
     sprite.scale.set(0.46, 0.14, 1);
     sprite.position.set(-0.18, 1.15, -0.45);
     sprite.visible = false;
+    sprite.userData.canvas = canvas;
+    sprite.userData.texture = texture;
     return sprite;
+  }
+
+  function showToolHint() {
+    const canvas = hint.userData.canvas as HTMLCanvasElement | undefined;
+    const texture = hint.userData.texture as THREE.CanvasTexture | undefined;
+    const g = canvas?.getContext("2d");
+    if (!canvas || !texture || !g) return;
+    g.fillStyle = "rgba(12,16,22,0.78)";
+    g.fillRect(0, 0, 512, 160);
+    g.fillStyle = "#f4f7fb";
+    g.font = "22px sans-serif";
+    const line = toolHint(ctx.getTool(), "vr");
+    g.fillText(line.slice(0, 42), 18, 58);
+    g.fillText(line.slice(42, 84), 18, 92);
+    g.fillText("Y opens the menu", 18, 126);
+    texture.needsUpdate = true;
   }
 
   function headsetLocal() {
@@ -1108,7 +1141,9 @@ export function createXrSystem(ctx: XrContext) {
     else launcher.clear();
     advanceFlights(dt);
     if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
-    hint.visible = presenting && performance.now() < hintUntil;
+    const buildingHint = presenting && !menuOpen && ctx.getMode() === "building" && ctx.getTool() !== "select";
+    if (buildingHint) showToolHint();
+    hint.visible = presenting && (buildingHint || performance.now() < hintUntil);
     if (!presenting) {
       controllers.forEach(c => c.beam.clear());
       hintUntil = 0;
@@ -1312,7 +1347,7 @@ export function createXrSystem(ctx: XrContext) {
       const flash = performance.now()<state.flashUntil;
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);
       const aiming = Boolean(hand && equipped[hand] !== "Torch" && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
-      const building = hand === "right" && !equipped.right && ctx.getMode() === "building" && ctx.getTool() !== "select";
+      const building = Boolean(hand && !equipped[hand] && ctx.getMode() === "building" && ctx.getTool() !== "select");
       const showRay = aiming && (building || flash || state.grabId !== null || state.selecting || state.squeezing || Boolean(hit?.id));
       state.ray.visible = menuOpen ? hand === "right" : showRay && !tether;
       state.reticle.visible = !menuOpen && !tether && Boolean(hit) && (showRay || teleportHeld);
@@ -1324,7 +1359,11 @@ export function createXrSystem(ctx: XrContext) {
         state.reticle.position.copy(hit.point);
         state.reticle.position.y += 0.03;
         const id = hit.id;
-        (state.reticle.material as THREE.MeshBasicMaterial).color.set(id ? 0xf0c27a : 0x8fe0c2);
+        (state.reticle.material as THREE.MeshBasicMaterial).color.set(building ? 0x7dffd2 : id ? 0xf0c27a : 0x8fe0c2);
+        if (building) {
+          const ground = ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
+          if (ground) state.reticle.position.set(ground.x, ground.y + 0.03, ground.z);
+        }
       }
       if (hand && equipped[hand]!=="Torch" && ctx.canWrite() && !menuOpen && !tether && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
         const punch = hit;
