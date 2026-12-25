@@ -87,7 +87,53 @@ export function buildChunkGeometry(
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
   return geometry;
+}
+
+export function patchChunkMesh(
+  mesh: THREE.Mesh,
+  rules: BiomeRules,
+  deltas: Map<string, TerrainChunkDelta>,
+  originX: number,
+  originZ: number,
+  brush?: { x: number; z: number; radius: number },
+): boolean {
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const resolution = Number(mesh.userData.res ?? 0);
+  const chunkX = Number(mesh.userData.chunkX);
+  const chunkZ = Number(mesh.userData.chunkZ);
+  if (!position || !normal || resolution < 1) return false;
+  const verts = resolution + 1;
+  if (position.count !== verts * verts) return false;
+  const eps = CHUNK_SIZE / resolution;
+  const margin = (brush?.radius ?? CHUNK_SIZE) + eps * 2;
+  for (let iz = 0; iz < verts; iz++) {
+    for (let ix = 0; ix < verts; ix++) {
+      const wx = chunkX * CHUNK_SIZE + (ix / resolution) * CHUNK_SIZE;
+      const wz = chunkZ * CHUNK_SIZE + (iz / resolution) * CHUNK_SIZE;
+      if (brush && Math.hypot(wx - brush.x, wz - brush.z) > margin) continue;
+      const i = iz * verts + ix;
+      const height = sampleHeight(wx, wz, rules, deltas);
+      position.setY(i, height);
+      const hL = sampleHeight(wx - eps, wz, rules, deltas);
+      const hR = sampleHeight(wx + eps, wz, rules, deltas);
+      const hD = sampleHeight(wx, wz - eps, rules, deltas);
+      const hU = sampleHeight(wx, wz + eps, rules, deltas);
+      const nx = hL - hR;
+      const ny = 2 * eps;
+      const nz = hD - hU;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      normal.setXYZ(i, nx / len, ny / len, nz / len);
+    }
+  }
+  position.needsUpdate = true;
+  normal.needsUpdate = true;
+  geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
+  return true;
 }
 
 export function buildWaterRibbon(points: Array<{ x: number; y: number; z: number }>, originX: number, originZ: number): THREE.BufferGeometry {

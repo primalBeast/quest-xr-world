@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.58 — 2026-12-25
+
+- Raise/Lower and Carve no longer rebuild every terrain chunk or send a sculpt request on every stick tick. The stroke updates only the dirty chunk buffers in place and saves once when the trigger is released.
+- Terrain chunks keep current bounds and stay visible at the edge of the Quest view, which also stops the black reprojection triangles that appeared when sculpting dropped the frame rate.
+
 ## v0.5.57 — 2026-12-25
 
 - Smooth is now Carve. On open ground, carving cuts valleys and river beds, and water fills cuts below sea level. Aiming into a hillside cuts a walkable tunnel with a roof, rocky interior, and openings at each end. Pulling back fills the cut or shrinks the tunnel.

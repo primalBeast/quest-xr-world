@@ -66,6 +66,7 @@ export interface XrContext {
   selectedId: () => string | null;
   setSelectedId: (id: string | null) => void;
   applyTool: (point: THREE.Vector3, held: boolean, amount?: number, aim?: { dx: number; dy: number; dz: number }) => Promise<void>;
+  flushSculpt?: () => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
   explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
   applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "torch" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
@@ -1078,6 +1079,7 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   let sculptAtMs = 0;
+  let sculptStroke = false;
   function sculptWithStick(pad: Gamepad | null, dt: number) {
     if (!pad || menuOpen || ctx.getMode() !== "building" || (ctx.getTool() !== "raise" && ctx.getTool() !== "carve")) return false;
     if (!pressed("right", "trigger")) return false;
@@ -1208,7 +1210,13 @@ export function createXrSystem(ctx: XrContext) {
       if (!pressed(hand,"trigger")) release(state, launchVelocity(state.flick,ctx.xrRig.quaternion));
     }
     if (!adjustingReach("left")) applyStick("left", leftPad, dt);
-    if (!sculptWithStick(rightPad, dt) && !adjustingReach("right")) applyStick("right", rightPad, dt);
+    const sculpting = sculptWithStick(rightPad, dt);
+    if (!sculpting && sculptStroke) {
+      sculptStroke = false;
+      void ctx.flushSculpt?.();
+    }
+    if (sculpting) sculptStroke = true;
+    if (!sculpting && !adjustingReach("right")) applyStick("right", rightPad, dt);
     if (!leftPad && !rightPad) ctx.setVignette(false);
     else if (vrConfig.left.thumbstick !== "move" && vrConfig.right.thumbstick !== "move") ctx.setVignette(false);
 

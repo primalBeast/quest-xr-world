@@ -40,7 +40,7 @@ import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
 import { animateCharacter } from "./avatar.ts";
 import { setTreeWind, treePrototype } from "./trees.ts";
-import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
+import { buildChunkGeometry, buildWaterRibbon, lodResolution, patchChunkMesh } from "./terrainMesh.ts";
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
@@ -701,6 +701,7 @@ function refreshChunks(force = false) {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
+      mesh.frustumCulled = false;
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
     }
@@ -1319,6 +1320,59 @@ function noteLocalEdit() {
 }
 
 let carveAim = { y: 0, dx: 0, dy: -0.2, dz: 1, fill: false };
+let strokeLive = false;
+const pendingStroke: Array<{ x: number; y: number; z: number; amount: number; mode: string; dx: number; dy: number; dz: number }> = [];
+
+let tunnelStamp = "";
+
+function patchSculpt(x: number, z: number) {
+  if (!state) return;
+  const nextStamp = JSON.stringify(state.tunnels ?? []);
+  if (nextStamp !== tunnelStamp) {
+    tunnelStamp = nextStamp;
+    for (const mesh of [...chunks.values()]) {
+      const cx = Number(mesh.userData.chunkX);
+      const cz = Number(mesh.userData.chunkZ);
+      if (x + 10 < cx * CHUNK_SIZE || x - 10 > cx * CHUNK_SIZE + CHUNK_SIZE || z + 10 < cz * CHUNK_SIZE || z - 10 > cz * CHUNK_SIZE + CHUNK_SIZE) continue;
+      terrainGroup.remove(mesh);
+      mesh.geometry.dispose();
+      chunks.delete(`${cx},${cz}`);
+    }
+    refreshChunks(false);
+    syncTunnels();
+  }
+  const brush = { x, z, radius: 8 };
+  for (const mesh of chunks.values()) {
+    const cx = Number(mesh.userData.chunkX) * CHUNK_SIZE;
+    const cz = Number(mesh.userData.chunkZ) * CHUNK_SIZE;
+    if (x + brush.radius < cx || x - brush.radius > cx + CHUNK_SIZE || z + brush.radius < cz || z - brush.radius > cz + CHUNK_SIZE) continue;
+    if (!patchChunkMesh(mesh, state.biomeRules, deltas, origin.x, origin.z, brush)) {
+      refreshChunks(true);
+      break;
+    }
+  }
+  for (const object of state.objects) {
+    if (Math.hypot(object.position.x - x, object.position.z - z) > 8) continue;
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id);
+    if (!mesh) continue;
+    object.position.y = groundY(object.position.x, object.position.z);
+    mesh.position.y = object.position.y;
+  }
+}
+
+async function flushSculpt() {
+  strokeLive = false;
+  const samples = pendingStroke.splice(0);
+  if (role === "visitor" || !samples.length) return;
+  for (const sample of samples) {
+    if (sample.mode === "carve" || sample.mode === "fill") {
+      await api("/api/terrain/sculpt", { x: sample.x, y: sample.y, z: sample.z, dx: sample.dx, dy: sample.dy, dz: sample.dz, amount: sample.amount, mode: sample.mode });
+    } else {
+      await api("/api/terrain/sculpt", { x: sample.x, z: sample.z, radius: 6, amount: sample.amount, mode: sample.mode });
+    }
+  }
+  await refreshWorld();
+}
 
 function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   if (!state) return;
@@ -1339,8 +1393,11 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   const merged = localBuild.merge(state);
   state = merged;
   deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
-  refreshChunks(true);
-  syncTunnels();
+  if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z);
+  else {
+    refreshChunks(true);
+    syncTunnels();
+  }
   if (modeName === "place") hotSyncObjects(merged);
   if (modeName === "water") {
     waterPaths = computeAllFlows(merged.waterSources, merged.biomeRules, deltas);
@@ -2315,17 +2372,22 @@ const xrSystem = createXrSystem({
     if (tool === "carve") {
       carveAim = { y: point.y, dx: aim?.dx ?? 0, dy: aim?.dy ?? 0, dz: aim?.dz ?? 1, fill: signed < 0 };
       const modeName = signed < 0 ? "fill" : "carve";
+      strokeLive = _held;
       applyLocalTool(x, z, modeName, Math.abs(signed));
       noteLocalEdit();
-      if (role !== "visitor") await persistTool(x, z, modeName, Math.abs(signed));
+      if (_held) pendingStroke.push({ x, y: point.y, z, amount: Math.abs(signed), mode: modeName, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz });
+      else if (role !== "visitor") await persistTool(x, z, modeName, Math.abs(signed));
       return;
     }
     const modeName = tool === "raise" && signed < 0 ? "lower" : tool;
     const step = Math.abs(signed);
+    strokeLive = _held;
     applyLocalTool(x, z, modeName, step);
     noteLocalEdit();
-    if (role !== "visitor") await persistTool(x, z, modeName, step);
+    if (_held) pendingStroke.push({ x, y: point.y, z, amount: step, mode: modeName, dx: 0, dy: 0, dz: 0 });
+    else if (role !== "visitor") await persistTool(x, z, modeName, step);
   },
+  flushSculpt: () => flushSculpt(),
   effect: (name, point) => audio.effect(name, point),
   applyForce: applyInteract,
   explode: async (point,direct) => {
