@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.57 — 2026-12-25
+
+- Smooth is now Carve. On open ground, carving cuts valleys and river beds, and water fills cuts below sea level. Aiming into a hillside cuts a walkable tunnel with a roof, rocky interior, and openings at each end. Pulling back fills the cut or shrinks the tunnel.
+- In VR, Carve works like Raise/Lower: hold the right trigger and push the right stick to carve, or pull it back to fill. The trigger alone does not carve. On desktop, click to carve and Shift+click to fill.
+
 ## v0.5.56 — 2026-12-25
 
 - Ocean water stays blue around the island. The orange wash came from a warm sky color mixed into the water at glancing angles. Sun and moon highlights stay local.

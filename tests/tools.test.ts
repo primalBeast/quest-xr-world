@@ -6,7 +6,7 @@ import { sampleHeight } from "../src/shared/terrain.ts";
 import { chunkKey } from "../src/shared/terrain.ts";
 
 it("names the control for every building tool on desktop and in VR", () => {
-  for (const tool of ["select", "place", "raise", "lower", "smooth", "paint", "water", "speak"]) {
+  for (const tool of ["select", "place", "raise", "lower", "carve", "paint", "water", "speak"]) {
     expect(toolHint(tool, "desktop").length).toBeGreaterThan(12);
     expect(toolHint(tool, "vr")).toMatch(/trigger/i);
   }

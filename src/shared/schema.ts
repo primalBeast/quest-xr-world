@@ -97,6 +97,17 @@ export interface TerrainChunkDelta {
   paint: number[] | null;
 }
 
+export interface Tunnel {
+  id: string;
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  radius: number;
+}
+
 export interface BuildRequest {
   id: string;
   text: string;
@@ -136,6 +147,7 @@ export interface WorldState {
   landmarks: Landmark[];
   waterSources: WaterSource[];
   terrainChunks: TerrainChunkDelta[];
+  tunnels?: Tunnel[];
   buildRequests: BuildRequest[];
   destroyedVeg?: string[];
   portalAway?: string[];

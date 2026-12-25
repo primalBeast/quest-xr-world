@@ -2,6 +2,7 @@ import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } 
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
+import { carveTunnel, hillside } from "../shared/carve.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
@@ -21,6 +22,7 @@ import {
   type PaintKind,
   type SnapshotMeta,
   type TerrainChunkDelta,
+  type Tunnel,
   type Vec3,
   type WaterSource,
   type WorldObject,
@@ -86,6 +88,7 @@ export class WorldEngine {
   landmarks = new Map<string, Landmark>();
   waterSources = new Map<string, WaterSource>();
   terrain = new Map<string, TerrainChunkDelta>();
+  tunnels: Tunnel[] = [];
   buildRequests = new Map<string, BuildRequest>();
   prefs = new Map<string, CameraRig>();
   invites = new Map<string, { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }>();
@@ -118,6 +121,7 @@ export class WorldEngine {
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
     this.portalAway = new Set(JSON.parse(metaMap.get("portalAway") ?? "[]"));
     this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
+    this.tunnels = metaMap.get("tunnels") ? JSON.parse(metaMap.get("tunnels")!) as Tunnel[] : [];
 
     this.templates.clear();
     for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
@@ -236,6 +240,7 @@ export class WorldEngine {
     this.landmarks.clear();
     this.waterSources.clear();
     this.terrain.clear();
+    this.tunnels = [];
     this.buildRequests.clear();
     const preset = this.biomeRules.preset ?? "starter-island";
     this.biomeRules = { ...defaultBiomeRules(), preset, seed: preset === "starter-island" ? 1337 : 2000 + preset.length * 17 };
@@ -366,6 +371,7 @@ export class WorldEngine {
       landmarks: [...this.landmarks.values()],
       waterSources: [...this.waterSources.values()],
       terrainChunks: [...this.terrain.values()],
+      tunnels: this.tunnels.map((tunnel) => ({ ...tunnel })),
       buildRequests: [...this.buildRequests.values()],
       destroyedVeg: [...this.destroyedVeg],
       portalAway: [...this.portalAway],
@@ -379,6 +385,7 @@ export class WorldEngine {
   resetToPreset(preset: WorldPresetId): void {
     this.biomeRules = { ...defaultBiomeRules(), preset };
     this.terrain.clear();
+    this.tunnels = [];
     this.seed();
     this.installDesigns();
   }
@@ -434,6 +441,7 @@ export class WorldEngine {
     if (dry < 3 || !Number.isFinite(center) || center < this.biomeRules.waterLevel + 2) {
       this.biomeRules = { ...defaultBiomeRules(), seed: 1337, preset: "starter-island", waterLevel: 1.15 };
       this.terrain.clear();
+    this.tunnels = [];
     }
     const spawn = this.landmarks.get("spawn");
     const spawnHeight = spawn ? sampleHeight(spawn.position.x, spawn.position.z, this.biomeRules, this.terrain) : Number.NaN;
@@ -571,6 +579,7 @@ export class WorldEngine {
     this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
     this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
     this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
+    this.tunnels = (state.tunnels ?? []).map((tunnel) => ({ ...tunnel }));
     this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
@@ -631,6 +640,10 @@ export class WorldEngine {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "destroyedVeg",
         JSON.stringify([...this.destroyedVeg]),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "tunnels",
+        JSON.stringify(this.tunnels),
       );
     });
     tx();
@@ -902,6 +915,22 @@ export class WorldEngine {
     return this.mutate(() => {
       this.biomeRules = { ...this.biomeRules, ...patch };
       return this.biomeRules;
+    });
+  }
+
+  carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
+    const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
+    const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
+    const direction = { x: Number(input.dx ?? 0), y: Number(input.dy ?? 0), z: Number(input.dz ?? 1) };
+    const heightAt = (x: number, z: number) => sampleHeight(x, z, this.biomeRules, this.terrain);
+    return this.mutate(() => {
+      if (hillside(heightAt, point.x, point.z, direction.x, direction.z) || this.tunnels.some((tunnel) => Math.hypot(point.x - tunnel.ax, point.z - tunnel.az) < 8 || Math.hypot(point.x - tunnel.bx, point.z - tunnel.bz) < 8)) {
+        this.tunnels = carveTunnel(this.tunnels, { x: point.x, y: point.y || heightAt(point.x, point.z), z: point.z }, direction, amount, input.fill === true);
+        return { chunks: [], tunnels: this.tunnels };
+      }
+      const chunks = sculptAt(this.terrain, point.x, point.z, 6, amount, input.fill ? "raise" : "lower", this.biomeRules);
+      this.compactTerrain();
+      return { chunks, tunnels: this.tunnels };
     });
   }
 

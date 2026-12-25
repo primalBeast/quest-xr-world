@@ -1,5 +1,8 @@
 import { paintAt, sculptAt } from "../shared/terrain.ts";
-import { PAINT_INDEX, type BiomeRules, type PaintKind, type TerrainChunkDelta, type Vec3, type WaterSource, type WorldObject, type WorldState } from "../shared/schema.ts";
+import { PAINT_INDEX, type BiomeRules, type PaintKind, type TerrainChunkDelta, type Tunnel, type Vec3, type WaterSource, type WorldObject, type WorldState } from "../shared/schema.ts";
+import { carveTunnel, hillside } from "../shared/carve.ts";
+import { sampleHeight } from "../shared/terrain.ts";
+import { chunkKey } from "../shared/terrain.ts";
 
 export function terrainSignature(chunks: TerrainChunkDelta[]): string {
   return chunks.map((chunk) => {
@@ -18,6 +21,7 @@ export class LocalBuild {
   private objects: WorldObject[] = [];
   private removed = new Set<string>();
   private water: WaterSource[] = [];
+  private tunnels: Tunnel[] | null = null;
 
   merge(world: WorldState): WorldState {
     const chunks = new Map(world.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, {
@@ -40,6 +44,7 @@ export class LocalBuild {
       terrainChunks: [...chunks.values()],
       objects: [...kept, ...extras],
       waterSources: [...world.waterSources, ...this.water],
+      tunnels: this.tunnels ?? world.tunnels ?? [],
     };
   }
 
@@ -52,6 +57,24 @@ export class LocalBuild {
     }]));
     for (const [key, delta] of this.terrain) deltas.set(key, delta);
     sculptAt(deltas, x, z, 6, amount, mode, rules);
+    this.terrain = deltas;
+  }
+
+  carve(world: WorldState, hit: Vec3, direction: Vec3, amount: number, fill: boolean) {
+    const deltas = new Map(world.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), {
+      chunkX: chunk.chunkX,
+      chunkZ: chunk.chunkZ,
+      heights: chunk.heights ? [...chunk.heights] : null,
+      paint: chunk.paint ? [...chunk.paint] : null,
+    }]));
+    for (const [key, delta] of this.terrain) deltas.set(key, delta);
+    const heightAt = (x: number, z: number) => sampleHeight(x, z, world.biomeRules, deltas);
+    const tunnels = this.tunnels ?? world.tunnels ?? [];
+    if (hillside(heightAt, hit.x, hit.z, direction.x, direction.z) || tunnels.some((tunnel) => Math.hypot(hit.x - tunnel.ax, hit.z - tunnel.az) < 8 || Math.hypot(hit.x - tunnel.bx, hit.z - tunnel.bz) < 8)) {
+      this.tunnels = carveTunnel(tunnels, hit, direction, amount, fill);
+      return;
+    }
+    sculptAt(deltas, hit.x, hit.z, 6, amount, fill ? "raise" : "lower", world.biomeRules);
     this.terrain = deltas;
   }
 

@@ -32,6 +32,8 @@ import {
   type WorldState,
 } from "../shared/schema.ts";
 import { locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { carveTunnel, hillside, nearTunnelMouth, tunnelFloorAt } from "../shared/carve.ts";
+import type { Tunnel } from "../shared/schema.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -65,7 +67,7 @@ import {
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
-type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
+type Tool = "select" | "place" | "raise" | "lower" | "carve" | "paint" | "water" | "speak";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const params = new URLSearchParams(location.search);
@@ -185,6 +187,7 @@ const envRT = pmrem.fromScene(scene, 0.04);
 scene.environment = envRT.texture;
 
 const terrainGroup = new THREE.Group();
+const tunnelGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
@@ -195,7 +198,7 @@ ocean.receiveShadow = false;
 ocean.castShadow = false;
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
-scene.add(arcade, terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+scene.add(arcade, terrainGroup, tunnelGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
 const debrisField = new DebrisField();
 scene.add(debrisField.group);
@@ -473,7 +476,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
-  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.biomeRules.seed !== next.biomeRules.seed || terrainSignature(previous.terrainChunks) !== terrainSignature(next.terrainChunks);
+  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.biomeRules.seed !== next.biomeRules.seed || terrainSignature(previous.terrainChunks) !== terrainSignature(next.terrainChunks) || JSON.stringify(previous.tunnels ?? []) !== JSON.stringify(next.tunnels ?? []);
   if (hot && !arriving && previous) hotSyncObjects(next);
   else {
     worldReady = false;
@@ -490,6 +493,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   if (!hot || terrainChanged) {
     rebuildWater();
     refreshChunks(true);
+    syncTunnels();
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
   }
@@ -690,7 +694,7 @@ function refreshChunks(force = false) {
         terrainGroup.remove(existing);
         existing.geometry.dispose();
       }
-      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z);
+      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z, state.tunnels ?? []);
       const mesh = new THREE.Mesh(geometry, terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -709,6 +713,21 @@ function refreshChunks(force = false) {
     }
   }
   rebuildVegetation();
+}
+
+function syncTunnels() {
+  tunnelGroup.clear();
+  const material = new THREE.MeshStandardMaterial({ color: "#6d645c", roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide });
+  for (const tunnel of state?.tunnels ?? []) {
+    const start = new THREE.Vector3(tunnel.ax - origin.x, tunnel.ay, tunnel.az - origin.z);
+    const end = new THREE.Vector3(tunnel.bx - origin.x, tunnel.by, tunnel.bz - origin.z);
+    const length = start.distanceTo(end);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(tunnel.radius, tunnel.radius, Math.max(0.4, length), 14, 1, true), material);
+    mesh.position.copy(start).add(end).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
+    mesh.receiveShadow = true;
+    tunnelGroup.add(mesh);
+  }
 }
 
 function rebuildVegetation() {
@@ -1103,13 +1122,17 @@ function meshHeightAt(x: number, z: number) {
   return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
 }
 
-function groundY(x: number, z: number) {
+function groundY(x: number, z: number, currentY = player.y) {
   if (!state) return 0;
-  return Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
+  const surface = Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
+  const floor = tunnelFloorAt(state.tunnels, x, z);
+  if (floor == null) return surface;
+  if (nearTunnelMouth(state.tunnels, x, z) || (currentY < surface - 0.7 && currentY > floor - 1.4)) return floor;
+  return surface;
 }
 
 function standOnGround() {
-  player.y = groundY(player.x, player.z);
+  player.y = groundY(player.x, player.z, player.y);
 }
 
 function resetMapView() {
@@ -1295,9 +1318,13 @@ function noteLocalEdit() {
   if (role === "visitor") setStatus("Local edit on this device");
 }
 
+let carveAim = { y: 0, dx: 0, dy: -0.2, dz: 1, fill: false };
+
 function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   if (!state) return;
-  if (modeName === "place") {
+  if (modeName === "carve" || modeName === "fill") {
+    localBuild.carve(state, { x, y: carveAim.y || groundY(x, z), z }, { x: carveAim.dx, y: carveAim.dy, z: carveAim.dz }, amount, modeName === "fill" || carveAim.fill);
+  } else if (modeName === "place") {
     const templateId = ($("template-select") as HTMLSelectElement).value;
     const px = snapGrid ? Math.round(x) : x;
     const pz = snapGrid ? Math.round(z) : z;
@@ -1313,6 +1340,7 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   state = merged;
   deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   refreshChunks(true);
+  syncTunnels();
   if (modeName === "place") hotSyncObjects(merged);
   if (modeName === "water") {
     waterPaths = computeAllFlows(merged.waterSources, merged.biomeRules, deltas);
@@ -1328,6 +1356,8 @@ async function persistTool(x: number, z: number, modeName: string, amount = 1.3)
     await api("/api/objects", { templateId, position: { x: px, y: groundY(px, pz), z: pz } });
   } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
     await api("/api/terrain/sculpt", { x, z, radius: 6, amount, mode: modeName });
+  } else if (modeName === "carve" || modeName === "fill") {
+    await api("/api/terrain/sculpt", { x, y: carveAim.y, z, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz, amount, mode: modeName });
   } else if (modeName === "paint") {
     await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
   } else if (modeName === "water") {
@@ -1355,7 +1385,15 @@ async function handleBuildClick(event: PointerEvent) {
     if (obj?.parent === arcade) dragging = false;
     return;
   }
-  if (tool === "place" || tool === "raise" || tool === "lower" || tool === "smooth" || tool === "paint" || tool === "water") {
+  if (tool === "carve") {
+    carveAim = { y: point.y, dx: -Math.sin(player.yaw), dy: -0.15, dz: -Math.cos(player.yaw), fill: event.shiftKey };
+    applyLocalTool(point.x, point.z, event.shiftKey ? "fill" : "carve");
+    noteLocalEdit();
+    if (role !== "visitor") await persistTool(point.x, point.z, event.shiftKey ? "fill" : "carve");
+    setStatus(event.shiftKey ? "Filled cut" : "Carved");
+    return;
+  }
+  if (tool === "place" || tool === "raise" || tool === "lower" || tool === "paint" || tool === "water") {
     applyLocalTool(point.x, point.z, tool);
     noteLocalEdit();
     if (role !== "visitor") await persistTool(point.x, point.z, tool);
@@ -2268,12 +2306,20 @@ const xrSystem = createXrSystem({
   selectedId: () => selectedId,
   setSelectedId: selectObject,
   displaySigns: () => arcade.children.filter(c=>c.userData.objectId),
-  applyTool: async (point, _held, amount) => {
+  applyTool: async (point, _held, amount, aim) => {
     if (!state) return;
     const originNow = origin;
     const x = point.x + originNow.x;
     const z = point.z + originNow.z;
     const signed = typeof amount === "number" ? amount : 1.3;
+    if (tool === "carve") {
+      carveAim = { y: point.y, dx: aim?.dx ?? 0, dy: aim?.dy ?? 0, dz: aim?.dz ?? 1, fill: signed < 0 };
+      const modeName = signed < 0 ? "fill" : "carve";
+      applyLocalTool(x, z, modeName, Math.abs(signed));
+      noteLocalEdit();
+      if (role !== "visitor") await persistTool(x, z, modeName, Math.abs(signed));
+      return;
+    }
     const modeName = tool === "raise" && signed < 0 ? "lower" : tool;
     const step = Math.abs(signed);
     applyLocalTool(x, z, modeName, step);

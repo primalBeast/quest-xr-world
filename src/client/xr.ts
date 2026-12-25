@@ -26,7 +26,7 @@ import {
   type VrHand,
 } from "../shared/vrControllerConfig.ts";
 
-type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
+type Tool = "select" | "place" | "raise" | "lower" | "carve" | "paint" | "water" | "speak";
 type Mode = "building" | "playing";
 
 export interface XrContext {
@@ -65,7 +65,7 @@ export interface XrContext {
   toggleSnap: () => void;
   selectedId: () => string | null;
   setSelectedId: (id: string | null) => void;
-  applyTool: (point: THREE.Vector3, held: boolean, amount?: number) => Promise<void>;
+  applyTool: (point: THREE.Vector3, held: boolean, amount?: number, aim?: { dx: number; dy: number; dz: number }) => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
   explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
   applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "torch" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
@@ -131,7 +131,7 @@ const MENU_BUTTONS = [
   "Place",
   "Raise/Lower",
   "Lower",
-  "Smooth",
+  "Carve",
   "Paint",
   "Water",
   "Speak",
@@ -514,7 +514,7 @@ export function createXrSystem(ctx: XrContext) {
       const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
       if (!aim) return;
       pulse(state.controller);
-      if (ctx.getTool() === "raise") return;
+      if (ctx.getTool() === "raise" || ctx.getTool() === "carve") return;
       if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(aim));
       else void ctx.applyTool(aim.clone(), false).catch(() => {
         menuMessage = "Edit failed • Check your connection and edit access";
@@ -748,7 +748,7 @@ export function createXrSystem(ctx: XrContext) {
     } else if (button === "Building" || button === "Playing") {
       ctx.setMode(button === "Building" ? "building" : "playing");
       menuMessage = button + " mode selected";
-    } else if (["Select", "Place", "Raise/Lower", "Lower", "Smooth", "Paint", "Water", "Speak"].includes(button)) {
+    } else if (["Select", "Place", "Raise/Lower", "Lower", "Carve", "Paint", "Water", "Speak"].includes(button)) {
       ctx.setTool((button === "Raise/Lower" ? "raise" : button.toLowerCase()) as Tool);
       if (button !== "Select") {
         ctx.setMode("building");
@@ -1079,7 +1079,7 @@ export function createXrSystem(ctx: XrContext) {
 
   let sculptAtMs = 0;
   function sculptWithStick(pad: Gamepad | null, dt: number) {
-    if (!pad || menuOpen || ctx.getMode() !== "building" || ctx.getTool() !== "raise") return false;
+    if (!pad || menuOpen || ctx.getMode() !== "building" || (ctx.getTool() !== "raise" && ctx.getTool() !== "carve")) return false;
     if (!pressed("right", "trigger")) return false;
     const stick = stickAxes(pad.axes);
     if (Math.abs(stick.y) < 0.18) return true;
@@ -1093,7 +1093,7 @@ export function createXrSystem(ctx: XrContext) {
       sculptAtMs = now;
       // Quest stick Y is negative when pushed forward.
       const amount = Math.min(0.55, Math.abs(stick.y) * dt * 2.4);
-      void ctx.applyTool(aim.clone(), true, stick.y < 0 ? amount : -amount).catch(() => undefined);
+      void ctx.applyTool(aim.clone(), true, stick.y < 0 ? amount : -amount, { dx: direction.x, dy: direction.y, dz: direction.z }).catch(() => undefined);
     }
     return true;
   }
