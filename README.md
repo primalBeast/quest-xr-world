@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.47**
+Current version: **0.5.48**
 
 ## What you get
 
@@ -55,7 +55,7 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- Aim either controller at a world object within 14 m and hold the Gravity trigger. The object lifts one foot (30.48 cm) at its original reach. Aim or move the controller to carry it. Push that hand’s stick forward to extend reach or back to pull closer. Release gently and the object falls to the ground without throw damage. Its landing position and angle are saved.
+- Aim either controller at a world object within 14 m and hold the Gravity trigger. The object lifts one foot (30.48 cm) at its original reach. Aim or move the controller to carry it. Push the right stick forward or back to adjust right-hand reach. For left-hand reach, hold the left stick down like a button while tilting it. The movement stick stays available for walking. Release gently and the object falls to the ground without throw damage. Its landing position and angle are saved.
 - **Rotate with two Gravity guns.** Keep holding the trigger on the carrying hand. Squeeze the other controller’s side grip and turn your wrist to rotate the object. Release that grip to lock the angle. Regrip for another turn. Translucent teal tendrils connect each active gun to the object.
 - Flick your wrist or swing your hand and release the trigger to throw, or squeeze the grip while holding to launch straight ahead. Thrown objects bounce, skid and tumble until they come to rest. Drops and throws leave the carried object intact, even from high up. A fast impact can still damage another object. When you aren’t rotating an object, an empty grip interacts with doors and switches.
 - Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse fires a blue beam and Igniter fires an orange heat beam, both with spiralling filaments and expanding impact rings. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
@@ -83,6 +83,14 @@ Look diagonally ahead and to your left at spawn for a glowing arch. Walk through
 
 - On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Use **Open** on another saved world or **Return to spawn** on the current one.
 - On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** cycles all saved worlds. The menu closes on arrival.
+
+**Carry objects through a portal in VR**
+
+1. Grab an object with a Gravity gun. You can hold one in each hand.
+2. Keep the triggers held and walk through the arch with the left stick. You can also land a teleport inside the doorway. The player must enter the portal.
+3. Keep carrying, release to drop, or flick to throw on the other side. Releasing during loading drops the object at the destination.
+
+This moves the actual object, including its size, rotation relative to you and current damage. Carry it back to return it. A mall exhibit leaves its bay while away. Use **Select → Place** instead if you want independent copies. Switching through the Worlds menu leaves objects behind.
 
 The owner controls travel for the shared session. The first visit creates a missing destination. The game moves obstructions aside when it installs a portal, keeping their height relative to the terrain. Later edits stay where you put them.
 

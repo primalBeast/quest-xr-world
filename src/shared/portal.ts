@@ -49,3 +49,10 @@ export function clearApproach(objects:WorldObject[],gate:Vec3,ground:(x:number,z
     }
   }
 }
+
+// Only grip poses cross the wire. The server supplies the actual object records.
+export interface PortalGrip {
+  id:string;
+  offset:Vec3;
+  rotation:WorldObject["rotation"];
+}

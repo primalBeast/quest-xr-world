@@ -1,4 +1,4 @@
-import { clearApproach, destinations, portalId, portalTarget } from "../shared/portal.ts";
+import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
@@ -95,6 +95,7 @@ export class WorldEngine {
   worldName = "Starter Island";
   thumbnail = "";
   destroyedVeg = new Set<string>();
+  portalAway = new Set<string>();
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
@@ -115,6 +116,7 @@ export class WorldEngine {
     this.revision = Number(metaMap.get("revision") ?? "1");
     if (metaMap.get("environment")) this.environment = JSON.parse(metaMap.get("environment")!);
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
+    this.portalAway = new Set(JSON.parse(metaMap.get("portalAway") ?? "[]"));
     this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
 
     this.templates.clear();
@@ -216,7 +218,7 @@ export class WorldEngine {
         if (!this.landmarks.has(id)) this.landmarks.set(id,{id,name,position:{x:0,y:5,z:start-3}});
         for (const {item,x,z,yaw} of bays) {
           const exhibitId = "exhibit-"+item.id;
-          if (this.objects.has(exhibitId) || this.objects.size >= MAX_OBJECTS) continue;
+          if (this.portalAway.has(exhibitId) || this.objects.has(exhibitId) || this.objects.size >= MAX_OBJECTS) continue;
           const exhibit = this.makeObject(item.id,item.name,{x,y:5,z});
           exhibit.id = exhibitId;
           exhibit.rotation = {x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
@@ -228,6 +230,7 @@ export class WorldEngine {
 
   private seed(includeFigures = true): void {
     this.templates.clear();
+    this.portalAway.clear();
     this.destroyedVeg.clear();
     this.objects.clear();
     this.landmarks.clear();
@@ -365,6 +368,7 @@ export class WorldEngine {
       terrainChunks: [...this.terrain.values()],
       buildRequests: [...this.buildRequests.values()],
       destroyedVeg: [...this.destroyedVeg],
+      portalAway: [...this.portalAway],
     };
   }
 
@@ -493,7 +497,7 @@ export class WorldEngine {
       changed=true;
     }
     for (const {id,name,x,z} of market) {
-      if (this.objects.has(id) || this.objects.size>=MAX_OBJECTS) continue;
+      if (this.portalAway.has(id) || this.objects.has(id) || this.objects.size>=MAX_OBJECTS) continue;
       const y=sampleHeight(x,z,this.biomeRules,this.terrain);
       const stall=this.makeObject("cabin",name+" Stall",{x,y,z});
       stall.id=id;
@@ -526,7 +530,7 @@ export class WorldEngine {
         pieces.push({ id: "xmas-lamp-"+i, name: "Village Lamp", templateId: "lantern", x, z });
     }
     for (const piece of pieces) {
-      if (this.objects.has(piece.id)) continue;
+      if (this.portalAway.has(piece.id) || this.objects.has(piece.id)) continue;
       const y = sampleHeight(piece.x, piece.z, this.biomeRules, this.terrain);
       const object = this.makeObject(piece.templateId, piece.name, { x: piece.x, y, z: piece.z });
       object.id = piece.id;
@@ -558,6 +562,7 @@ export class WorldEngine {
 
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
+    this.portalAway = new Set(state.portalAway ?? []);
     this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     this.environment = state.environment ?? defaultEnvironment();
     this.biomeRules = state.biomeRules ?? defaultBiomeRules();
@@ -619,6 +624,9 @@ export class WorldEngine {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "revision",
         String(this.revision),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "portalAway", JSON.stringify([...this.portalAway]),
       );
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "destroyedVeg",
@@ -690,11 +698,41 @@ export class WorldEngine {
     });
   }
 
+  // Stage incoming objects in a private world before touching either save.
+  receiveGrip(source:WorldEngine, grip:PortalGrip) {
+    const id=grip?.id;
+    if (typeof id!=="string" || !id || this.objects.has(id) || this.objects.size>=MAX_OBJECTS) {
+      throw new Error("Cannot fit this object in the destination");
+    }
+    const offset=validateVec3(grip.offset,"grip offset",40);
+    const rotation=validateQuat(grip.rotation);
+    const spawn=this.landmarks.get("spawn")?.position;
+    if (!spawn) throw new Error("Missing destination spawn");
+    const x=spawn.x+offset.x,z=spawn.z+offset.z;
+    const position=validateVec3({x,z,y:Math.max(spawn.y+offset.y,sampleHeight(x,z,this.biomeRules,this.terrain))},"arrival");
+    let object=structuredClone(source.objects.get(id));
+    if (!object) {
+      const kind=/^veg:(pine|oak|rock|tuft|flower):-?\d+\.\d,-?\d+\.\d$/.exec(id)?.[1];
+      if (!kind || source.biomeRules.preset!=="starter-island" || source.destroyedVeg.has(id) || source.portalAway.has(id)) {
+        throw new Error("Held object unavailable");
+      }
+      object=this.makeObject(kind==="oak" || kind==="pine" ? kind+"-tree" : "granite-rock",kind,position);
+      object.id=id;
+    }
+    if (object.props.destroyed || !this.templates.has(object.templateId)) throw new Error("Held object unavailable");
+    delete object.anchor;
+    object.position=position;
+    object.rotation=rotation;
+    object.updatedAt=nowIso();
+    this.portalAway.delete(id);
+    this.putObject(object);
+  }
+
   moveObject(id: string, position: Vec3, rotation?: WorldObject["rotation"]): WorldObject {
     // Promote one procedural instance without changing its neighbours or respawning its source.
     const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d,-?\d+\.\d)$/.exec(id);
     if (match && !this.objects.has(id)) {
-      if (this.destroyedVeg.has(id) || this.objects.size >= MAX_OBJECTS) throw new Error("Instance unavailable");
+      if (this.portalAway.has(id) || this.destroyedVeg.has(id) || this.objects.size >= MAX_OBJECTS) throw new Error("Instance unavailable");
       const pos = validateVec3(position, "position");
       const kind = match[1];
       const template = kind === "oak" || kind === "pine" ? kind+"-tree" : "granite-rock";
@@ -716,7 +754,7 @@ export class WorldEngine {
   applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
     const instance=/^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
     if (input.kind==="torch" && instance && !this.objects.has(id)) {
-      if (this.destroyedVeg.has(id) || this.objects.size>=MAX_OBJECTS) throw new Error("Instance unavailable");
+      if (this.portalAway.has(id) || this.destroyedVeg.has(id) || this.objects.size>=MAX_OBJECTS) throw new Error("Instance unavailable");
       const x=Number(instance[2]),z=Number(instance[3]),kind=instance[1];
       const template=kind==="oak" || kind==="pine" ? kind+"-tree" : "granite-rock";
       return this.mutate(()=>{

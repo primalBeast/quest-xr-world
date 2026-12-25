@@ -93,7 +93,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.47");
+    expect(health.version).toBe("0.5.48");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -164,8 +164,8 @@ describe("live server locks", () => {
     const visitorCookie = (visitorSession.headers.get("set-cookie") ?? "").split(";")[0];
     const visitorWorlds = await fetch(`http://127.0.0.1:${port}/api/worlds`, { headers: { cookie: visitorCookie } });
     expect(visitorWorlds.status).toBe(403);
-    const travel=(cookie:string,from:string,destination:string)=>fetch(`http://127.0.0.1:${port}/api/worlds/travel`,{
-      method:"POST",headers:{"content-type":"application/json",cookie},body:JSON.stringify({from,destination})
+    const travel=(cookie:string,from:string,destination:string,carry:unknown[]=[])=>fetch(`http://127.0.0.1:${port}/api/worlds/travel`,{
+      method:"POST",headers:{"content-type":"application/json",cookie},body:JSON.stringify({from,destination,carry})
     });
     for (const cookie of [visitorCookie,cobuilderCookie]) {
       expect((await travel(cookie,worlds.activeId,"object-mall")).status).toBe(403);
@@ -174,12 +174,22 @@ describe("live server locks", () => {
     expect(mall.status).toBe(200);
     const entered=await mall.json() as {worldId:string,worldName:string};
     expect(entered.worldName).toBe("Object Mall");
-    const back=await travel(ownerCookie,entered.worldId,"starter-island");
-    expect((await back.json() as {worldId:string}).worldId).toBe(worlds.activeId);
+    const item={id:"exhibit-starlight-stag",offset:{x:1,y:2,z:4},rotation:{x:0,y:0,z:0,w:1}};
+    const back=await travel(ownerCookie,entered.worldId,"starter-island",[item]);
+    const received=await back.json() as {worldId:string,objects:{id:string}[]};
+    expect(received.worldId).toBe(worlds.activeId);
+    expect(received.objects.filter(o=>o.id===item.id)).toHaveLength(1);
+    const staleMove=await fetch(`http://127.0.0.1:${port}/api/objects/move`,{
+      method:"POST",headers:{"content-type":"application/json",cookie:ownerCookie},
+      body:JSON.stringify({worldId:entered.worldId,id:item.id,position:{x:0,y:0,z:0}})
+    });
+    expect(staleMove.status).toBe(400);
     const open=await fetch(`http://127.0.0.1:${port}/api/worlds/open`,{
       method:"POST",headers:{"content-type":"application/json",cookie:ownerCookie},body:JSON.stringify({id:entered.worldId})
     });
-    expect((await open.json() as {worldId:string}).worldId).toBe(entered.worldId);
+    const revisited=await open.json() as {worldId:string,objects:{id:string}[]};
+    expect(revisited.worldId).toBe(entered.worldId);
+    expect(revisited.objects.some(o=>o.id===item.id)).toBe(false);
     expect((await travel(ownerCookie,entered.worldId,"starter-island")).status).toBe(200);
     await fetch(`http://127.0.0.1:${port}/api/pose`, {
       method: "POST",

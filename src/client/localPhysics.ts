@@ -28,7 +28,7 @@ export class LocalPhysics {
     const ids = new Set(objects.map(o => o.id));
     const destroyedVeg = new Set(world.destroyedVeg);
     for (const [id, change] of this.changes) {
-      if (!id.startsWith("veg:") || ids.has(id) || destroyedVeg.has(id)) continue;
+      if (!id.startsWith("veg:") || ids.has(id) || world.portalAway?.includes(id) || destroyedVeg.has(id)) continue;
       // A promoted instance stays a world object after destruction so the
       // renderer can spawn debris at its last position.
       if (!change.position) {

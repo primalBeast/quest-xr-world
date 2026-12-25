@@ -1,8 +1,8 @@
-import { destinations, type Destination } from "../shared/portal.ts";
+import { destinations, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import { createId, nowIso } from "../shared/ids.ts";
 import type { WorldPresetId, WorldState } from "../shared/schema.ts";
-import type { WorldStore } from "./store.ts";
-import type { WorldEngine } from "./world.ts";
+import { createMemoryStore, type WorldStore } from "./store.ts";
+import { WorldEngine } from "./world.ts";
 
 export interface WorldCard {
   id: string;
@@ -119,13 +119,49 @@ export class WorldLibrary {
     return this.list().find((item) => item.id === id)!;
   }
 
-  travel(destination:Destination,from:string):WorldState {
+  travel(destination:Destination,from:string,carry:PortalGrip[]=[]):WorldState {
     if (this.activeId!==from) throw new Error("World changed. Choose your destination again.");
     if (destination!=="starter-island" && destination!=="object-mall") throw new Error("Unknown destination");
     const matches=this.list().filter(w=>w.preset===destination).sort((a,b)=>a.id.localeCompare(b.id));
     const target=matches.find(w=>w.id===STARTER_WORLD_ID) ?? matches[0];
+    if (!Array.isArray(carry) || carry.length>2) throw new Error("Invalid portal grips");
+    if (carry.length) {
+      if (portalTarget(this.world.biomeRules.preset)!==destination || target?.id===from) throw new Error("Invalid portal destination");
+      return this.transfer(destination,target,carry);
+    }
     if (target) return this.open(target.id);
     this.create(destinations[destination],destination);
+    return this.world.getState();
+  }
+
+  private transfer(destination:Destination,target:WorldCard|undefined,carry:PortalGrip[]) {
+    if (!target && this.list().length>=MAX_WORLDS) throw new Error("World limit reached");
+    const current=this.row(this.activeId)!;
+    const source=this.world.getState();
+    const id=target?.id ?? createId("world");
+    const staged=new WorldEngine(createMemoryStore());
+    if (target) staged.restoreFromState(this.preview(id));
+    else staged.resetToPreset(destination);
+    staged.worldId=id;
+    staged.worldName=target?.name ?? destinations[destination];
+    staged.shareDesigns([source,...this.exportCatalog().worlds
+      .filter(w=>w.id!==id && w.id!==current.id).map(w=>JSON.parse(w.payload) as WorldState)]);
+    // Validate both hands first, including unavailable objects, duplicate IDs and capacity.
+    for (const grip of carry) staged.receiveGrip(this.world,grip);
+    const outgoing=new Set(carry.map(g=>g.id));
+    source.objects=source.objects.filter(o=>!outgoing.has(o.id));
+    source.portalAway=[...new Set([...(source.portalAway??[]),...outgoing])];
+    staged.revision=Math.max(staged.revision,source.revision);
+    const next=staged.getState();
+    this.db.transaction(()=>{
+      this.writeRecord(current.id,current.name,current.preset as WorldPresetId,source,current.thumbnail);
+      this.writeRecord(id,staged.worldName,destination,next,target?.thumbnail??null);
+      this.clearHistory();
+      this.world.restoreFromState(next);
+      this.setMeta("activeWorldId",id);
+    })();
+    this.activeId=id;
+    this.world.announce();
     return this.world.getState();
   }
 

@@ -1,3 +1,4 @@
+import type { PortalGrip } from "../shared/portal.ts";
 import { TorchModel } from "./torch.ts";
 import { WeaponModel, RELOAD_MS } from "./weaponModels.ts";
 import { Recoil, vibrate, type Kick } from "./recoil.ts";
@@ -419,6 +420,43 @@ export function createXrSystem(ctx: XrContext) {
   const pending = new Set<string>();
   const roots = () => [ctx.objectGroup,...ctx.interactRoots()];
   let world = ctx.worldId();
+  let transit:PortalGrip[]=[];
+  const portalTurn=new THREE.Quaternion();
+  function beginPortal() {
+    if (!ctx.renderer.xr.isPresenting) return [];
+    const player=ctx.getPlayer();
+    portalTurn.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI-player.yaw);
+    transit=[];
+    for (const c of controllers) {
+      if (!c.grabId || c.handedness==="none" || equipped[c.handedness]!=="Gravity") continue;
+      // Rotate the whole grip around the player, including the offset from
+      // the surface to the pivot, when arrival changes the rig heading.
+      const offset=c.position.clone().sub(new THREE.Vector3(player.x,player.y,player.z)).applyQuaternion(portalTurn);
+      const {x,y,z,w}=portalTurn.clone().multiply(c.rotation);
+      transit.push({id:c.grabId,offset:{x:offset.x,y:offset.y,z:offset.z},rotation:{x,y,z,w}});
+    }
+    return transit;
+  }
+  function endPortal() { transit=[]; }
+
+  function resetWorld(keep:PortalGrip[]) {
+    world=ctx.worldId();
+    pending.clear();
+    torches.forEach(t=>t.reset());
+    flights.clear();
+    launcher.clear();
+    for (const c of controllers) {
+      c.beam.clear();
+      c.recoil.reset();
+      c.turning=false;
+      c.flick.setScalar(0);
+      c.flickTime=0;
+      c.velocity.setScalar(0);
+      c.lastPos.copy(c.controller.position);
+      c.lastAim.set(0,0,-.65).applyQuaternion(c.controller.quaternion).add(c.controller.position);
+      if (!keep.some(g=>g.id===c.grabId)) c.grabId=null;
+    }
+  }
   function movePreview(id: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
     return preview(roots(),id,position,rotation) || (id.startsWith("veg:") && ctx.unloadedInstance(id,position));
   }
@@ -920,6 +958,10 @@ export function createXrSystem(ctx: XrContext) {
     return false;
   }
 
+  function adjustingReach(hand:VrHand) {
+    return !!controllerFor(hand).grabId && (vrConfig[hand].thumbstick!=="move" || pressed(hand,"thumbstick_press"));
+  }
+
   function applyStick(hand: VrHand, pad: Gamepad | null, dt: number) {
     if (!pad) return;
     const stick = stickAxes(pad.axes);
@@ -972,14 +1014,10 @@ export function createXrSystem(ctx: XrContext) {
 
   function update(dt: number) {
     const presenting = ctx.renderer.xr.isPresenting;
-    if (world !== ctx.worldId()) {
-      world = ctx.worldId();
-      pending.clear();
-      torches.forEach(t=>t.reset());
-      flights.clear();
-      launcher.clear();
-      controllers.forEach(c=>{ c.grabId=null; c.beam.clear(); c.recoil.reset(); });
-    }
+    // Freeze grip simulation while the server commits both saves. A release
+    // during loading is processed against the destination on the next frame.
+    if (transit.length) return;
+    if (world !== ctx.worldId()) resetWorld([]);
     if (presenting) launcher.tick(dt,collectRayTargets);
     else launcher.clear();
     advanceFlights(dt);
@@ -1014,7 +1052,7 @@ export function createXrSystem(ctx: XrContext) {
       const hand = state.handedness;
       if (hand === "none" || !state.grabId) continue;
       const stick = stickAxes(gamepad(hand)?.axes ?? []);
-      if (stick.y) state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.1,14);
+      if (adjustingReach(hand) && stick.y) state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.1,14);
       // A rolling 90 ms peak keeps the flick through trigger release latency.
       // Include the wrist rotation at the end of a short virtual lever.
       const aim = scratchPos.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(local);
@@ -1031,8 +1069,8 @@ export function createXrSystem(ctx: XrContext) {
       }
       if (!pressed(hand,"trigger")) release(state, launchVelocity(state.flick,ctx.xrRig.quaternion));
     }
-    if (!controllerFor("left").grabId) applyStick("left", leftPad, dt);
-    if (!controllerFor("right").grabId) applyStick("right", rightPad, dt);
+    if (!adjustingReach("left")) applyStick("left", leftPad, dt);
+    if (!adjustingReach("right")) applyStick("right", rightPad, dt);
     if (!leftPad && !rightPad) ctx.setVignette(false);
     else if (vrConfig.left.thumbstick !== "move" && vrConfig.right.thumbstick !== "move") ctx.setVignette(false);
 
@@ -1239,10 +1277,22 @@ export function createXrSystem(ctx: XrContext) {
     teleportHeld=teleportLine.visible=teleportRing.visible=false;
     teleportTarget=null;
     jumpOffset=jumpVel=0;
+    if (world!==ctx.worldId()) resetWorld(transit);
     if (!ctx.renderer.xr.isPresenting) return;
     const p=ctx.getPlayer(),origin=ctx.getOrigin();
     ctx.xrRig.rotation.set(0,p.yaw,0);
     landOn(p.x-origin.x,p.z-origin.z);
+    for (const c of controllers) {
+      const grip=transit.find(g=>g.id===c.grabId);
+      if (!grip) continue;
+      c.offset.applyQuaternion(portalTurn);
+      c.rotation.copy(grip.rotation);
+      c.position.set(p.x+grip.offset.x,p.y+grip.offset.y,p.z+grip.offset.z);
+      c.position.y=Math.max(c.position.y,ctx.groundY(c.position.x,c.position.z));
+      movePreview(grip.id,new THREE.Vector3(c.position.x-origin.x,c.position.y,c.position.z-origin.z),c.rotation);
+      ctx.setSelectedId(grip.id);
+    }
+    endPortal();
   }
-  return { update, controllers, torches, setVrConfig, manipulating, arrive };
+  return { update, controllers, torches, setVrConfig, manipulating, arrive, beginPortal, endPortal };
 }

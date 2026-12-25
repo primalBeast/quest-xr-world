@@ -63,3 +63,60 @@ it("builds a two-sided labelled arch and keeps other presets free of portals",()
     expect(portalTarget("archipelago")).toBeNull();
   } finally {vi.unstubAllGlobals();}
 });
+
+it("moves both grips with their identities, edits and damage intact, including on first visit",()=>{
+  const db=openSqlite(":memory:");
+  const world=openWorld(db),library=new WorldLibrary(db,world);
+  library.migrate();
+  const from=library.activeId;
+  const a=world.addObject({templateId:"crate",name:"Old chest",position:{x:0,y:6,z:4},scale:{x:2,y:1,z:1},props:{hp:9}});
+  const b=world.addObject({templateId:"custom_composite",position:{x:3,y:7,z:8},props:{parts:[{shape:"box",color:"#abcd01"}]}});
+  const grip=(id:string,x:number)=>({id,rotation:{x:0,y:1,z:0,w:0},offset:{x,y:2,z:4}});
+  const pair=[grip(a.id,-1),grip(b.id,1)];
+  for(const bad of [[pair[0],pair[0]],[pair[0],grip("missing",1)],pair.concat(pair),[grip(a.id,Infinity)]]) {
+    expect(()=>library.travel("object-mall",from,bad)).toThrow();
+    expect(library.activeId).toBe(from);
+    expect(library.list()).toHaveLength(1);
+    expect(world.objects.has(a.id)&&world.objects.has(b.id)).toBe(true);
+  }
+  const mall=library.travel("object-mall",from,pair);
+  expect(library.preview(from).objects.some(o=>o.id===a.id||o.id===b.id)).toBe(false);
+  expect(world.objects.get(a.id)).toMatchObject({position:{x:-1,y:7,z:12},rotation:pair[0].rotation,scale:a.scale,props:{hp:9}});
+  expect(world.objects.get(b.id)?.props.parts).toEqual(b.props.parts);
+  world.moveObject(a.id,{x:18,y:5,z:20},pair[0].rotation);
+  library.saveActive();
+  const restored=openWorld(db),again=new WorldLibrary(db,restored);
+  again.migrate();
+  expect(restored.objects.get(a.id)?.position).toEqual({x:18,y:5,z:20});
+  again.travel("starter-island",mall.worldId!,[pair[1]]);
+  expect(restored.objects.has(a.id)).toBe(false);
+  expect(restored.objects.get(b.id)?.props.parts).toEqual(b.props.parts);
+  expect(again.preview(mall.worldId!).objects.some(o=>o.id===b.id)).toBe(false);
+  db.close();
+});
+
+it("keeps absent mall exhibits, procedural trees and village decorations from respawning",()=>{
+  const db=openSqlite(":memory:");
+  const world=openWorld(db),library=new WorldLibrary(db,world);
+  library.migrate();
+  const island=library.activeId;
+  const grip=(id:string)=>({id,rotation:{x:0,y:0,z:0,w:1},offset:{x:0,y:2,z:3}});
+  const pine=grip("veg:pine:20.0,33.0"),house=grip("xmas-cottage-1"),deer=grip("exhibit-starlight-stag");
+  const mall=library.travel("object-mall",island,[pine,house]).worldId!;
+  expect(world.objects.get(pine.id)?.templateId).toBe("pine-tree");
+  expect(world.objects.get(house.id)?.props.decor).toBe(true);
+  library.travel("starter-island",mall,[deer]);
+  world.repairStarterIsland();
+  expect(world.objects.has(house.id)).toBe(false);
+  expect(world.portalAway.has(pine.id)).toBe(true);
+  expect(world.objects.has(deer.id)).toBe(true);
+  library.open(mall);
+  expect(world.objects.has(deer.id)).toBe(false);
+  library.travel("starter-island",mall,[pine,house]);
+  expect(world.portalAway.has(pine.id)).toBe(false);
+  expect(world.objects.has(house.id)).toBe(true);
+  library.travel("object-mall",island,[deer]);
+  expect(world.objects.has(deer.id)).toBe(true);
+  expect(world.objects.has(house.id)).toBe(false);
+  db.close();
+});

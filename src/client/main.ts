@@ -11,7 +11,7 @@ import { LocalPhysics } from "./localPhysics.ts";
 import { Powder } from "./winter.ts";
 import { market } from "../shared/market.ts";
 import { collapseField, syncPosts } from "./collapse.ts";
-import { framed, BLAST_RADIUS } from "../shared/structure.ts";
+import { cottageYaw, framed, BLAST_RADIUS } from "../shared/structure.ts";
 import { targetId } from "./gravity.ts";
 import { animateFigure } from "./festiveFigures.ts";
 import * as THREE from "three";
@@ -297,6 +297,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   }
   mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
+  if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
   mesh.updateMatrix();
@@ -306,17 +307,35 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   }
 }
 
+function villageOnly(o:WorldObject) {
+  return o.props.decor===true && state?.biomeRules.preset==="starter-island";
+}
+
+// Village scenery normally lives in a separate scene group. Reuse the
+// standalone catalogue models and authored orientation while away from home.
+function carriedDecor(id:string) {
+  const cottage=id.startsWith("xmas-cottage-");
+  const index=Number(id.split("-").at(-1));
+  const stall=market.find(s=>s.id===id);
+  const key=cottage ? "lodge-"+index : stall ? "booth-"+index : id==="xmas-tree" ? "festival-fir"
+    : id.startsWith("xmas-lamp-") ? "village-lamp" : "campfire";
+  const model=catalogModel(key)!;
+  const yaw=stall?.yaw ?? (cottage ? cottageYaw[index] : 0);
+  model.userData.restRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);
+  return model;
+}
+
 function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   if (!state) return null;
   const template = state.templates.find((item) => item.id === object.templateId);
   if (!template && object.templateId !== "custom_composite") return null;
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
-  if (object.props.decor === true || object.props.destroyed === true) return null;
+  if (villageOnly(object) || object.props.destroyed === true) return null;
   const small = ["tuft","flower","pebble"].includes(object.templateId) ? details[object.templateId==="pebble" ? "rock" : object.templateId].clone() : null;
   if (small) small.position.y=object.templateId==="tuft" ? .14 : .07;
   const detail = details[object.id.split(":")[1]];
-  const mesh = object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
+  const mesh = object.props.decor ? carriedDecor(object.id) : object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
     : template?.parts ? createComposite(template.parts)
     : small ? new THREE.Group().add(small)
@@ -330,7 +349,7 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
 }
 
 function hotSyncObjects(next: WorldState) {
-  const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => !o.props.destroyed && !o.props.decor));
+  const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => !o.props.destroyed && !villageOnly(o)));
   for (const id of diff.removed) {
     const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
     if (mesh) objectGroup.remove(mesh);
@@ -395,7 +414,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
       const prior=old.get(o.id);
-      if (hot && prior && !o.props.destroyed && !o.props.decor && ((o.id===runnerId && onRoute(prior.position)!==onRoute(o.position)) ||
+      if (hot && prior && !o.props.destroyed && !villageOnly(o) && ((o.id===runnerId && onRoute(prior.position)!==onRoute(o.position)) ||
           prior.props.lean !== o.props.lean ||
           prior.rotation.x !== o.rotation.x || prior.rotation.y !== o.rotation.y ||
           prior.rotation.z !== o.rotation.z || prior.rotation.w !== o.rotation.w)) {
@@ -403,7 +422,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
         if (mesh) placeMesh(o, mesh);
       }
       if (!framed(o)) continue;
-      const root=(o.props.decor ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
+      const root=(villageOnly(o) ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
       if (!root || !prior) continue;
       const mask=Number(o.props.brokenPosts ?? 0);
       if ((mask & ~Number(prior.props.brokenPosts ?? 0)) && !o.props.destroyed) audio.effect("break", o.position);
@@ -433,7 +452,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   worldReady = true;
   syncDestruction(previous, next);
   if (!terrainChanged && previous) {
-    const vegetation = (w: WorldState) => JSON.stringify([w.destroyedVeg,w.objects.filter(o=>o.id.startsWith("veg:")).map(o=>o.id)]);
+    const vegetation = (w: WorldState) => JSON.stringify([w.portalAway,w.destroyedVeg,w.objects.filter(o=>o.id.startsWith("veg:")).map(o=>o.id)]);
     if (vegetation(previous) !== vegetation(next)) rebuildVegetation();
     else syncVillage();
   }
@@ -674,7 +693,7 @@ function rebuildVegetation() {
     return;
   }
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
-  const excluded = new Set([...state.destroyedVeg ?? [], ...state.objects.map(o=>o.id)]);
+  const excluded = new Set([...state.portalAway ?? [], ...state.destroyedVeg ?? [], ...state.objects.map(o=>o.id)]);
   const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
   for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
     for (let x = chunkX - 3; x <= chunkX + 3; x++) {
@@ -1421,7 +1440,9 @@ function checkDoor(time:number) {
   const destination=portalTarget(state.biomeRules.preset);
   if (!armed || !destination) return;
   armed=false;
-  void visit(destination).catch(error=>setStatus(String(error)));
+  const carry=xrSystem.beginPortal();
+  void switchWorld(()=>api("/api/worlds/travel",{destination,from:state?.worldId,carry}))
+    .catch(error=>setStatus(String(error))).finally(xrSystem.endPortal);
 }
 
 async function openWorldManager() {
@@ -2012,7 +2033,7 @@ const xrSystem = createXrSystem({
       return;
     }
     const worldId = state?.worldId;
-    await api("/api/objects/move",{id,position,rotation});
+    await api("/api/objects/move",{id,position,rotation,worldId});
     const world = await api("/api/world");
     if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
       applyState(world, world.waterPaths, true);
@@ -2474,7 +2495,7 @@ renderer.setAnimationLoop((time) => {
     }
   }
   for (const child of objectGroup.children) {
-    if (child.userData.objectId?.startsWith("exhibit-")) {
+    if (state?.biomeRules.preset==="object-mall" && child.userData.objectId?.startsWith("exhibit-")) {
       child.visible = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z)<52;
       if (!child.visible) continue;
     }

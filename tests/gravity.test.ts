@@ -415,3 +415,70 @@ it("drops from 100 m without rolling and skids, tumbles and rests after a throw"
   expect(shot.center.y).toBeCloseTo(.5,2);
   expect(shot.rotation.length()).toBeCloseTo(1);
 });
+
+it("walks with both Gravity triggers held, reattaches on arrival and drops only in the new world",async()=>{
+  const g=new Proxy({}, {get:()=>()=>{}});
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>g})});
+  try {
+    const scene=new THREE.Scene(),xrRig=new THREE.Group(),objectGroup=new THREE.Group();
+    const camera=new THREE.PerspectiveCamera();
+    camera.position.y=1.6;
+    xrRig.add(camera);
+    scene.add(xrRig,objectGroup);
+    const sources=["left","right"].map(handedness=>({handedness,gamepad:{axes:[0,0,0,0],
+      buttons:Array.from({length:6},()=>({pressed:false,value:0}))}}));
+    const group=()=>new THREE.Group();
+    const player={x:0,y:0,z:0,yaw:0};
+    let world="island";
+    const saved:string[]=[];
+    const system=createXrSystem({
+      scene,xrRig,objectGroup,camera,renderer:{xr:{isPresenting:true,getSession:()=>({inputSources:sources}),
+        getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
+      menuStatus:()=>({location:"Starter Island",time:"13:00",weather:"Clear"}),
+      worldId:()=>world,canWrite:()=>true,getMode:()=>"playing",getTool:()=>"select",getPaint:()=>"grass",
+      snapGrid:()=>false,templates:()=>[],getPlayer:()=>player,setPlayer:(patch:object)=>Object.assign(player,patch),
+      rotationFor:()=>new THREE.Quaternion(),setSelectedId:()=>{},getOrigin:()=>({x:0,z:0}),groundY:()=>0,
+      effect:()=>{},interactRoots:()=>[],raycastGround:()=>null,localFloor:()=>true,
+      comfortVignette:()=>false,setVignette:()=>{},commitMove:async(id:string)=>{saved.push(world+":"+id);}
+    } as unknown as XrContext);
+    function fixture(i:number) {
+      const cube=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+      cube.userData.objectId="cube"+i;
+      cube.position.set(i?1:-1,1.6,-5);
+      objectGroup.add(cube);
+    }
+    system.controllers.forEach(({controller},i)=>{
+      controller.dispatchEvent({type:"connected",data:sources[i] as unknown as XRInputSource});
+      controller.position.set(i?1:-1,1.6,0);
+      fixture(i);
+    });
+    scene.updateMatrixWorld(true);
+    const tick=()=>system.update(.01);
+    tick();
+    for (const s of sources) s.gamepad.buttons[0].pressed=true;
+    tick();
+    sources[0].gamepad.axes[3]=-1;
+    for(let i=0;i<10;i++) tick();
+    expect(player.z).toBeLessThan(0);
+    sources[0].gamepad.axes[3]=0;
+    const grips=system.beginPortal();
+    expect(grips.map(g=>g.id)).toEqual(["cube0","cube1"]);
+    expect(grips[0].offset.z).toBeCloseTo(5);
+    sources[0].gamepad.buttons[0].pressed=false;
+    for(let i=0;i<80;i++) tick();
+    expect(saved).toEqual([]);
+    world="mall";
+    objectGroup.clear();
+    fixture(0);fixture(1);
+    Object.assign(player,{x:0,z:8,yaw:Math.PI});
+    system.arrive();
+    tick();
+    expect(system.controllers[1].grabId).toBe("cube1");
+    expect(objectGroup.children[1].position.z).toBeCloseTo(13);
+    for(let i=0;i<80;i++) tick();
+    expect(saved).toEqual(["mall:cube0"]);
+    sources[1].gamepad.buttons[0].pressed=false;
+    for(let i=0;i<80;i++) tick();
+    expect(saved).toEqual(["mall:cube0","mall:cube1"]);
+  } finally {vi.unstubAllGlobals();}
+});

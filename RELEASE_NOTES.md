@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.48 — 2026-12-24
+
+- Carry one object in each Gravity gun through the portal between Starter Island and the Object Mall. Each object stays in its original hand with the same reach and relative orientation. Release during loading to drop it on arrival.
+- Walking remains available while carrying. Click and hold the movement stick while tilting it to adjust that hand’s reach.
+- Travel moves the original objects between saves. Mall displays, village decorations and procedural plants stay gone from their old locations until returned. Menu travel continues to switch worlds without carrying objects.
+
 ## v0.5.47 — 2026-12-24
 
 - Walk through a glowing portal near spawn to travel between Starter Island and the Object Mall. The game moves obstructing objects aside once and keeps procedural vegetation off the path.

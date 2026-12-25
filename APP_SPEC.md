@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.47**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.48**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.47`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.48`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -151,7 +151,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.47"
+APP_VERSION = "0.5.48"
 SCHEMA_VERSION = 1
 ```
 
@@ -340,6 +340,8 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 - Both desktop Worlds and VR Y → Worlds offer direct Starter Island and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
 - During the first upgrade of each Starter Island and Object Mall save, add a `spawn-portal` landmark three metres along each positive X and Z axis from spawn. Move only obstructing objects to clear, dry ground with the same terrain-relative elevation. Preserve IDs, rotations, damage and unrelated placements. Keep generated vegetation off the approach. The landmark records that migration is complete.
 - Draw a two-sided, brass-trimmed arch with a glowing animated surface and destination label. Teal leads to the mall and gold to the island. Use a 45-degree yaw, a 2.16 m wide passage and a 0.96 m deep trigger. Only the owner can activate it. Arm outside the door, suppress repeated requests and let the straight aisle bypass the trigger.
+- When the owner enters the doorway in XR, capture each Gravity gun’s held ID, pivot offset from the player and rotation. Rotate both the pose and the grip offset into the destination heading. Preserve the original hand and reach. Pause grip simulation during travel, clear stale throw velocity, then reattach before processing trigger release. A release in transit falls on the destination side. Ordinary menu travel does not transport objects.
+- Accept at most two unique grips on travel to the opposite preset. Resolve the objects from server state, promote procedural vegetation, remove world-local anchors and preserve identity, scale, health, parts and edits. Validate the entire transfer in a staged world before writing both saves together and announcing arrival. Reject stale movement writes. Store absent IDs in optional schema-1 `portalAway` so vegetation, exhibits and village structures are not regenerated. Clear those markers on return. Render transferred village decor with its corresponding catalogue model and authored yaw.
 - Position players at spawn before building destination chunks, reset the floating origin, clear transient movement and debris, and compensate for the tracked headset offset. Close the VR menu and clear teleport and jump state. Handle HTTP, WebSocket and polling arrivals consistently. Discard stale poll responses and keep the selected template.
 
 Owner-only library actions: create, open, close, rename, duplicate, delete. Close World saves a screenshot thumbnail and returns to the manager.
@@ -455,7 +457,7 @@ Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= 
 
 Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
 
-With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The holding stick adjusts reach by up to 6 m/s within 0.1–14 m, replacing locomotion on that stick. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally.
+With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The carrying stick adjusts reach by up to 6 m/s within 0.1–14 m. If bound to move, keep walking available and adjust reach only while the stick is clicked. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally.
 
 When both guns are Gravity and only one holds an object, squeezing the free grip captures its starting wrist orientation and the object’s current rotation. Apply the wrist’s world-space quaternion delta to that rotation until the grip releases. Support repeated turns with either hand. Preserve the model’s authored rotation, including Christmas cottages and stalls. Rotate structural hit tests into the saved frame. During pickup and rotation each engaged gun connects to the object with three animated, translucent teal tendrils instead of the aim ray. An unused grip still interacts with doors and switches.
 
@@ -619,7 +621,7 @@ Doors, switches, lanterns, and crates respond in Playing Mode. Builder tools sta
 
 - Owner actions **Worlds → Visit Object Mall** and **Y → Worlds → Object Mall** open a saved mall or create one with preset `object-mall`. Preserve existing worlds. Use the saved row's ID and name on open, clear cross-world undo/redo on switch and move the XR rig to the spawn. VR Next World cycles saved IDs in stable order.
 - Use a level 5 m terrain base, spawn at (0, 5, 8), and omit procedural vegetation. Build a glass-roofed arcade with instanced framing, luminous inlays, department signs, Street map landmarks and two labelled display bays per row at 9 m intervals. The first row is at Z=15. Use the same layout for signs and initial placements. Keep scenery separate from destructible exhibits. Hide exhibits beyond 52 m.
-- Use schema 1. Keep object transforms, health, damage, poses and IDs local to each instance. Add missing templates after starter migrations. On create, open or catalog import, merge missing registered designs and valid composite recipes from other saved worlds up to the existing template limit. Preserve existing IDs on conflict. Hash normalized parts to deduplicate recipes. Store optional validated `AssetTemplate.parts` and render them with the composite builder. Exclude the empty `custom_composite` builder from placement lists. Restock missing exhibit IDs on open, preserving moved and damaged exhibits.
+- Use schema 1. Keep object transforms, health, damage, poses and IDs local to each instance. Add missing templates after starter migrations. On create, open or catalog import, merge missing registered designs and valid composite recipes from other saved worlds up to the existing template limit. Preserve existing IDs on conflict. Hash normalized parts to deduplicate recipes. Store optional validated `AssetTemplate.parts` and render them with the composite builder. Exclude the empty `custom_composite` builder from placement lists. Restock missing exhibit IDs on open except for objects marked away, preserving moved and damaged exhibits.
 - Share 40 built-in designs across Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market and Props. Include the festive fir, Bramble, Holly, Pip, Rowan, the Grey, the dragon, four market workers, four staffed stalls, five distinct chalets, the hearth, village lamp, vegetation, rowboat, devices on stands and ordinary props. Use independent model transforms. Village patrol, chimney smoke and weather remain location-specific. Keep working hand equipment in Weapons. Add Custom Designs when available.
 - Select an exhibit or sign in Building mode, or use the right trigger with Select in VR. Keep the template selected across world switches. Place creates a fresh instance using the selected design. Also expose grouped desktop templates and Y → Worlds → Browse Designs → department with paged items in every world. Reuse the existing builder permissions.
 
@@ -879,7 +881,7 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | POST | `/api/undo`, `/api/redo` | writer | history |
 | POST | `/api/landmarks` | writer | landmarks |
 | POST | `/api/physics/force`, `/api/physics/explode`, `/api/physics/restore` | writer | physics |
-| POST | `/api/worlds/travel` | owner | Open or create Starter Island or Object Mall using `from` and `destination` |
+| POST | `/api/worlds/travel` | owner | Open or create Starter Island or Object Mall using `from`, `destination` and optional `carry` entries with ID, offset and quaternion |
 | POST | `/api/worlds/thumbnail` | writer | thumbnail |
 | POST | `/api/worlds`, `/open`, `/close`, `/rename`, `/duplicate`, `/delete` | owner | library |
 | GET/POST/DELETE | `/api/invites` | owner | mint, list, revoke |
@@ -1016,7 +1018,7 @@ The rebuild is complete only when all of the following are true:
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
 12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, one rocket, kick and drum cycle per accepted trigger press, overlapping flights and the 500 ms cooldown, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, one-foot lift at the original reach, damage-free drops and throws, skidding and tumbling and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
-13. Travel both ways by portal and via both menus. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and rejected visitor travel. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+13. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and rejected visitor travel. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
@@ -1028,4 +1030,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.47`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.48`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

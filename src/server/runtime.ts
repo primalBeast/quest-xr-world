@@ -1,3 +1,4 @@
+import type { PortalGrip } from "../shared/portal.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { ForceKind } from "../shared/physics.ts";
@@ -941,7 +942,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       let result: unknown;
       if (url.pathname === "/api/objects") result = world.addObject(body as never);
       else if (url.pathname === "/api/objects/update") result = world.updateObject(String(body.id), (body.patch ?? {}) as never);
-      else if (url.pathname === "/api/objects/move") result = world.moveObject(String(body.id), body.position as Vec3, body.rotation as never);
+      else if (url.pathname === "/api/objects/move") {
+        if (body.worldId && body.worldId!==world.worldId) throw new Error("World changed during movement");
+        result = world.moveObject(String(body.id), body.position as Vec3, body.rotation as never);
+      }
       else if (url.pathname === "/api/objects/delete") result = world.deleteObject(String(body.id));
       else if (url.pathname === "/api/environment") result = world.setEnvironment(body);
       else if (url.pathname === "/api/terrain/sculpt") result = world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
@@ -968,7 +972,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       }
       else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
-      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as "starter-island"|"object-mall",String(body.from ?? ""));
+      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as "starter-island"|"object-mall",String(body.from ?? ""),body.carry as PortalGrip[]|undefined);
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
       else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
       else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));

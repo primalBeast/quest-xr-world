@@ -138,6 +138,7 @@ export interface WorldState {
   terrainChunks: TerrainChunkDelta[];
   buildRequests: BuildRequest[];
   destroyedVeg?: string[];
+  portalAway?: string[];
 }
 
 export const CHUNK_SIZE = 32;
