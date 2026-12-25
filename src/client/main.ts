@@ -1546,6 +1546,59 @@ function checkDoor(time:number) {
   void visit(destination,carry).catch(xrSystem.travelError).finally(xrSystem.endPortal);
 }
 
+function saveLabel(name: string) {
+  const trimmed = name.trim();
+  return trimmed || `Save ${new Date().toLocaleString()}`;
+}
+
+async function saveProgress(name: string, replace = false) {
+  if (role === "visitor") throw new Error("Saving needs builder access");
+  const label = saveLabel(name);
+  await api("/api/snapshots", { name: label, replace });
+  const status = $("save-status");
+  if (status) status.textContent = `Saved ${label}`;
+}
+
+async function loadProgress(id: string) {
+  if (role === "visitor") throw new Error("Loading needs builder access");
+  const world = await api("/api/snapshots/restore", { id });
+  applyState(world, world.waterPaths, false, true);
+  const status = $("load-status");
+  if (status) status.textContent = "Save restored";
+}
+
+function openSaveDialog() {
+  ($("save-status") as HTMLElement).textContent = role === "visitor" ? "Saving needs builder access" : "";
+  ($("save-dialog") as HTMLDialogElement).showModal();
+}
+
+async function openLoadDialog() {
+  const list = $("save-list");
+  const status = $("load-status");
+  list.replaceChildren();
+  status.textContent = "Loading saves…";
+  ($("load-dialog") as HTMLDialogElement).showModal();
+  try {
+    const data = await api("/api/snapshots", undefined, "GET");
+    const saves = (data.snapshots ?? []) as Array<{ id: string; name: string; createdAt: string }>;
+    if (!saves.length) status.textContent = "No saves yet";
+    else status.textContent = "";
+    for (const save of saves) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${save.name} · ${new Date(save.createdAt).toLocaleString()}`;
+      button.onclick = () => void loadProgress(save.id).then(() => {
+        status.textContent = `Restored ${save.name}`;
+      }).catch((error: Error) => {
+        status.textContent = error.message;
+      });
+      list.append(button);
+    }
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "Could not list saves";
+  }
+}
+
 async function openWorldManager() {
   const manager = $("world-manager") as HTMLDialogElement;
   if (!manager.open) manager.showModal();
@@ -1880,6 +1933,14 @@ function bindUi() {
   $("btn-undo").onclick = () => api("/api/undo");
   $("btn-redo").onclick = () => api("/api/redo");
   $("btn-snapshot").onclick = () => api("/api/snapshots", { name: `Snapshot ${new Date().toLocaleTimeString()}` });
+  $("btn-save").onclick = () => openSaveDialog();
+  $("btn-load").onclick = () => void openLoadDialog();
+  $("btn-save-close").onclick = () => ($("save-dialog") as HTMLDialogElement).close();
+  $("btn-load-close").onclick = () => ($("load-dialog") as HTMLDialogElement).close();
+  $("btn-save-now").onclick = () => void saveProgress(($("save-name") as HTMLInputElement).value);
+  document.querySelectorAll("[data-save-slot]").forEach((button) => {
+    button.addEventListener("click", () => void saveProgress((button as HTMLElement).dataset.saveSlot ?? "Slot 1", true));
+  });
   $("btn-dup").onclick = async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
     if (!object) return;
@@ -2198,6 +2259,16 @@ const xrSystem = createXrSystem({
   },
   deleteSelected: async () => {
     if (selectedId) await api("/api/objects/delete", { id: selectedId });
+  },
+  listSaves: async () => {
+    const data = await api("/api/snapshots", undefined, "GET");
+    return (data.snapshots ?? []) as Array<{ id: string; name: string; createdAt: string }>;
+  },
+  saveWorld: async (name, replace = false) => {
+    await saveProgress(name, replace);
+  },
+  loadSave: async (id) => {
+    await loadProgress(id);
   },
   undo: async () => {
     await api("/api/undo", {});

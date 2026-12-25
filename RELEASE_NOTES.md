@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.52 — 2026-12-25
+
+- Save and Load are on the VR menu and the desktop builder panel. Save can use a typed name, a timestamp, or Slot 1–3. Load lists saves newest first and restores the world, including object positions and damage.
+- Portal travel, world load, and physics setup were checked for a bug that destroyed every Christmas Island object at once. No such path was found; a round trip leaves those objects intact.
+
 ## v0.5.51 — 2026-12-25
 
 - Published hosting now serves every nested `/api/<group>/<action>` route, including portal travel, Object Mall presets, world actions, object edits, terrain tools, physics, and snapshot restore.

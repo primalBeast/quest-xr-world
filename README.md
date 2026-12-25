@@ -4,7 +4,9 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.51**
+Current version: **0.5.52**
+
+Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. Load restores any earlier save.
 
 ## What you get
 

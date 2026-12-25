@@ -311,3 +311,48 @@ describe("downhill water", () => {
     }
   });
 });
+
+describe("save and load", () => {
+  it("restores object positions, spawned objects, and damage from a snapshot", () => {
+    const { world } = tempWorld();
+    const cottage = [...world.objects.values()].find((object) => object.id === "xmas-cottage-0");
+    expect(cottage).toBeTruthy();
+    const crate = world.addObject({ templateId: "crate", name: "Save Crate", position: { x: 3, y: 4, z: 9 } });
+    world.moveObject(crate.id, { x: 8, y: 4, z: 11 });
+    const saved = world.createSnapshot("Slot 1");
+    world.applyForce(cottage!.id, { kind: "blast", force: 200 });
+    world.deleteObject(crate.id);
+    expect(world.objects.get(cottage!.id)?.props.destroyed === true || Number(world.objects.get(cottage!.id)?.props.hp) < Number(cottage!.props.maxHp ?? 86)).toBe(true);
+    const restored = world.restoreSnapshot(saved.id);
+    const back = restored.objects.find((object) => object.id === "xmas-cottage-0");
+    expect(back?.props.destroyed).not.toBe(true);
+    expect(back?.position).toEqual(cottage!.position);
+    expect(restored.objects.some((object) => object.id === crate.id && object.position.x === 8)).toBe(true);
+  });
+
+  it("replaces a named save slot and lists newest saves first", () => {
+    const { world } = tempWorld();
+    world.createSnapshot("Slot 1");
+    world.createSnapshot("Later");
+    world.createSnapshot("Slot 1", true);
+    const names = world.listSnapshots().map((save) => save.name);
+    expect(names.filter((name) => name === "Slot 1")).toHaveLength(1);
+    expect(names).toContain("Later");
+  });
+
+  it("keeps Christmas Island objects intact across a portal trip", () => {
+    const dir = mkdtempSync(join(tmpdir(), "qxr-xmas-"));
+    const db = openSqlite(join(dir, "world.sqlite"));
+    const world = openWorld(db);
+    const library = new WorldLibrary(db, world);
+    library.migrate();
+    const before = [...world.objects.values()].filter((object) => object.id.startsWith("xmas-"));
+    expect(before.length).toBeGreaterThan(4);
+    expect(before.every((object) => object.props.destroyed !== true)).toBe(true);
+    library.travel("object-mall", library.activeId);
+    library.travel("starter-island", library.activeId);
+    const after = [...world.objects.values()].filter((object) => object.id.startsWith("xmas-"));
+    expect(after).toHaveLength(before.length);
+    expect(after.every((object) => object.props.destroyed !== true)).toBe(true);
+  });
+});

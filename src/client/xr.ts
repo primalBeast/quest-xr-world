@@ -81,6 +81,9 @@ export interface XrContext {
   deleteSelected: () => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
+  listSaves: () => Promise<Array<{ id: string; name: string; createdAt: string }>>;
+  saveWorld: (name: string, replace?: boolean) => Promise<void>;
+  loadSave: (id: string) => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
   visitIsland: () => Promise<void>;
   visitMall: () => Promise<void>;
@@ -139,9 +142,14 @@ const MENU_BUTTONS = [
   "Delete",
   "Undo",
   "Redo",
+  "Save",
+  "Load",
   "Exit VR",
   "Worlds", "Weapons",
 ] as const;
+
+export const MENU_CANVAS_HEIGHT = 1120;
+export const SAVE_BUTTONS = ["Save now", "Slot 1", "Slot 2", "Slot 3", "Back", "Exit VR"] as const;
 
 export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Back","Exit VR"] as const;
 
@@ -165,12 +173,12 @@ const skyButtons=[
 ] as const;
 
 export function menuCommand(u: number, v: number, buttons: readonly string[] = MENU_BUTTONS) {
-  if ((1-v)*1040>=15 && (1-v)*1040<69) {
+  if ((1-v)*MENU_CANVAS_HEIGHT>=15 && (1-v)*MENU_CANVAS_HEIGHT<69) {
     return skyButtons.find(b=>u*1024>=b.x && u*1024<b.x+b.width)?.field ?? null;
   }
   const col = u < .5 ? 0 : 1;
   const x = u * 1024 - 28 - col * 490;
-  const y = (1 - v) * 1040 - MENU_BUTTON_TOP;
+  const y = (1 - v) * MENU_CANVAS_HEIGHT - MENU_BUTTON_TOP;
   const stride = MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP;
   if (x < 0 || x >= 470 || y < 0 || y % stride >= MENU_BUTTON_HEIGHT) return null;
   return buttons[Math.floor(y / stride) * 2 + col] ?? null;
@@ -186,11 +194,11 @@ export function createXrSystem(ctx: XrContext) {
   const controllers: ControllerState[] = [];
   const menuCanvas = document.createElement("canvas");
   menuCanvas.width = 1024;
-  menuCanvas.height = 1040;
+  menuCanvas.height = MENU_CANVAS_HEIGHT;
   const menuTexture = new THREE.CanvasTexture(menuCanvas);
   menuTexture.colorSpace = THREE.SRGBColorSpace;
   const menu = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.1, 2.13),
+    new THREE.PlaneGeometry(2.1, 2.13 * MENU_CANVAS_HEIGHT / 1040),
     new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
   );
   menu.renderOrder = 18;
@@ -229,13 +237,23 @@ export function createXrSystem(ctx: XrContext) {
   let menuMessage = "";
   const readOnly = "Shared world read-only • Moves and damage saved in this tab";
   const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
-  let page: "main" | "departments" | "designs" | "worlds" | "weapons" | "hands" = "main";
+  let page: "main" | "departments" | "designs" | "worlds" | "weapons" | "hands" | "save" | "load" = "main";
+  let saves: Array<{ id: string; name: string; createdAt: string }> = [];
+  let saveOffset = 0;
   let department = "", offset = 0;
   const designs = () => ctx.templates().filter(t=>t.department===department);
   let choice: Weapon | null = null;
   function buttons(): readonly string[] {
     if (page === "main") return MENU_BUTTONS;
     if (page === "worlds") return WORLD_BUTTONS;
+    if (page === "save") return SAVE_BUTTONS;
+    if (page === "load") {
+      const labels = saves.slice(saveOffset, saveOffset + 8).map((save, index) => `${saveOffset + index + 1} · ${save.name}`);
+      if (saveOffset > 0) labels.push("Previous");
+      if (saves.length > saveOffset + 8) labels.push("More");
+      if (!saves.length) labels.push("No saves yet");
+      return [...labels, "Back", "Exit VR"];
+    }
     if (page === "departments") return [...new Set(ctx.templates().map(t=>t.department)),"Back","Exit VR"];
     if (page === "designs") {
       const items = designs();
@@ -651,9 +669,43 @@ export function createXrSystem(ctx: XrContext) {
     }
     if (button === "Worlds") page = "worlds";
     else if (button === "Weapons") page = "weapons";
+    else if (button === "Save") page = "save";
+    else if (button === "Load") {
+      page = "load";
+      saveOffset = 0;
+      menuMessage = "Loading saves…";
+      drawMenu();
+      saves = await ctx.listSaves();
+      menuMessage = saves.length ? "Choose a save to restore" : "No saves yet";
+    }
     else if (button === "Back") {
       page = page==="hands" ? "weapons" : page==="designs" ? "departments" : page==="departments" ? "worlds" : "main";
     } else if (button === "Browse Designs") page="departments";
+    else if (page === "save") {
+      if (!ctx.canWrite()) menuMessage = readOnly;
+      else {
+        const name = button === "Save now" ? `Save ${new Date().toLocaleString()}` : button;
+        menuMessage = "Saving…";
+        drawMenu();
+        await ctx.saveWorld(name, button !== "Save now");
+        menuMessage = `Saved ${name}`;
+      }
+    } else if (page === "load") {
+      if (button === "More") saveOffset += 8;
+      else if (button === "Previous") saveOffset = Math.max(0, saveOffset - 8);
+      else if (button === "No saves yet") menuMessage = "No saves yet";
+      else if (!ctx.canWrite()) menuMessage = readOnly;
+      else {
+        const save = saves[parseInt(button, 10) - 1];
+        if (save) {
+          menuMessage = "Restoring…";
+          drawMenu();
+          await ctx.loadSave(save.id);
+          menuMessage = `Restored ${save.name}`;
+          page = "main";
+        }
+      }
+    }
     else if (page==="departments") {
       department=button;
       offset=0;
@@ -763,6 +815,10 @@ export function createXrSystem(ctx: XrContext) {
       g.font = "32px sans-serif";
       g.fillText("Choose a world above to travel to its spawn.",46,378);
       g.fillText("Walk through the portal to bring held objects.",46,428);
+    } else if (page === "save" || page === "load") {
+      g.fillStyle = "#9fffe1";
+      g.font = "32px sans-serif";
+      g.fillText(page === "save" ? "Save this world. Slots replace the previous slot save." : "Newest saves are listed first.", 46, MENU_BUTTON_AREA + 42, 930);
     } else if (page === "weapons" || page === "hands") {
       g.fillStyle = "#9fffe1";
       g.font = "bold 40px sans-serif";

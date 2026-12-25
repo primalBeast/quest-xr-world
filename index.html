@@ -43,7 +43,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.51</span>
+        <span id="version-badge" class="badge">v0.5.52</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -112,6 +112,8 @@
         <button type="button" id="btn-undo">Undo</button>
         <button type="button" id="btn-redo">Redo</button>
         <button type="button" id="btn-snapshot">Snapshot</button>
+        <button type="button" id="btn-save">Save</button>
+        <button type="button" id="btn-load">Load</button>
       </div>
       <label>Point-and-speak
         <textarea id="speak-text" rows="2" placeholder="Describe what to build here"></textarea>
@@ -163,6 +165,24 @@
       <button type="button" id="btn-share">Share visitor link</button>
     </footer>
 
+    <dialog id="save-dialog" aria-labelledby="save-dialog-title">
+      <h2 id="save-dialog-title">Save progress</h2>
+      <label>Name <input id="save-name" maxlength="60" placeholder="Optional name" /></label>
+      <div class="tool-grid">
+        <button type="button" id="btn-save-now">Save</button>
+        <button type="button" data-save-slot="Slot 1">Slot 1</button>
+        <button type="button" data-save-slot="Slot 2">Slot 2</button>
+        <button type="button" data-save-slot="Slot 3">Slot 3</button>
+      </div>
+      <p id="save-status" class="hint"></p>
+      <button type="button" id="btn-save-close">Close</button>
+    </dialog>
+    <dialog id="load-dialog" aria-labelledby="load-dialog-title">
+      <h2 id="load-dialog-title">Load a save</h2>
+      <div id="save-list" class="save-list"></div>
+      <p id="load-status" class="hint"></p>
+      <button type="button" id="btn-load-close">Close</button>
+    </dialog>
     <dialog id="world-manager" aria-labelledby="world-manager-title">
       <div class="panel-head">
         <h2 id="world-manager-title">World Manager</h2>

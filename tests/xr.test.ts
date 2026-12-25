@@ -141,16 +141,16 @@ describe("stationary VR panel", () => {
   });
 
   it("hits Exit VR with the right ray and ignores padding and inter-row gaps", () => {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.1,2.13));
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.1,2.13*1120/1040));
     panel.position.z = -3;
     panel.updateMatrixWorld();
     const origin = new THREE.Vector3(.35,-.25,0);
-    const target = new THREE.Vector3((753/1024-.5)*2.1,(.5-701/1040)*2.13,-3);
+    const target = new THREE.Vector3((753/1024-.5)*2.1,(.5-767/1120)*2.13*1120/1040,-3);
     const uv = new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObject(panel)[0].uv!;
     expect(menuCommand(uv.x,uv.y)).toBe("Exit VR");
     expect(menuCommand(.25,.96)).toBeNull();
-    expect(menuCommand(.25,1-140/1040)).toBeNull();
-    expect(menuCommand(.75,1-107/1040)).toBe("Playing");
+    expect(menuCommand(.25,1-140/1120)).toBeNull();
+    expect(menuCommand(.75,1-107/1120)).toBe("Playing");
   });
 });
 
@@ -170,7 +170,7 @@ it("routes both VR destination names and Next World without a write permission",
     cycleWorld:async()=>{visits.push("next");}
   };
   for (const [x,y] of [[250,107],[750,107],[750,173]]) {
-    const button=menuCommand(x/1024,1-y/1040,WORLD_BUTTONS);
+    const button=menuCommand(x/1024,1-y/1120,WORLD_BUTTONS);
     await travelCommand(button!,ctx)?.();
   }
   expect(visits).toEqual(["mall","island","next"]);

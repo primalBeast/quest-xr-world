@@ -133,6 +133,8 @@ body.map-open #map-card, body.tools-open #build-panel { display: block; }
 .hint { color: var(--muted); font-size: 12px; }
 
 dialog { color: var(--text); border-radius: 22px; padding: 18px; max-width: min(560px, calc(100vw - 24px)); }
+.save-list { display: grid; gap: 8px; margin: 12px 0; max-height: 46vh; overflow: auto; }
+.save-list button { text-align: left; }
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgba(4, 8, 14, 0.45); }
 #mcp-panel { position: fixed; top: 78px; right: 16px; }

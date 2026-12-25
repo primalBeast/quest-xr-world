@@ -1007,7 +1007,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       else if (url.pathname === "/api/terrain/paint") result = world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never);
       else if (url.pathname === "/api/water") result = world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1));
       else if (url.pathname === "/api/build-requests") result = world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3);
-      else if (url.pathname === "/api/snapshots") result = world.createSnapshot(sanitizeText(body.name ?? "snapshot", 80) || "snapshot");
+      else if (url.pathname === "/api/snapshots") {
+        const stamp = new Date().toISOString().replace("T", " ").slice(0, 16);
+        const name = sanitizeText(body.name ?? "", 80) || `Save ${stamp}`;
+        result = world.createSnapshot(name, body.replace === true);
+      }
       else if (url.pathname === "/api/snapshots/restore") result = world.restoreSnapshot(String(body.id));
       else if (url.pathname === "/api/undo") result = world.undo();
       else if (url.pathname === "/api/redo") result = world.redo();

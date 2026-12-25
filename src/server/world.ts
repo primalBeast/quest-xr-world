@@ -1006,7 +1006,8 @@ export class WorldEngine {
     });
   }
 
-  createSnapshot(name: string): SnapshotMeta {
+  createSnapshot(name: string, replace = false): SnapshotMeta {
+    if (replace) this.db.prepare("delete from snapshots where name = ?").run(name);
     const count = (this.db.prepare("select count(*) as n from snapshots").get() as { n: number }).n;
     if (count >= MAX_SNAPSHOTS) throw new Error("Snapshot limit reached");
     const meta = { id: createId("snap"), name, createdAt: nowIso() };
