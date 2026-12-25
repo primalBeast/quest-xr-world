@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.58**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.59**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.58`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.59`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -110,6 +110,8 @@ src/client/textures.ts
 src/client/avatar.ts
 src/client/props.ts
 src/client/christmas.ts
+src/client/hollyLane.ts
+src/shared/cafe.ts
 src/client/christmasTree.ts
 src/client/festiveFigures.ts
 src/client/rowan.ts
@@ -154,7 +156,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.58"
+APP_VERSION = "0.5.59"
 SCHEMA_VERSION = 1
 ```
 
@@ -342,11 +344,19 @@ player.y = groundY(player.x, player.z)   // standOnGround
 
 The expanded jump map shows landmass, water, downhill water paths, landmarks, and the player marker. Click teleports. Views: Satellite, Terrain, Street. Zoom and Center controls. On high-DPR phones the map must draw land and water, not a solid blue canvas.
 
+### Christmas Café Island
+
+- In the Starter Island preset, form a separate snow island centred at (112, 158) with a 46 m outer radius, a gently rolling rim and a level village plateau. Keep water between it and the existing Christmas Island. Place the `holly-lane` landmark at (112, 138) looking toward +Z.
+- Install 56 independent objects with stable IDs once per island save. Preserve existing object positions and respect portal transfers, later deletions, movement and damage. The landmark records installation. The nine designs belong to the shared Holly Lane department and remain available in other presets.
+- Compose the arrival around two garlanded picket fences, bows, snow banks, low lanterns, warm light pools and winding wheel tracks. Put the café on the left, with a walkable entrance, a sign, divided windows, a counter, an espresso machine, shelves and seating. Add a star-topped spruce and parcels, porch houses, inns, a chapel with a steeple, and snow-laden deciduous trees wrapped in lights.
+- Share indexed mesh buffers across copies. Use warm vertex lighting, luminous panes, animated point lights rendered as sprites, reduced geometry beyond 23 m, and a 52 m visibility limit. Keep snow footprints separate from the original village. Avoid random vegetation in the street.
+- Both Worlds menus jump to the entrance, opening Starter Island first when needed. Apply blue hour based on local solar elevation, snow flurries and desktop first person. The normal clock and weather controls remain available.
+
 ### Multi-world manager
 
 **Spawn portals and travel**
 
-- Both desktop Worlds and VR Y → Worlds offer direct Starter Island and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
+- Both desktop Worlds and VR Y → Worlds offer direct Starter Island, Christmas Café Island and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
 - During the first upgrade of each Starter Island and Object Mall save, add a `spawn-portal` landmark three metres along each positive X and Z axis from spawn. Move only obstructing objects to clear, dry ground with the same terrain-relative elevation. Preserve IDs, rotations, damage and unrelated placements. Keep generated vegetation off the approach. The landmark records that migration is complete.
 - Draw a two-sided, brass-trimmed arch with a glowing animated surface and destination label. Teal leads to the mall and gold to the island. Use a 45-degree yaw, a 2.16 m wide passage and a 0.96 m deep trigger. Every player can activate it. Arm outside the door, suppress repeated requests and let the straight aisle bypass the trigger.
 - Render a live 320 × 544 view of the opposite spawn inside the arch. Resolve the owner’s actual saved destination with the same selection logic as travel. For solo players use the cached destination when present, otherwise the built-in preset. Load scene data on approach. Never open the save or change the active world to preview it.
@@ -355,7 +365,7 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 - Accept at most two unique grips on travel to the opposite preset. For shared travel resolve the objects from server state, promote procedural vegetation, remove world-local anchors and preserve identity, scale, health, parts and edits. Validate the entire transfer in a staged world before writing both saves together and announcing arrival. Reject stale movement writes. Store absent IDs in optional schema-1 `portalAway` so vegetation, exhibits and village structures are not regenerated. Clear those markers on return. Render transferred village decor with its corresponding catalogue model and authored yaw.
 - Position players at spawn before building destination chunks, reset the floating origin, clear transient movement and debris, and compensate for the tracked headset offset. Close the VR menu and clear teleport and jump state. Handle HTTP, WebSocket and polling arrivals consistently. Discard stale poll responses and keep the selected template.
 
-Open the desktop dialog immediately. Visitors see both destinations without requesting the private gallery. Dispatch VR travel before checking builder permissions. Next World alternates between presets for non-owners and opens the opposite preset when the owner has only one saved world. Report failed travel in the dialog or VR menu.
+Open the desktop dialog immediately. Visitors see all three shortcuts without requesting the private gallery. Dispatch VR travel before checking builder permissions. Next World alternates between presets for non-owners and opens the opposite preset when the owner has only one saved world. Report failed travel in the dialog or VR menu.
 
 For visitors and co-builders, or if the owner travel request returns 401 or 403, switch destinations in a tab-local pair of scenes. Start from the visible scene and load missing built-in presets from an isolated memory store. Keep local placements, damage and grip transfers across visits. Stop shared sync, pose updates and world writes during solo travel. Reload discards solo changes and rejoins the shared session.
 
@@ -545,7 +555,7 @@ Arc:
 
 Default binding: left `y_button` (`buttons[5]`) = `toggle_menu`.
 
-The menu is a `2.1 × 2.13` metre plane with a `1024 × 1040` canvas, parented to the scene. Every page has a title bar with interactive clock and cloud controls showing location, in-game HH:MM, weather and version. Use the player’s world coordinates, terrain height, active preset and island masks to distinguish Starter Island, Christmas Island, Outer Islets and Open Water. Use preset names for other regions. While open, check the displayed values every 250 ms and redraw on change. Hit-test the title bar at Y 15–69, time X 363–543 and weather X 553–847. Highlight on hover. Right trigger updates the sky without firing, navigating or closing the menu. Grid buttons start at canvas Y 78, with height 58 and gap 8. Use the same dimensions for UV selection. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
+The menu is a `2.1 × 2.29` metre plane with a `1024 × 1120` canvas, parented to the scene. Every page has a title bar with interactive clock and cloud controls showing location, in-game HH:MM, weather and version. Use the player’s world coordinates, terrain height, active preset and island masks to distinguish Starter Island, Christmas Island, Outer Islets and Open Water. Use preset names for other regions. While open, check the displayed values every 250 ms and redraw on change. Hit-test the title bar at Y 15–69, time X 363–543 and weather X 553–847. Highlight on hover. Right trigger updates the sky without firing, navigating or closing the menu. Grid buttons start at canvas Y 78, with height 58 and gap 8. Use the same dimensions for UV selection. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
 
 WebXR `ArrayCamera` from `renderer.xr.getCamera()` has `parent === null`. Never call `updateMatrixWorld(true)` or `getWorldDirection()` on that camera. Those calls rebuild `matrixWorld` from local pose only, drop the rig transform, and aim the menu or the look vector at the wrong place. The same rule applies to pose forward: rotate `(0, 0, -1)` by `xrCam.quaternion`, then by `xrRig.quaternion`.
 
@@ -638,7 +648,7 @@ Doors, switches, lanterns, and crates respond in Playing Mode. Builder tools sta
 - Owner actions **Worlds → Visit Object Mall** and **Y → Worlds → Object Mall** open a saved mall or create one with preset `object-mall`. Preserve existing worlds. Use the saved row's ID and name on open, clear cross-world undo/redo on switch and move the XR rig to the spawn. VR Next World cycles saved IDs in stable order.
 - Use a level 5 m terrain base, spawn at (0, 5, 8), and omit procedural vegetation. Build a glass-roofed arcade with instanced framing, luminous inlays, department signs, Street map landmarks and two labelled display bays per row at 9 m intervals. The first row is at Z=15. Use the same layout for signs and initial placements. Keep scenery separate from destructible exhibits. Hide exhibits beyond 52 m.
 - Use schema 1. Keep object transforms, health, damage, poses and IDs local to each instance. Add missing templates after starter migrations. On create, open or catalog import, merge missing registered designs and valid composite recipes from other saved worlds up to the existing template limit. Preserve existing IDs on conflict. Hash normalized parts to deduplicate recipes. Store optional validated `AssetTemplate.parts` and render them with the composite builder. Exclude the empty `custom_composite` builder from placement lists. Restock missing exhibit IDs on open except for objects marked away, preserving moved and damaged exhibits.
-- Share 40 built-in designs across Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market and Props. Include the festive fir, Bramble, Holly, Pip, Rowan, the Grey, the dragon, four market workers, four staffed stalls, five distinct chalets, the hearth, village lamp, vegetation, rowboat, devices on stands and ordinary props. Use independent model transforms. Village patrol, chimney smoke and weather remain location-specific. Keep working hand equipment in Weapons. Add Custom Designs when available.
+- Share 49 built-in designs across Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market, Props and Holly Lane. Include the festive fir, Bramble, Holly, Pip, Rowan, the Grey, the dragon, four market workers, four staffed stalls, five distinct chalets, the hearth, village lamp, vegetation, rowboat, devices on stands and ordinary props. Use independent model transforms. Village patrol, chimney smoke and weather remain location-specific. Keep working hand equipment in Weapons. Add Custom Designs when available.
 - Select an exhibit or sign in Building mode, or use the right trigger with Select in VR. Keep the template selected across world switches. Place creates a fresh instance using the selected design. Also expose grouped desktop templates and Y → Worlds → Browse Designs → department with paged items in every world. Reuse the existing builder permissions.
 
 ### Templates
@@ -1038,7 +1048,7 @@ The rebuild is complete only when all of the following are true:
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
 12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, one rocket, kick and drum cycle per accepted trigger press, overlapping flights and the 500 ms cooldown, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, one-foot lift at the original reach, damage-free drops and throws, skidding and tumbling and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
-13. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+13. Visit Christmas Café Island through both menus. Verify the entrance faces the café, the snowy route stays dry, the older island remains separate, all nine designs appear in the mall and edits survive revisits. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
@@ -1050,4 +1060,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.58`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.59`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

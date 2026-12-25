@@ -14,7 +14,7 @@ export class Powder {
   private stride=0;
   private side=1;
   private elapsed=0;
-  constructor(){
+  constructor(private center:{x:number;z:number}=island){
     this.texture.minFilter=this.texture.magFilter=T.LinearFilter;
     this.texture.needsUpdate=true;
   }
@@ -55,8 +55,8 @@ export class Powder {
     this.stride=(this.stride+dist)%.55;
   }
   private stamp(x:number,z:number,fx:number,fz:number) {
-    const cx=(x-island.x-fz*.106*this.side)*ppm+resolution/2;
-    const cz=(z-island.z+fx*.106*this.side)*ppm+resolution/2;
+    const cx=(x-this.center.x-fz*.106*this.side)*ppm+resolution/2;
+    const cz=(z-this.center.z+fx*.106*this.side)*ppm+resolution/2;
     for(let j=Math.floor(cz)-6;j<=cz+6;j++) for(let i=Math.floor(cx)-6;i<=cx+6;i++){
       if(i<0||i>=resolution||j<0||j>=resolution) continue;
       const along=((i+.5-cx)*fx+(j+.5-cz)*fz)/ppm;

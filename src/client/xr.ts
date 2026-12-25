@@ -89,6 +89,7 @@ export interface XrContext {
   loadSave: (id: string) => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
   visitIsland: () => Promise<void>;
+  visitCafe: () => Promise<void>;
   visitMall: () => Promise<void>;
   cycleWorld: () => Promise<void>;
 }
@@ -154,12 +155,13 @@ const MENU_BUTTONS = [
 export const MENU_CANVAS_HEIGHT = 1120;
 export const SAVE_BUTTONS = ["Save now", "Slot 1", "Slot 2", "Slot 3", "Back", "Exit VR"] as const;
 
-export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Back","Exit VR"] as const;
+export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Christmas Café Island","Back","Exit VR"] as const;
 
-export function travelCommand(button:string, ctx:Pick<XrContext,"visitMall"|"visitIsland"|"cycleWorld">) {
+export function travelCommand(button:string, ctx:Pick<XrContext,"visitMall"|"visitIsland"|"visitCafe"|"cycleWorld">) {
   switch (button) {
     case "Object Mall": return ctx.visitMall;
     case "Starter Island": return ctx.visitIsland;
+    case "Christmas Café Island": return ctx.visitCafe;
     case "Next World": return ctx.cycleWorld;
   }
 }
@@ -837,8 +839,8 @@ export function createXrSystem(ctx: XrContext) {
     if (page === "worlds") {
       g.fillStyle = "#9fffe1";
       g.font = "32px sans-serif";
-      g.fillText("Choose a world above to travel to its spawn.",46,378);
-      g.fillText("Walk through the portal to bring held objects.",46,428);
+      g.fillText("Choose a world above to travel to its spawn.",46,406);
+      g.fillText("Walk through the portal to bring held objects.",46,456);
     } else if (page === "save" || page === "load") {
       g.fillStyle = "#9fffe1";
       g.font = "32px sans-serif";

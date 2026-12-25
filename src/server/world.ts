@@ -1,3 +1,4 @@
+import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
 import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
@@ -185,7 +186,25 @@ export class WorldEngine {
       if (!this.templates.has(t.id) && this.templates.size < MAX_TEMPLATES) this.templates.set(t.id, structuredClone(t));
     }
     for (const object of this.objects.values()) this.rememberRecipe(object);
-    return before !== this.templates.size;
+    const installed=this.installCafe();
+    return installed || before !== this.templates.size;
+  }
+
+  private installCafe() {
+    if (this.biomeRules.preset!=="starter-island" || this.landmarks.has("holly-lane")) return false;
+    const height=(x:number,z:number)=>sampleHeight(x,z,this.biomeRules,this.terrain);
+    const missing=cafeLayout().filter(o=>!this.objects.has(o.id) && !this.portalAway.has(o.id));
+    if (missing.length+this.objects.size>MAX_OBJECTS || missing.some(o=>!this.templates.has(o.templateId))) return false;
+    for (const {id,templateId,x,z,yaw,scale} of missing) {
+      const o=this.makeObject(templateId,this.templates.get(templateId)!.name,{x,z,y:height(x,z)});
+      o.id=id;
+      o.rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+      o.scale={x:scale,y:scale,z:scale};
+      this.putObject(o);
+    }
+    this.landmarks.set("holly-lane",{id:"holly-lane",name:cafeName,
+      position:{x:cafe.x,y:height(cafe.x,cafe.entryZ),z:cafe.entryZ}});
+    return true;
   }
 
   shareDesigns(states: WorldState[]) {

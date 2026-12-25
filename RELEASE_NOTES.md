@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.59 — 2026-12-25
+
+- Visit Christmas Café Island from Worlds on desktop or Quest. Arrive at dusk in falling snow, facing Holly Lane. Christmas Island remains a separate destination.
+- Explore the furnished café, the winding lane, illuminated trees, decorated fences, porch houses and chapel. Footprints fade as snow settles.
+- Reuse nine new designs in any world through the Holly Lane department. Existing Starter Island saves receive the village once, with later edits preserved.
+
 ## v0.5.58 — 2026-12-25
 
 - Raise/Lower and Carve no longer rebuild every terrain chunk or send a sculpt request on every stick tick. The stroke updates only the dirty chunk buffers in place and saves once when the trigger is released.

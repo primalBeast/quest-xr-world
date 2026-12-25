@@ -1,3 +1,4 @@
+import { laneModel } from "./hollyLane.ts";
 import * as T from "three";
 import { devices } from "../shared/catalog.ts";
 import { chalet } from "./chalets.ts";
@@ -13,6 +14,7 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
+  if (id.startsWith("cafe-")) return laneModel(id);
   if (id==="festival-fir") return festiveFir();
   if (id==="village-lamp") return villageLamp();
   if (id==="campfire") {

@@ -165,14 +165,15 @@ it("keeps a rocky alpine shoulder below a snow-covered summit", () => {
 it("routes both VR destination names and Next World without a write permission",async()=>{
   const visits:string[]=[];
   const ctx={
+    visitCafe:async()=>{visits.push("cafe");},
     visitMall:async()=>{visits.push("mall");},
     visitIsland:async()=>{visits.push("island");},
     cycleWorld:async()=>{visits.push("next");}
   };
-  for (const [x,y] of [[250,107],[750,107],[750,173]]) {
+  for (const [x,y] of [[250,107],[750,107],[750,173],[250,239]]) {
     const button=menuCommand(x/1024,1-y/1120,WORLD_BUTTONS);
     await travelCommand(button!,ctx)?.();
   }
-  expect(visits).toEqual(["mall","island","next"]);
+  expect(visits).toEqual(["mall","island","next","cafe"]);
   expect(travelCommand("Delete",ctx)).toBeUndefined();
 });

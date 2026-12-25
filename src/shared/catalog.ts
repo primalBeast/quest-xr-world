@@ -1,3 +1,4 @@
+import { cafeDesigns } from "./cafe.ts";
 import { dragonRecipe } from "./composite.ts";
 import { market } from "./market.ts";
 import type { AssetTemplate } from "./schema.ts";
@@ -21,6 +22,7 @@ export const catalog = [
   ...market.map((s,i) => design("worker-"+i, ["Cinnamon","Tinker","Opal","Wick"][i]+" · "+s.name)),
   design("rowboat", "Rowboat"),
   design("campfire", "Village Fire Pit"), design("village-lamp", "Village Lamp"),
+  ...cafeDesigns.map(([id,name])=>design(id,name,"#bd673f")),
   ...devices.map((name,i) => design("display-"+i, i === 0 ? "Gravity Gun" : name)),
 ];
 const departments = [
@@ -32,6 +34,7 @@ const departments = [
   ["Buildings","cabin",...houses.map((_,i)=>"lodge-"+i),"dock","door"],
   ["Market", ...market.map((_,i)=>"booth-"+i)],
   ["Props","granite-rock","crate","pebble","rowboat"],
+  ["Holly Lane",...cafeDesigns.map(([id])=>id)],
   ["Custom Designs"],
 ];
 
@@ -47,7 +50,9 @@ export function shelves(templates: AssetTemplate[]) {
     }
     if (!ids.length) items.push(...remaining.values());
     return {name, items};
-  }).filter(group=>group.items.length);
+  }).filter(group=>group.items.length)
+    // Append the new bays beyond existing custom exhibits in upgraded malls.
+    .sort((a,b)=>Number(a.name==="Holly Lane")-Number(b.name==="Holly Lane"));
 }
 
 // Both the persistent exhibits and their architecture use these aisle coordinates.
@@ -57,7 +62,7 @@ export function layout(templates: AssetTemplate[]) {
     const start = z;
     const bays = items.map((item,i)=>{
       const side = i%2 ? 1 : -1;
-      return {item, x: side*(name==="Buildings" || name==="Plants" || name==="Custom Designs" ? 7 : 4.5),
+      return {item, x: side*(name==="Holly Lane" || name==="Buildings" || name==="Plants" || name==="Custom Designs" ? 7 : 4.5),
         z: start + Math.floor(i/2)*9, yaw: -side*Math.PI/2};
     });
     z += Math.ceil(items.length/2)*9;

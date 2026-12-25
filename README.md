@@ -4,15 +4,23 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.58**
+Current version: **0.5.59**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
+
+## Christmas Café Island
+
+Choose **Y → Worlds → Christmas Café Island** on Quest or **Worlds → Christmas Café Island** on desktop and mobile. This jumps to the start of Holly Lane in the Starter Island world, east of the original Christmas Island. The Street map marks the entrance at X 112, Z 138.
+
+The shortcut sets local time to dusk and starts a flurry. On desktop it switches to first person. Use the clock, weather and camera controls to change the view. Follow the wheel tracks past the lanterns, step through the café entrance on the left or continue around the bend to the chapel.
+
+The buildings, trees, fence sections and lamps are movable and destructible. Look for **Holly Lane** in the Object Mall or **Worlds → Browse Designs** to reuse any of the nine designs.
 
 ## What you get
 
 - Desktop, phone, Quest 3 VR, and Quest 3 mixed-reality passthrough
 - Chunked infinite terrain with floating origin, tree-line biomes, and downhill water
-- Walkable Object Mall with 40 built-in designs plus reusable custom builds
+- Walkable Object Mall with 49 built-in designs plus reusable custom builds
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
 - Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
@@ -112,7 +120,7 @@ This moves the actual object, including its size, rotation relative to you and c
 
 The owner can open **Worlds → Visit Object Mall** or **Y → Worlds → Object Mall** in VR. Travel saves the current world and reopens the existing mall when available. Switching changes the shared session and clears undo and redo history.
 
-Walk under the department signs to browse Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market and Props. Saved multi-part builds and additional templates appear under Custom Designs. Street view on the jump map shows the departments.
+Walk under the department signs to browse Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market, Props and Holly Lane. Saved multi-part builds and additional templates appear under Custom Designs. Street view on the jump map shows the departments.
 
 1. In Building mode, open **Tools → Select** and click an exhibit or its nameplate. In VR choose **Y → Select**, close the menu and pull the right trigger while pointing at the display.
 2. Open your destination in **Worlds**. In VR use **Y → Worlds → Next World** to cycle saved worlds.

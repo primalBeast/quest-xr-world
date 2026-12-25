@@ -1,3 +1,7 @@
+import { cafe, cafeName } from "../shared/cafe.ts";
+import { sunElevation } from "../shared/atmosphere.ts";
+import { laneDetail, tickLane } from "./hollyLane.ts";
+import { snowfall } from "./winter.ts";
 import { PortalView } from "./portalView.ts";
 import { PlayTravel } from "./playTravel.ts";
 import { buildDoor } from "./portal.ts";
@@ -172,7 +176,11 @@ scene.add(sky);
 
 const maps = makeSurfaceMaps();
 const powder=new Powder();
-const terrainMaterial = makeTerrainMaterial(maps,powder);
+const cafeSnow=snowfall();
+cafeSnow.visible=false;
+scene.add(cafeSnow);
+const cafePowder=new Powder(cafe);
+const terrainMaterial = makeTerrainMaterial(maps,powder,cafePowder);
 const waterMaterial = makeOceanMaterial();
 const streamMaterial = new THREE.MeshStandardMaterial({
   color: "#3aa7b8",
@@ -305,6 +313,7 @@ function sceneViews(): SceneObjectView[] {
 
 function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
+  mesh.userData.lane = object.templateId.startsWith("cafe-");
   if (object.id === runnerId && object.templateId==="village-grey") {
     const patrol=onRoute(object.position);
     if (mesh.userData.patrol && !patrol) restGrey(mesh);
@@ -443,7 +452,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     next = localBuild.merge(localPhysics.merge(next));
   }
   const previous = state;
-  if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) powder.reset();
+  if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) {powder.reset();cafePowder.reset();}
   if (previous && previous.worldId === next.worldId) {
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
@@ -470,6 +479,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     $("mall-help").textContent = "Select an exhibit or its sign. Switch worlds and use Place to make a copy.";
   }
   state = next;
+  terrainMaterial.userData.laneEnabled.value=next.biomeRules.preset==="starter-island";
   syncArcade(next);
   $("mall-help").hidden = next.biomeRules.preset !== "object-mall";
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
@@ -572,6 +582,12 @@ function applyEnvironment(lightning = 0) {
   hemi.intensity = snap.ambient;
   hemi.color.set(night ? "#1c2740" : "#ffe6c8");
   hemi.groundColor.set(night ? "#0c1016" : "#4d5c3a");
+  if(state?.biomeRules.preset==="starter-island" && Math.hypot(player.x-cafe.x,player.z-cafe.z)<42 && night){
+    hemi.color.set(0xabbbe2);
+    hemi.groundColor.set(0xffc694);
+    hemi.intensity=1.08;
+    (scene.fog as THREE.FogExp2).density=.018;
+  }
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
@@ -758,6 +774,7 @@ function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:num
       for (let i = 0; i < 10; i++) {
         const wx = x * CHUNK_SIZE + hash2(x * 17 + i, z * 9, state.biomeRules.seed) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 5, z * 13 + i, state.biomeRules.seed + 4) * CHUNK_SIZE;
+        if (state.biomeRules.preset==="starter-island" && Math.hypot(wx-cafe.x,wz-cafe.z)<25) continue;
         if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         if (state.destroyedVeg?.includes(`veg:${wx.toFixed(1)},${wz.toFixed(1)}`)) continue;
@@ -1047,7 +1064,7 @@ function rebuildGroundDetail(excluded: Set<string>) {
       for (let i = 0; i < 16; i++) {
         const wx = x * CHUNK_SIZE + hash2(x * 11 + i, z * 7, state.biomeRules.seed + 5) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 3, z * 19 + i, state.biomeRules.seed + 8) * CHUNK_SIZE;
-        if (christmasMask(wx, wz) > 0.1) continue;
+        if (christmasMask(wx, wz) > 0.1 || (state.biomeRules.preset==="starter-island" && Math.hypot(wx-cafe.x,wz-cafe.z)<42)) continue;
         if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         const biome = biomeAt(wx, wz, state.biomeRules, deltas).biome;
@@ -1619,6 +1636,35 @@ async function switchWorld(request:()=>Promise<WorldState>) {
   }
 }
 
+async function visitCafe(){
+  if (switching || !state) return;
+  if (state.biomeRules.preset!=="starter-island") await visit("starter-island");
+  if (state.biomeRules.preset!=="starter-island") return;
+  glide=null;
+  keys.clear();
+  player.yaw=Math.PI;
+  player.pitch=.045;
+  teleportTo(cafe.x,cafe.entryZ);
+  standOnGround();
+  xrSystem.arrive();
+  if(!renderer.xr.isPresenting){
+    rig.mode="first";
+    document.body.classList.remove("third");
+    $("camera-toggle").textContent="1st Person";
+  }
+  // Find blue hour for the actual date, including the long summer evenings.
+  let lo=15,hi=23.99;
+  for(let i=0;i<10;i++){
+    const h=(lo+hi)/2;
+    if(sunElevation(h)>-4)lo=h;else hi=h;
+  }
+  atmosphere={...atmosphere,timeOfDay:hi,weather:"snow_flurry",targetWeather:"snow_flurry",blend:1,untilChange:180};
+  applyEnvironment();
+  ($("world-manager") as HTMLDialogElement).close();
+  setStatus(cafeName);
+  sendPose(true);
+}
+
 function visit(destination:Destination,carry:PortalGrip[]=[]) {
   return switchWorld(async()=>{
     if (!state) throw new Error("World still loading");
@@ -2077,6 +2123,7 @@ function bindUi() {
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
   };
   $("open-mall").onclick = () => visit("object-mall").catch(console.error);
+  $("open-cafe").onclick = () => visitCafe().catch(error=>setStatus(String(error)));
   $("open-island").onclick = () => visit("starter-island").catch(console.error);
   $("btn-worlds").onclick = () => openWorldManager();
   $("btn-worlds-close").onclick = () => {
@@ -2526,6 +2573,7 @@ const xrSystem = createXrSystem({
     await api("/api/redo", {});
   },
   visitMall: ()=>visit("object-mall"),
+  visitCafe,
   visitIsland: ()=>visit("starter-island"),
   cycleWorld: () => !owner ? visit(portalTarget(state?.biomeRules.preset) ?? "starter-island") : switchWorld(async () => {
     const data = await api("/api/worlds");
@@ -2892,7 +2940,19 @@ renderer.setAnimationLoop((time) => {
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
-  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30);
+  const cafeDistance=state?.biomeRules.preset==="starter-island"?Math.hypot(player.x-cafe.x,player.z-cafe.z):Infinity;
+  tickLane(clock);
+  cafeSnow.visible=cafeDistance<42;
+  if(cafeSnow.visible){
+    cafeSnow.position.set(cafe.x-origin.x,(state?.biomeRules.waterLevel??1.15)+2.9,cafe.z-origin.z);
+    const uniforms=cafeSnow.material.uniforms;
+    uniforms.time.value=clock;
+    uniforms.drift.value=clock*.32;
+    uniforms.intensity.value=atmosphere.weather==="snow_flurry"?1:.58;
+    cafePowder.advance(dt,atmosphere.weather==="snow_flurry");
+  }
+  cafePowder.walk(player.x,player.z,cafeDistance<27 && !glide && Math.abs(player.y-groundY(player.x,player.z))<.09);
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30 || cafeSnow.visible);
   const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02 || (skyNow.lightning===0 && lastLightning>0);
   if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
     applyEnvironment(skyNow.lightning);
@@ -2931,6 +2991,12 @@ renderer.setAnimationLoop((time) => {
     }
   }
   for (const child of objectGroup.children) {
+    if (child.userData.lane) {
+      const distance=Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
+      child.visible=distance<52;
+      if(child.visible)laneDetail(child,distance);
+      if(!child.visible) continue;
+    }
     if (state?.biomeRules.preset==="object-mall" && child.userData.objectId?.startsWith("exhibit-")) {
       child.visible = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z)<52;
       if (!child.visible) continue;
