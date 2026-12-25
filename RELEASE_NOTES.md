@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.56 — 2026-12-25
+
+- Ocean water stays blue around the island. The orange wash came from a warm sky color mixed into the water at glancing angles. Sun and moon highlights stay local.
+- The Raise tool is now Raise/Lower. In VR, hold the right trigger and push or pull the right stick to raise or lower the pointed ground. The trigger alone does not sculpt.
+
 ## v0.5.55 — 2026-12-25
 
 - VR pointer rays stop at the menu, an object, or the terrain, with a small hit dot at the endpoint.

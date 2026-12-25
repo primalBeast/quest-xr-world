@@ -3,7 +3,7 @@ export type BuildTool = "select" | "place" | "raise" | "lower" | "smooth" | "pai
 const VR: Record<BuildTool, string> = {
   select: "Select: aim at an object and pull either trigger to grab and select it.",
   place: "Place: aim at the ground and pull either trigger to put the selected template there.",
-  raise: "Aim at ground: push/pull right stick to raise/lower (or pull trigger).",
+  raise: "Aim at ground: hold trigger + push/pull right stick to raise/lower.",
   lower: "Lower: aim at the ground and pull either trigger to lower the terrain.",
   smooth: "Smooth: aim at the ground and pull either trigger to smooth the terrain.",
   paint: "Paint: aim at the ground and pull either trigger to paint with the selected paint.",
@@ -14,7 +14,7 @@ const VR: Record<BuildTool, string> = {
 const DESKTOP: Record<BuildTool, string> = {
   select: "Select: click an object, then drag to move it. Delete, Duplicate, and Ground use the selection.",
   place: "Place: click the ground to put the selected template there.",
-  raise: "Raise: click the ground to lift the terrain.",
+  raise: "Raise/Lower: click the ground to raise it. Use Lower to lower it.",
   lower: "Lower: click the ground to lower the terrain.",
   smooth: "Smooth: click the ground to smooth the terrain.",
   paint: "Paint: click the ground to paint with the selected paint.",

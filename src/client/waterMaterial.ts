@@ -13,7 +13,7 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
       uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
       uDeep: { value: new THREE.Color("#0b3d66") },
       uShallow: { value: new THREE.Color("#3ec6c0") },
-      uSky: { value: new THREE.Color("#f0c27a") },
+      uSky: { value: new THREE.Color("#7eb7d6") },
     },
     vertexShader: `
       precision highp float;
@@ -46,7 +46,7 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
         vec3 base = mix(uDeep, uShallow, shallow * 0.85);
         vec3 viewDir = normalize(cameraPosition - vWorld);
         float fresnel = pow(1.0 - max(dot(viewDir, normalize(vNormalW)), 0.0), 3.0);
-        vec3 color = mix(base, uSky, fresnel * 0.55);
+        vec3 color = mix(base, uSky, fresnel * 0.28);
         vec3 halfDir = normalize(uSunDir + viewDir);
         float spec = pow(max(dot(normalize(vNormalW), halfDir), 0.0), 80.0);
         color += vec3(1.0, 0.92, 0.75) * spec * 0.85;

@@ -129,7 +129,7 @@ const MENU_BUTTONS = [
   "Playing",
   "Select",
   "Place",
-  "Raise",
+  "Raise/Lower",
   "Lower",
   "Smooth",
   "Paint",
@@ -514,6 +514,7 @@ export function createXrSystem(ctx: XrContext) {
       const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
       if (!aim) return;
       pulse(state.controller);
+      if (ctx.getTool() === "raise") return;
       if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(aim));
       else void ctx.applyTool(aim.clone(), false).catch(() => {
         menuMessage = "Edit failed • Check your connection and edit access";
@@ -747,8 +748,8 @@ export function createXrSystem(ctx: XrContext) {
     } else if (button === "Building" || button === "Playing") {
       ctx.setMode(button === "Building" ? "building" : "playing");
       menuMessage = button + " mode selected";
-    } else if (["Select", "Place", "Raise", "Lower", "Smooth", "Paint", "Water", "Speak"].includes(button)) {
-      ctx.setTool(button.toLowerCase() as Tool);
+    } else if (["Select", "Place", "Raise/Lower", "Lower", "Smooth", "Paint", "Water", "Speak"].includes(button)) {
+      ctx.setTool((button === "Raise/Lower" ? "raise" : button.toLowerCase()) as Tool);
       if (button !== "Select") {
         ctx.setMode("building");
         equipped.left = null;
@@ -813,7 +814,7 @@ export function createXrSystem(ctx: XrContext) {
       const x = 28 + col * 490;
       const y = MENU_BUTTON_TOP + row * (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP);
       const active =
-        label.toLowerCase() === ctx.getTool() ||
+        (label === "Raise/Lower" ? "raise" : label.toLowerCase()) === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||
         (label === "Grid Snap" && ctx.snapGrid());
       const usedSlot = page === "save" && /^Slot [123]$/.test(label) && Boolean(slotSave(saves, label));
@@ -1079,8 +1080,9 @@ export function createXrSystem(ctx: XrContext) {
   let sculptAtMs = 0;
   function sculptWithStick(pad: Gamepad | null, dt: number) {
     if (!pad || menuOpen || ctx.getMode() !== "building" || ctx.getTool() !== "raise") return false;
+    if (!pressed("right", "trigger")) return false;
     const stick = stickAxes(pad.axes);
-    if (Math.abs(stick.y) < 0.18) return false;
+    if (Math.abs(stick.y) < 0.18) return true;
     const right = controllerFor("right");
     const { hit, origin, direction } = raycast(right.controller);
     const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);

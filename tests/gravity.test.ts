@@ -293,10 +293,16 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     writable=false;
     applyTool.mockClear();
     click(0,5);
-    choose(263,179); // Raise
+    choose(263,179); // Raise/Lower
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);
+    expect(applyTool).not.toHaveBeenCalled();
+    pad(1).buttons[0].pressed=true;
+    pad(1).axes[3]=-1;
+    tick();
     expect(applyTool).toHaveBeenCalled();
+    pad(1).buttons[0].pressed=false;
+    pad(1).axes[3]=0;
     writable=true;
     raycastGround.mockReturnValue(null);
     right.quaternion.identity();
