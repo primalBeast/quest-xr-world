@@ -1,3 +1,4 @@
+import { clearApproach, destinations, portalId, portalTarget } from "../shared/portal.ts";
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
@@ -191,7 +192,21 @@ export class WorldEngine {
       for (const object of state.objects ?? []) this.rememberRecipe(object);
     }
     this.stockMall();
+    this.installPortal();
     this.persistAll();
+  }
+
+  private installPortal() {
+    const destination=portalTarget(this.biomeRules.preset);
+    const spawn=this.landmarks.get("spawn")?.position;
+    if (!destination || !spawn) return;
+    const ground=(x:number,z:number)=>sampleHeight(x,z,this.biomeRules,this.terrain);
+    const x=spawn.x+3,z=spawn.z+3;
+    const prior=this.landmarks.get(portalId)?.position;
+    if (prior && prior.x===x && prior.z===z) return;
+    const position={x,y:ground(x,z),z};
+    clearApproach([...this.objects.values()],position,ground,this.biomeRules.waterLevel);
+    this.landmarks.set(portalId,{id:portalId,name:"Portal to "+destinations[destination],position});
   }
 
   private stockMall() {
@@ -430,6 +445,7 @@ export class WorldEngine {
     }
     this.ensureChristmasDecor();
     this.ensureFestiveFigures();
+    this.installPortal();
     for (const object of this.objects.values()) {
       if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
@@ -532,6 +548,7 @@ export class WorldEngine {
   private restoreHistory(payload: string) {
     const previous = this.templates;
     this.restorePayload(payload);
+    this.installPortal();
     this.installDesigns();
     for (const [id,t] of previous) {
       if (!this.templates.has(id) && t.parts && this.templates.size < MAX_TEMPLATES) this.templates.set(id,t);

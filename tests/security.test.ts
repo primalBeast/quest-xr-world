@@ -93,7 +93,7 @@ describe("live server locks", () => {
     });
     await waitFor(`http://127.0.0.1:${port}/api/version`);
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.46");
+    expect(health.version).toBe("0.5.47");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -164,6 +164,23 @@ describe("live server locks", () => {
     const visitorCookie = (visitorSession.headers.get("set-cookie") ?? "").split(";")[0];
     const visitorWorlds = await fetch(`http://127.0.0.1:${port}/api/worlds`, { headers: { cookie: visitorCookie } });
     expect(visitorWorlds.status).toBe(403);
+    const travel=(cookie:string,from:string,destination:string)=>fetch(`http://127.0.0.1:${port}/api/worlds/travel`,{
+      method:"POST",headers:{"content-type":"application/json",cookie},body:JSON.stringify({from,destination})
+    });
+    for (const cookie of [visitorCookie,cobuilderCookie]) {
+      expect((await travel(cookie,worlds.activeId,"object-mall")).status).toBe(403);
+    }
+    const mall=await travel(ownerCookie,worlds.activeId,"object-mall");
+    expect(mall.status).toBe(200);
+    const entered=await mall.json() as {worldId:string,worldName:string};
+    expect(entered.worldName).toBe("Object Mall");
+    const back=await travel(ownerCookie,entered.worldId,"starter-island");
+    expect((await back.json() as {worldId:string}).worldId).toBe(worlds.activeId);
+    const open=await fetch(`http://127.0.0.1:${port}/api/worlds/open`,{
+      method:"POST",headers:{"content-type":"application/json",cookie:ownerCookie},body:JSON.stringify({id:entered.worldId})
+    });
+    expect((await open.json() as {worldId:string}).worldId).toBe(entered.worldId);
+    expect((await travel(ownerCookie,entered.worldId,"starter-island")).status).toBe(200);
     await fetch(`http://127.0.0.1:${port}/api/pose`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: ownerCookie },

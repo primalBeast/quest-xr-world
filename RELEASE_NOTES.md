@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.47 — 2026-12-24
+
+- Walk through a glowing portal near spawn to travel between Starter Island and the Object Mall. The game moves obstructing objects aside once and keeps procedural vegetation off the path.
+- Choose either destination directly from Worlds on desktop, mobile or Quest. The active world's card also offers Return to spawn.
+- Build the destination terrain at the correct spawn, account for room-scale headset position, close the VR menu on arrival and ignore stale responses during travel. Existing saves retain their identities and edits.
+
 ## v0.5.46 — 2026-12-24
 
 - Visit the new Object Mall from Worlds on desktop or in VR. Browse 40 built-in designs and saved custom builds by department. Select a display or sign and place independent copies in any world. VR also offers Worlds → Browse Designs.

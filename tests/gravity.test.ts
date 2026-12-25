@@ -73,13 +73,15 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const effect = vi.fn();
     const status={location:"Starter Island",time:"13:00",weather:"Clear"};
     const changeSky=vi.fn(),setTemplateId=vi.fn();
-    const system = createXrSystem({changeSky,menuStatus:()=>status,explode, undo, applyTool, effect,
+    const visitMall=vi.fn(async()=>{}),visitIsland=vi.fn(async()=>{});
+    const player={yaw:0,x:80,z:-70};
+    const system = createXrSystem({visitMall,visitIsland,changeSky,menuStatus:()=>status,explode, undo, applyTool, effect,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,camera,commitMove,applyForce,
       renderer:{xr:{isPresenting:true,getSession:()=>({inputSources}),getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
       rotationFor:()=>new THREE.Quaternion(), worldId:()=>"a",canWrite:()=>writable,getMode:()=>mode,getTool:()=>tool,
-      getPaint:()=>"grass",templates:()=>[{id:"starlight-stag",name:"Bramble",department:"Animals"}],getTemplateId:()=>"starlight-stag",setTemplateId,paints:()=>[],getPlayer:()=>({yaw:0}),setPlayer:()=>{},getOrigin:()=>({x:80,z:-70}),
+      getPaint:()=>"grass",templates:()=>[{id:"starlight-stag",name:"Bramble",department:"Animals"}],getTemplateId:()=>"starlight-stag",setTemplateId,paints:()=>[],getPlayer:()=>player,setPlayer:()=>{},getOrigin:()=>({x:80,z:-70}),
       displaySigns:()=>[],interactRoots:()=>[],groundY:()=>0,raycastGround,localFloor:()=>true,selectedId:()=>null,setSelectedId:()=>{},
     } as unknown as XrContext);
     const tick=()=>system.update(.01);
@@ -170,6 +172,13 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       right.rotateY(Math.PI);
       click(1,0);
     };
+    for (const [x,command] of [[263,visitMall],[753,visitIsland]] as const) {
+      choose(263,707);
+      choose(x,47);
+      await Promise.resolve();
+      expect(command).toHaveBeenCalledTimes(1);
+      click(0,5);
+    }
     choose(263,707); // Worlds
     choose(263,113); // Browse Designs
     choose(263,47); // Animals
@@ -333,6 +342,13 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     choose(753,179); // Unequip
     choose(753,47);
     expect(system.torches[1].visible).toBe(false);
+    // A physical step away from the room origin must not offset world arrivals.
+    camera.position.set(.7,1.6,-.2);
+    Object.assign(player,{x:6,z:68,yaw:Math.PI});
+    system.arrive();
+    const head=xrRig.localToWorld(camera.position.clone());
+    expect(head.x+80).toBeCloseTo(6);
+    expect(head.z-70).toBeCloseTo(68);
   } finally { vi.unstubAllGlobals(); }
 });
 

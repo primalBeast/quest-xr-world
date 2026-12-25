@@ -81,6 +81,7 @@ export interface XrContext {
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
+  visitIsland: () => Promise<void>;
   visitMall: () => Promise<void>;
   cycleWorld: () => Promise<void>;
 }
@@ -223,7 +224,7 @@ export function createXrSystem(ctx: XrContext) {
   let choice: Weapon | null = null;
   function buttons(): readonly string[] {
     if (page === "main") return MENU_BUTTONS;
-    if (page === "worlds") return ["Object Mall","Next World","Browse Designs","Back","Exit VR"];
+    if (page === "worlds") return ["Object Mall","Starter Island","Browse Designs","Next World","Back","Exit VR"];
     if (page === "departments") return [...new Set(ctx.templates().map(t=>t.department)),"Back","Exit VR"];
     if (page === "designs") {
       const items = designs();
@@ -660,12 +661,12 @@ export function createXrSystem(ctx: XrContext) {
     } else {
       const commands: Record<string, () => Promise<void>> = {
         Duplicate: ctx.duplicateSelected, Delete: ctx.deleteSelected,
-        Undo: ctx.undo, Redo: ctx.redo, "Next World": ctx.cycleWorld, "Object Mall": ctx.visitMall,
+        Undo: ctx.undo, Redo: ctx.redo, "Next World": ctx.cycleWorld, "Object Mall": ctx.visitMall, "Starter Island": ctx.visitIsland,
       };
       menuMessage = button + "…";
       drawMenu();
       await commands[button]();
-      if (page==="worlds") page="main";
+      if (page==="worlds") {page="main"; menuOpen=false;}
       if (menuMessage === button + "…") menuMessage = button + " complete";
     }
     drawMenu();
@@ -973,6 +974,7 @@ export function createXrSystem(ctx: XrContext) {
     const presenting = ctx.renderer.xr.isPresenting;
     if (world !== ctx.worldId()) {
       world = ctx.worldId();
+      pending.clear();
       torches.forEach(t=>t.reset());
       flights.clear();
       launcher.clear();
@@ -1230,5 +1232,17 @@ export function createXrSystem(ctx: XrContext) {
   drawMenu();
   const torches = controllers.map(c => c.models.find(m => m instanceof TorchModel)!);
   const manipulating=(id:string)=>pending.has(id) || flights.has(id) || controllers.some(c=>c.grabId===id);
-  return { update, controllers, torches, setVrConfig, manipulating };
+  function arrive() {
+    menuOpen=menu.visible=menuCursor.visible=false;
+    page="main";
+    hoverButton=lastHoverDrawn=null;
+    teleportHeld=teleportLine.visible=teleportRing.visible=false;
+    teleportTarget=null;
+    jumpOffset=jumpVel=0;
+    if (!ctx.renderer.xr.isPresenting) return;
+    const p=ctx.getPlayer(),origin=ctx.getOrigin();
+    ctx.xrRig.rotation.set(0,p.yaw,0);
+    landOn(p.x-origin.x,p.z-origin.z);
+  }
+  return { update, controllers, torches, setVrConfig, manipulating, arrive };
 }

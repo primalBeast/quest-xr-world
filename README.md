@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.46**
+Current version: **0.5.47**
 
 ## What you get
 
@@ -77,9 +77,18 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
 
+### Spawn portals and world switching
+
+Look diagonally ahead and to your left at spawn for a glowing arch. Walk through the teal door on Starter Island to visit the Object Mall. Walk through the gold door in the mall to return. The Street map labels each portal. Your arrival point is clear of the door and the main aisle stays open.
+
+- On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Use **Open** on another saved world or **Return to spawn** on the current one.
+- On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** cycles all saved worlds. The menu closes on arrival.
+
+The owner controls travel for the shared session. The first visit creates a missing destination. The game moves obstructions aside when it installs a portal, keeping their height relative to the terrain. Later edits stay where you put them.
+
 ### Object Mall
 
-The owner can open **Worlds → Visit Object Mall** or **Y → Worlds → Object Mall** in VR. The first visit saves the current world and creates a new one. Later visits reopen the mall. Switching changes the shared session and clears undo and redo history.
+The owner can open **Worlds → Visit Object Mall** or **Y → Worlds → Object Mall** in VR. Travel saves the current world and reopens the existing mall when available. Switching changes the shared session and clears undo and redo history.
 
 Walk under the department signs to browse Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market and Props. Saved multi-part builds and additional templates appear under Custom Designs. Street view on the jump map shows the departments.
 

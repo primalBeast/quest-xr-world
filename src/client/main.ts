@@ -1,3 +1,5 @@
+import { buildDoor } from "./portal.ts";
+import { enteredDoor, inApproach, portalId, portalTarget, type Destination } from "../shared/portal.ts";
 import { shelves } from "../shared/catalog.ts";
 import { catalogModel, modelTicks } from "./catalogModels.ts";
 import { tickFir } from "./christmasTree.ts";
@@ -63,6 +65,13 @@ const params = new URLSearchParams(location.search);
 const invite = params.get("invite") ?? "";
 let role = "builder";
 let owner = false;
+let switching=false;
+let travelEpoch=0;
+let gate:Vec3|undefined;
+const doors=new Map<Destination,ReturnType<typeof buildDoor>>();
+let door:ReturnType<typeof buildDoor>|undefined;
+let armed=false;
+let arrivalTime=0;
 const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
 
 const renderer = new THREE.WebGLRenderer({
@@ -341,7 +350,41 @@ function hotSyncObjects(next: WorldState) {
   }
 }
 
-function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
+function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=false) {
+  const arriving=respawn || !state || state.worldId!==next.worldId;
+  if (arriving) {
+    // Build chunks at the destination, even when arriving by socket or polling.
+    travelEpoch++;
+    const spawn=next.landmarks.find(mark=>mark.id==="spawn") ?? next.landmarks[0];
+    player.x=spawn?.position.x ?? 0;
+    player.z=spawn?.position.z ?? 8;
+    player.yaw=Math.PI;
+    player.pitch=-.12;
+    glide=null;
+    dragging=false;
+    heldId=selectedId=null;
+    speakPoint=null;
+    if (state?.worldId!==next.worldId) {
+      seenDestroyed.clear();
+      debrisField.clear();
+      applyPeers([]);
+    }
+    keys.clear();
+    origin={x:Math.round(player.x/CHUNK_SIZE)*CHUNK_SIZE,z:Math.round(player.z/CHUNK_SIZE)*CHUNK_SIZE};
+    ocean.position.x=-origin.x;
+    ocean.position.z=-origin.z;
+    armed=false;
+    arrivalTime=state ? performance.now() : -Infinity;
+    if (door) scene.remove(door.root);
+    door=undefined;
+    gate=next.landmarks.find(mark=>mark.id===portalId)?.position;
+    const target=portalTarget(next.biomeRules.preset);
+    if (gate && target) {
+      door=doors.get(target) ?? buildDoor(target,owner);
+      doors.set(target,door);
+      scene.add(door.root);
+    }
+  }
   if (role === "visitor") {
     sharedSnapshot = next;
     next = localPhysics.merge(next);
@@ -380,8 +423,8 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
-  const terrainChanged = !hot || !previous || previous.worldId !== next.worldId || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
-  if (hot && previous && previous.worldId === next.worldId) hotSyncObjects(next);
+  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
+  if (hot && !arriving && previous) hotSyncObjects(next);
   else {
     worldReady = false;
     knownObjects.clear();
@@ -399,6 +442,11 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
     refreshChunks(true);
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
+  }
+  if (arriving) {
+    standOnGround();
+    xrSystem.arrive();
+    resetMapView();
   }
   syncBurns(next);
   adoptServerAtmosphere();
@@ -617,6 +665,10 @@ function rebuildVegetation() {
   if (!state) return;
   vegGroup.clear();
   arcade.position.set(-origin.x,5,-origin.z);
+  if (gate && door) {
+    gate={...gate,y:groundY(gate.x,gate.z)};
+    door.root.position.set(gate.x-origin.x,gate.y,gate.z-origin.z);
+  }
   if (state.biomeRules.preset === "object-mall") {
     rebuildChristmas();
     return;
@@ -629,6 +681,7 @@ function rebuildVegetation() {
       for (let i = 0; i < 10; i++) {
         const wx = x * CHUNK_SIZE + hash2(x * 17 + i, z * 9, state.biomeRules.seed) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 5, z * 13 + i, state.biomeRules.seed + 4) * CHUNK_SIZE;
+        if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         if (state.destroyedVeg?.includes(`veg:${wx.toFixed(1)},${wz.toFixed(1)}`)) continue;
         if (!canGrowTrees(height, state.biomeRules)) continue;
@@ -827,6 +880,7 @@ async function applyInteract(objectId: string, kind: ForceKind, force: number, d
     kind,
     direction: direction ?? { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
   });
+  if (worldId!==state?.worldId) return;
   if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
   const world = await api("/api/world");
   if (state && world.worldId===worldId && state.worldId===worldId && world.revision>=state.revision) applyState(world, world.waterPaths, true);
@@ -918,6 +972,7 @@ function rebuildGroundDetail(excluded: Set<string>) {
         const wx = x * CHUNK_SIZE + hash2(x * 11 + i, z * 7, state.biomeRules.seed + 5) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 3, z * 19 + i, state.biomeRules.seed + 8) * CHUNK_SIZE;
         if (christmasMask(wx, wz) > 0.1) continue;
+        if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         const biome = biomeAt(wx, wz, state.biomeRules, deltas).biome;
         if (biome !== "grass" && biome !== "forest") continue;
@@ -1265,10 +1320,9 @@ function connectSocket() {
   };
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
-    if (message.type === "hello" || message.state) {
+    if (!switching && message.state && (!state || message.state.revision>=state.revision)) {
       applyState(message.state, message.waterPaths);
     }
-    if (message.type === "world" && message.state) applyState(message.state);
     if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
     if (message.vrControllerConfig) applyVrControllerConfig(message.vrControllerConfig);
     if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
@@ -1330,32 +1384,44 @@ async function renderGrants() {
   }
 }
 
-async function enterActiveWorld() {
-  const world = await api("/api/world");
-  applyState(world, world.waterPaths);
-  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
-  if (spawn) {
-    player.x = spawn.position.x;
-    player.z = spawn.position.z;
+async function switchWorld(request:()=>Promise<WorldState>) {
+  if (!owner) throw new Error("Only the owner can switch worlds");
+  if (switching) return;
+  switching=true;
+  travelEpoch++;
+  setStatus("Travelling…");
+  try {
+    const next=await request();
+    applyState(next,undefined,false,true);
+    sendPose(true);
+    setStatus(next.worldName ?? "World opened");
+    ($("world-manager") as HTMLDialogElement).close();
+  } catch (error) {
+    $("world-preview-label").textContent=String(error);
+    setStatus("Travel failed");
+    throw error;
+  } finally {
+    switching=false;
+    travelEpoch++;
   }
-  standOnGround();
-  player.yaw = Math.PI;
-  player.pitch = -0.12;
-  if (renderer.xr.isPresenting) {
-    xrRig.position.set(player.x-origin.x,player.y,player.z-origin.z);
-    xrRig.rotation.set(0,player.yaw,0);
-  }
-  resetMapView();
-  sendPose(true);
 }
 
-async function visitMall() {
-  if (!owner) throw new Error("Only the owner can switch worlds");
-  const data = await api("/api/worlds");
-  const mall = data.worlds.find((w:{preset:string})=>w.preset==="object-mall");
-  if (!mall) await api("/api/worlds",{name:"Object Mall",preset:"object-mall"});
-  else if (mall.id !== data.activeId) await api("/api/worlds/open",{id:mall.id});
-  await enterActiveWorld();
+function visit(destination:Destination) {
+  return switchWorld(()=>api("/api/worlds/travel",{destination,from:state?.worldId}));
+}
+
+function checkDoor(time:number) {
+  if (!door || !gate || !state) return;
+  door.time.value=time*.001;
+  if (!owner || switching || ($("world-manager") as HTMLDialogElement).open) return;
+  if (!enteredDoor(player,gate)) {
+    if (time-arrivalTime>300) armed=true;
+    return;
+  }
+  const destination=portalTarget(state.biomeRules.preset);
+  if (!armed || !destination) return;
+  armed=false;
+  void visit(destination).catch(error=>setStatus(String(error)));
 }
 
 async function openWorldManager() {
@@ -1364,12 +1430,16 @@ async function openWorldManager() {
   renderWorldGallery(data.worlds, data.activeId);
   const manager = $("world-manager") as HTMLDialogElement;
   if (!manager.open) manager.showModal();
-  if (!worldPreview) worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement);
+  if (!worldPreview) {
+    try { worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement); }
+    catch { $("world-preview").hidden=true; }
+  }
   await showWorldPreview(selectedWorldId);
 }
 
 async function showWorldPreview(id: string) {
   const state = await api(`/api/worlds/preview?id=${encodeURIComponent(id)}`);
+  if (id!==selectedWorldId || !($("world-manager") as HTMLDialogElement).open) return;
   worldPreview?.show(state);
   $("world-preview-label").textContent = `${state.worldName ?? "World"} · ${state.objects?.length ?? 0} objects`;
 }
@@ -1401,12 +1471,10 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
     if (owner) {
       const open = document.createElement("button");
       open.type = "button";
-      open.textContent = "Open";
+      open.textContent = world.id===activeId ? "Return to spawn" : "Open";
       open.onclick = async (event) => {
         event.stopPropagation();
-        await api("/api/worlds/open", { id: world.id });
-        await enterActiveWorld();
-        ($("world-manager") as HTMLDialogElement).close();
+        await switchWorld(()=>api("/api/worlds/open",{id:world.id})).catch(console.error);
       };
       const rename = document.createElement("button");
       rename.type = "button";
@@ -1463,7 +1531,7 @@ async function boot() {
   const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
   role = session.role;
   owner = session.owner === true;
-  $("open-mall").hidden = !owner;
+  $("open-mall").hidden = $("open-island").hidden = !owner;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
   ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
   ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
@@ -1477,14 +1545,6 @@ async function boot() {
   } catch {
     applyVrControllerConfig(defaultVrControllerConfig());
   }
-  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
-  if (spawn) {
-    player.x = spawn.position.x;
-    player.z = spawn.position.z;
-  }
-  standOnGround();
-  player.yaw = Math.PI;
-  player.pitch = -0.12;
   rig.azimuth = 0.18;
   rig.distance = mobile ? 5.6 : 4.6;
   resetMapView();
@@ -1505,6 +1565,8 @@ async function boot() {
   bindMoveRing();
   bindInteractBar();
   const pollWorld = async () => {
+    if (switching) return;
+    const epoch=travelEpoch;
     try {
       let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
       try {
@@ -1512,10 +1574,12 @@ async function boot() {
       } catch {
         revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}`);
       }
+      if (epoch!==travelEpoch) return;
       const changed = !state || revision?.revision !== state.revision || revision?.updatedAt !== lastWorldStamp || revision?.activeWorldId !== state.worldId;
       lastWorldStamp = revision?.updatedAt ?? lastWorldStamp;
       if (changed) {
         const world = await api("/api/world");
+        if (epoch!==travelEpoch || (state && world.revision<state.revision)) return;
         applyState(world, world.waterPaths, true);
       }
       applyPeers((revision?.peers ?? []) as never[]);
@@ -1523,6 +1587,7 @@ async function boot() {
     } catch {
       try {
         const world = await api("/api/world");
+        if (epoch!==travelEpoch || (state && world.revision<state.revision)) return;
         if (!state || world.revision !== state.revision || world.worldId !== state.worldId) {
           applyState(world, world.waterPaths, true);
         }
@@ -1628,16 +1693,8 @@ function bindUi() {
     audio.setMuted(!audio.muted);
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
   };
-  $("open-mall").onclick = async () => {
-    const button = $("open-mall") as HTMLButtonElement;
-    button.disabled = true;
-    try {
-      await visitMall();
-      ($("world-manager") as HTMLDialogElement).close();
-    } catch (error) {
-      $("world-preview-label").textContent = String(error);
-    } finally { button.disabled = false; }
-  };
+  $("open-mall").onclick = () => visit("object-mall").catch(console.error);
+  $("open-island").onclick = () => visit("starter-island").catch(console.error);
   $("btn-worlds").onclick = () => openWorldManager();
   $("btn-worlds-close").onclick = () => {
     ($("world-manager") as HTMLDialogElement).close();
@@ -1648,9 +1705,10 @@ function bindUi() {
     if (!owner) return;
     const name = ($("new-world-name") as HTMLInputElement).value;
     const preset = ($("new-world-preset") as HTMLSelectElement).value;
-    await api("/api/worlds", { name, preset });
-    await enterActiveWorld();
-    ($("world-manager") as HTMLDialogElement).close();
+    await switchWorld(async()=>{
+      await api("/api/worlds", { name, preset });
+      return api("/api/world");
+    }).catch(console.error);
   });
   $("btn-map").onclick = () => {
     document.body.classList.toggle("map-open");
@@ -2014,17 +2072,16 @@ const xrSystem = createXrSystem({
   redo: async () => {
     await api("/api/redo", {});
   },
-  visitMall,
-  cycleWorld: async () => {
-    if (!owner) throw new Error("Only the owner can switch worlds");
+  visitMall: ()=>visit("object-mall"),
+  visitIsland: ()=>visit("starter-island"),
+  cycleWorld: () => switchWorld(async () => {
     const data = await api("/api/worlds");
     data.worlds.sort((a:{id:string},b:{id:string})=>a.id.localeCompare(b.id));
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
     if (!next || next.id === data.activeId) throw new Error("No other worlds available");
-    await api("/api/worlds/open", { id: next.id });
-    await enterActiveWorld();
-  },
+    return api("/api/worlds/open", { id: next.id });
+  }),
   setSpeakPoint: (point) => {
     speakPoint = point;
     $("speak-status").textContent = `Target ${point.x.toFixed(1)}, ${point.y.toFixed(1)}, ${point.z.toFixed(1)}`;
@@ -2354,6 +2411,7 @@ renderer.setAnimationLoop((time) => {
   last = time;
   tickMove(dt);
   xrSystem.update(dt);
+  checkDoor(time);
   updateCamera();
   sky.position.copy(camera.getWorldPosition(sky.position));
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);

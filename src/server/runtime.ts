@@ -752,6 +752,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
+    await refreshWorldIfStale();
     const writer = await requireWriter(req, res, json);
     if (!writer) return true;
     json(res, 200, { activeId: library.activeId, worlds: library.list() });
@@ -928,6 +929,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       return true;
     }
     const libraryMutation = url.pathname === "/api/worlds"
+      || url.pathname === "/api/worlds/travel"
       || url.pathname === "/api/worlds/open"
       || url.pathname === "/api/worlds/close"
       || url.pathname === "/api/worlds/rename"
@@ -966,6 +968,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       }
       else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
+      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as "starter-island"|"object-mall",String(body.from ?? ""));
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
       else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
       else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));

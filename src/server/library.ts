@@ -1,3 +1,4 @@
+import { destinations, type Destination } from "../shared/portal.ts";
 import { createId, nowIso } from "../shared/ids.ts";
 import type { WorldPresetId, WorldState } from "../shared/schema.ts";
 import type { WorldStore } from "./store.ts";
@@ -29,7 +30,9 @@ export class WorldLibrary {
 
   private load(row: NonNullable<ReturnType<WorldLibrary["row"]>>) {
     const state = JSON.parse(row.payload) as WorldState;
+    const revision=this.world.revision;
     this.world.restoreFromState({...state, worldId: row.id, worldName: row.name});
+    this.world.revision=Math.max(revision,this.world.revision);
     this.syncDesigns();
   }
 
@@ -42,6 +45,7 @@ export class WorldLibrary {
     const count = (this.db.prepare("select count(*) as n from saved_worlds").get() as { n: number }).n;
     if (count === 0) {
       this.world.repairStarterIsland();
+      this.world.shareDesigns([]);
       const id = STARTER_WORLD_ID;
       const state = this.world.getState();
       state.worldId = id;
@@ -113,6 +117,16 @@ export class WorldLibrary {
     this.setMeta("activeWorldId", id);
     this.world.announce();
     return this.list().find((item) => item.id === id)!;
+  }
+
+  travel(destination:Destination,from:string):WorldState {
+    if (this.activeId!==from) throw new Error("World changed. Choose your destination again.");
+    if (destination!=="starter-island" && destination!=="object-mall") throw new Error("Unknown destination");
+    const matches=this.list().filter(w=>w.preset===destination).sort((a,b)=>a.id.localeCompare(b.id));
+    const target=matches.find(w=>w.id===STARTER_WORLD_ID) ?? matches[0];
+    if (target) return this.open(target.id);
+    this.create(destinations[destination],destination);
+    return this.world.getState();
   }
 
   open(id: string): WorldState {
