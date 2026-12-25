@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.52**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.53**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.52`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.53`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -154,7 +154,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.52"
+APP_VERSION = "0.5.53"
 SCHEMA_VERSION = 1
 ```
 
@@ -322,7 +322,7 @@ On preset `starter-island` only:
 - Seed missing stalls in existing Starter Island saves without moving existing objects. Each booth and its display form one movable cabin physics body with four breakable corner posts at local X ±1.46 and Z ±0.83. Retain moved positions, damage and destruction across reloads. Reset Island restores booths. No shopping or inventory system is implied.
 - Render local snow with one GPU point field of 3,400 flakes, rising to 5,200 during snow flurries and rainstorms. Vary drift with wind, wrap trajectories, soften edges, fade near the eyes and replace ordinary sky precipitation within 30 m of the village. Flakes ignore controller rays.
 - Use world-space terrain UVs and a 1,536-square single-channel bootprint mask spanning 56 m. On grounded snow within 27 m, alternate feet at 0.55 m intervals with 0.106 m lateral offsets. Skip glides, airborne segments and jumps over 1 m per frame. Within 70 m, fresh snow fills prints over about a minute and accumulates over 100 seconds, 2.5 times faster in flurries and rainstorms. Visually raise snow by up to 5.9 cm on terrain and 7.5 cm on market roofs. Preserve terrain physics and saved coordinates. Keep snow state local through chunk rebuilds and clear on reload or world change.
-- Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A new placement stops the run. Keep moved and destroyed states across reloads.
+- Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A builder placement stops the run. Releasing him from the Gravity Gun returns him to (6, 166.4), grounds and uprights him, and resumes the run immediately. Keep moved and destroyed states across reloads.
 - Follow the shared closed Catmull-Rom route around the cottages and through the market at 3.15 m/s using Unix time. Use the moving position for blast distances. Clear procedural trees along the route, follow terrain, articulate knees and feet at 1.7 strides per second, suspend during VR manipulation and hide the running model beyond 75 m from the village centre.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
 - A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
@@ -472,7 +472,7 @@ Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= 
 
 Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
 
-With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The carrying stick adjusts reach by up to 6 m/s within 0.1–14 m. If bound to move, keep walking available and adjust reach only while the stick is clicked. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally.
+With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The carrying stick adjusts reach by up to 6 m/s within 0.1–14 m. If bound to move, keep walking available and adjust reach only while the stick is clicked. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally. Do not show a placement cylinder or transporter column around the object when it is put down.
 
 When both guns are Gravity and only one holds an object, squeezing the free grip captures its starting wrist orientation and the object’s current rotation. Apply the wrist’s world-space quaternion delta to that rotation until the grip releases. Support repeated turns with either hand. Preserve the model’s authored rotation, including Christmas cottages and stalls. Rotate structural hit tests into the saved frame. During pickup and rotation each engaged gun connects to the object with three animated, translucent teal tendrils instead of the aim ray. An unused grip still interacts with doors and switches.
 
@@ -555,7 +555,8 @@ Selection:
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching the shared world.
 - Choosing a tool clears right-hand equipment. Non-Select tools enter Building mode. After Y closes the menu, the bare right trigger over terrain applies the selected building tool once per press. Speak targets world coordinates. Object hits retain grab and selection behaviour.
-- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds, Weapons.
+- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Exit VR, Worlds, Weapons.
+- Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first.
 - Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Torch, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores, travelling spiral filaments and endpoint flares fixed to the shot path for 180 ms. Expand a fading impact ring over 280 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
 - Footer lists the live binding summary.
 
@@ -681,7 +682,7 @@ When a new object appears after the world is ready, play a 1400 ms transporter m
 - 28 orbiting motes
 - original materials become transparent, opacity about `0.08`, emissive `#7fe7ff`, then blend back to the saved material state
 
-Do not replay the effect for objects that were already in the scene.
+Do not replay the effect for objects that were already in the scene. Putting an object down with the Gravity Gun, including a tree, rock, or plant promoted from an instance, keeps the object visible with no transporter cylinder around it.
 
 ### Unified physics and destruction
 
@@ -1049,4 +1050,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.52`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.53`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

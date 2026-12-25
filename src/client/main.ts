@@ -8,7 +8,8 @@ import { tickFir } from "./christmasTree.ts";
 import { arcade, syncArcade } from "./mall.ts";
 import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
-import { livePosition, nearRunnerPath, onRoute, runnerId } from "../shared/runner.ts";
+import { home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
+import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
 import { LocalPhysics } from "./localPhysics.ts";
 import { Powder } from "./winter.ts";
 import { market } from "../shared/market.ts";
@@ -39,6 +40,7 @@ import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
 import { beginTransporter, tickTransporters } from "./transporter.ts";
+import { playArrival } from "./arrivals.ts";
 import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControllerConfig } from "../shared/vrControllerConfig.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
@@ -332,6 +334,12 @@ function carriedDecor(id:string) {
   return model;
 }
 
+function sceneHasObject(id: string) {
+  if (objectGroup.children.some((child) => child.userData.objectId === id)) return true;
+  if (christmasWorld?.group.children.some((child) => child.userData.objectId === id)) return true;
+  return vegGroup.children.some((child) => Array.isArray(child.userData.ids) && child.userData.ids.includes(id));
+}
+
 function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   if (!state) return null;
   const template = state.templates.find((item) => item.id === object.templateId);
@@ -341,10 +349,12 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   if (villageOnly(object) || object.props.destroyed === true) return null;
   const mesh=propModel(object,template,lod);
   const isNew = !knownObjects.has(object.id);
+  const alreadyVisible = sceneHasObject(object.id) || quietArrivals.has(object.id);
   knownObjects.add(object.id);
+  quietArrivals.delete(object.id);
   placeMesh(object, mesh);
   if (framed(object)) syncPosts(mesh,Number(object.props.brokenPosts ?? 0));
-  if (worldReady && isNew) beginTransporter(mesh, scene);
+  if (playArrival(worldReady, !isNew, alreadyVisible)) beginTransporter(mesh, scene);
   return mesh;
 }
 
@@ -369,7 +379,7 @@ function hotSyncObjects(next: WorldState) {
   }
   for (const object of [...diff.added, ...diff.updated]) {
     const existing = objectGroup.children.find((child) => child.userData.objectId === object.id);
-    if (existing && diff.updated.includes(object)) {
+    if (existing) {
       placeMesh(object, existing);
       continue;
     }
@@ -1551,12 +1561,39 @@ function saveLabel(name: string) {
   return trimmed || `Save ${new Date().toLocaleString()}`;
 }
 
+function showSaveToast(message: string) {
+  const dialog = $("save-dialog") as HTMLDialogElement;
+  const toast = $("save-toast");
+  if (!dialog.open && "showPopover" in toast) {
+    toast.textContent = message;
+    toast.showPopover();
+    window.setTimeout(() => { if (toast.matches(":popover-open")) toast.hidePopover(); }, 2200);
+  }
+  audio.ping(player.x, player.y + 1.4, player.z, 660);
+}
+
+async function refreshSaveSlots() {
+  const data = await api("/api/snapshots", undefined, "GET").catch(() => ({ snapshots: [] }));
+  const saves = (data.snapshots ?? []) as SaveMeta[];
+  document.querySelectorAll("[data-save-slot]").forEach((button) => {
+    const slot = (button as HTMLElement).dataset.saveSlot ?? "Slot 1";
+    const save = slotSave(saves, slot);
+    button.textContent = slotLabel(slot, save);
+    button.classList.toggle("used", Boolean(save));
+    button.classList.toggle("empty", !save);
+  });
+  return saves;
+}
+
 async function saveProgress(name: string, replace = false) {
   if (role === "visitor") throw new Error("Saving needs builder access");
   const label = saveLabel(name);
   await api("/api/snapshots", { name: label, replace });
   const status = $("save-status");
-  if (status) status.textContent = `Saved ${label}`;
+  const message = replace ? `Saved to ${label}` : "Game saved";
+  if (status) status.textContent = message;
+  showSaveToast(replace ? `Saved to ${label}` : `Game saved · ${label}`);
+  await refreshSaveSlots();
 }
 
 async function loadProgress(id: string) {
@@ -1570,6 +1607,7 @@ async function loadProgress(id: string) {
 function openSaveDialog() {
   ($("save-status") as HTMLElement).textContent = role === "visitor" ? "Saving needs builder access" : "";
   ($("save-dialog") as HTMLDialogElement).showModal();
+  void refreshSaveSlots().catch(() => undefined);
 }
 
 async function openLoadDialog() {
@@ -1937,9 +1975,13 @@ function bindUi() {
   $("btn-load").onclick = () => void openLoadDialog();
   $("btn-save-close").onclick = () => ($("save-dialog") as HTMLDialogElement).close();
   $("btn-load-close").onclick = () => ($("load-dialog") as HTMLDialogElement).close();
-  $("btn-save-now").onclick = () => void saveProgress(($("save-name") as HTMLInputElement).value);
+  $("btn-save-now").onclick = () => void saveProgress(($("save-name") as HTMLInputElement).value).catch((error: Error) => {
+    ($("save-status") as HTMLElement).textContent = error.message;
+  });
   document.querySelectorAll("[data-save-slot]").forEach((button) => {
-    button.addEventListener("click", () => void saveProgress((button as HTMLElement).dataset.saveSlot ?? "Slot 1", true));
+    button.addEventListener("click", () => void saveProgress((button as HTMLElement).dataset.saveSlot ?? "Slot 1", true).catch((error: Error) => {
+      ($("save-status") as HTMLElement).textContent = error.message;
+    }));
   });
   $("btn-dup").onclick = async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
@@ -2199,17 +2241,28 @@ const xrSystem = createXrSystem({
     return q ? new THREE.Quaternion(q.x,q.y,q.z,q.w) : new THREE.Quaternion();
   },
   commitMove: async (id,position,q) => {
-    const rotation = {x:q.x,y:q.y,z:q.z,w:q.w};
+    quietArrivals.add(id);
+    const resume = id === runnerId;
+    const drop = resume ? resumeHome(groundY(home.x, home.z)) : { x: position.x, y: position.y, z: position.z };
+    const rotation = resume ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
     if (role === "visitor") {
-      localPhysics.move(id, position, rotation);
+      localPhysics.move(id, drop, rotation);
       renderLocalChanges();
-      return;
+    } else {
+      const worldId = state?.worldId;
+      await api("/api/objects/move",{id,position:drop,rotation,worldId});
+      const world = await api("/api/world");
+      if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
+        applyState(world, world.waterPaths, true);
     }
-    const worldId = state?.worldId;
-    await api("/api/objects/move",{id,position,rotation,worldId});
-    const world = await api("/api/world");
-    if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
-      applyState(world, world.waterPaths, true);
+    if (resume) {
+      const runner = objectGroup.children.find((child) => child.userData.objectId === runnerId);
+      if (runner) {
+        runner.userData.patrol = true;
+        runner.quaternion.identity();
+        runGrey(runner, Date.now() / 1000, origin.x, origin.z, groundY);
+      }
+    }
   },
   refresh: async () => {
     const world = await api("/api/world");
@@ -2307,6 +2360,7 @@ let mapTimer = 0;
 let lastChunk = "";
 let poseTimer = 0;
 const knownObjects = new Set<string>();
+const quietArrivals = new Set<string>();
 
 const presenceId = sessionStorage.getItem("qxr-client") || crypto.randomUUID();
 sessionStorage.setItem("qxr-client", presenceId);

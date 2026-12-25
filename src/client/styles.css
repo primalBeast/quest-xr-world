@@ -135,6 +135,15 @@ body.map-open #map-card, body.tools-open #build-panel { display: block; }
 dialog { color: var(--text); border-radius: 22px; padding: 18px; max-width: min(560px, calc(100vw - 24px)); }
 .save-list { display: grid; gap: 8px; margin: 12px 0; max-height: 46vh; overflow: auto; }
 .save-list button { text-align: left; }
+[data-save-slot].used { background: rgba(143, 224, 194, 0.28); border-color: #8fe0c2; }
+[data-save-slot].empty { opacity: 0.72; }
+#save-toast {
+  position: fixed; left: 50%; top: 78px; transform: translateX(-50%);
+  margin: 0; padding: 10px 16px; border-radius: 999px;
+  background: rgba(18, 48, 40, 0.92); color: #d7ffe9; border: 1px solid #8fe0c2;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+}
+#save-toast:popover-open { display: block; }
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgba(4, 8, 14, 0.45); }
 #mcp-panel { position: fixed; top: 78px; right: 16px; }

@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
 import { APP_VERSION } from "../shared/version.ts";
+import { slotLabel, slotSave } from "./saves.ts";
 import { withinRayRange } from "../shared/xrPerf.ts";
 import {
   TELEPORT_ARC_POINTS,
@@ -669,7 +670,13 @@ export function createXrSystem(ctx: XrContext) {
     }
     if (button === "Worlds") page = "worlds";
     else if (button === "Weapons") page = "weapons";
-    else if (button === "Save") page = "save";
+    else if (button === "Save") {
+      page = "save";
+      menuMessage = "Loading slots…";
+      drawMenu();
+      saves = await ctx.listSaves();
+      menuMessage = "Save this world";
+    }
     else if (button === "Load") {
       page = "load";
       saveOffset = 0;
@@ -684,11 +691,13 @@ export function createXrSystem(ctx: XrContext) {
     else if (page === "save") {
       if (!ctx.canWrite()) menuMessage = readOnly;
       else {
-        const name = button === "Save now" ? `Save ${new Date().toLocaleString()}` : button;
+        const slot = button === "Save now" ? "" : button;
+        const name = slot || `Save ${new Date().toLocaleString()}`;
         menuMessage = "Saving…";
         drawMenu();
-        await ctx.saveWorld(name, button !== "Save now");
-        menuMessage = `Saved ${name}`;
+        await ctx.saveWorld(name, Boolean(slot));
+        saves = await ctx.listSaves();
+        menuMessage = slot ? `Saved to ${slot}` : "Game saved";
       }
     } else if (page === "load") {
       if (button === "More") saveOffset += 8;
@@ -798,16 +807,20 @@ export function createXrSystem(ctx: XrContext) {
         label.toLowerCase() === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||
         (label === "Grid Snap" && ctx.snapGrid());
-      g.fillStyle = label === hoverButton ? "#976021" : label === "Exit VR" ? "#993948" : active ? "rgba(143,224,194,0.28)" : "rgba(255,255,255,0.08)";
+      const usedSlot = page === "save" && /^Slot [123]$/.test(label) && Boolean(slotSave(saves, label));
+      const emptySlot = page === "save" && /^Slot [123]$/.test(label) && !slotSave(saves, label);
+      g.fillStyle = label === hoverButton ? "#976021" : label === "Exit VR" ? "#993948" : usedSlot || active ? "rgba(143,224,194,0.28)" : emptySlot ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.08)";
       g.fillRect(x, y, 470, MENU_BUTTON_HEIGHT);
-      g.fillStyle = "#f4f7fb";
+      g.fillStyle = emptySlot ? "#c5ced8" : "#f4f7fb";
       g.font = "30px Inter, sans-serif";
       const text =
         label === "◀ Template" || label === "Template ▶"
           ? `${label} ${ctx.templates().find((item) => item.id === ctx.getTemplateId())?.name ?? ""}`
           : label === "◀ Paint" || label === "Paint ▶"
             ? `${label} ${ctx.getPaint()}`
-            : label;
+            : page === "save" && /^Slot [123]$/.test(label)
+              ? slotLabel(label, slotSave(saves, label))
+              : label;
       g.fillText(active ? "✓ " + text : text, x + 18, y + 38, 434);
     });
     if (page === "worlds") {

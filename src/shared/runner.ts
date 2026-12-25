@@ -3,6 +3,9 @@ import type { Vec3 } from "./schema.ts";
 export const runnerId="xmas-grey";
 export const home={x:6,z:166.4};
 export const onRoute=(p:Vec3)=>p.x===home.x && p.z===home.z;
+export function resumeHome(groundY:number):Vec3 {
+  return {x:home.x,y:groundY,z:home.z};
+}
 
 // Closed Catmull-Rom circuit through the market aisle and around the cottages.
 const knots=[[0,8.4],[5,8.4],[9.9,10.05],[12.5,6.7],[13.8,1],[13,-5],[10,-10],

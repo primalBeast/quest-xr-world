@@ -38,12 +38,13 @@
       </button>
     </div>
     <div id="vignette" hidden></div>
+    <div id="save-toast" popover="manual" role="status"></div>
 
     <header id="topbar">
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.52</span>
+        <span id="version-badge" class="badge">v0.5.53</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -170,9 +171,9 @@
       <label>Name <input id="save-name" maxlength="60" placeholder="Optional name" /></label>
       <div class="tool-grid">
         <button type="button" id="btn-save-now">Save</button>
-        <button type="button" data-save-slot="Slot 1">Slot 1</button>
-        <button type="button" data-save-slot="Slot 2">Slot 2</button>
-        <button type="button" data-save-slot="Slot 3">Slot 3</button>
+        <button type="button" class="empty" data-save-slot="Slot 1">Slot 1 · Empty</button>
+        <button type="button" class="empty" data-save-slot="Slot 2">Slot 2 · Empty</button>
+        <button type="button" class="empty" data-save-slot="Slot 3">Slot 3 · Empty</button>
       </div>
       <p id="save-status" class="hint"></p>
       <button type="button" id="btn-save-close">Close</button>

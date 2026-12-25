@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.53 — 2026-12-25
+
+- Saving shows a confirmation toast and a short sound. Used Save Slots are highlighted and show the saved date and time, including immediately after a save, on both the VR menu and the desktop builder panel.
+- Releasing the Christmas Island grey alien from the Gravity Gun returns him to his patrol anchor, upright and grounded, and he resumes running immediately.
+- Putting an object down with the Gravity Gun no longer shows the transporter cylinder around it.
+
 ## v0.5.52 — 2026-12-25
 
 - Save and Load are on the VR menu and the desktop builder panel. Save can use a typed name, a timestamp, or Slot 1–3. Load lists saves newest first and restores the world, including object positions and damage.
