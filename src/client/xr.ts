@@ -74,6 +74,9 @@ export interface XrContext {
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
   rotationFor: (id: string) => THREE.Quaternion;
   commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion) => Promise<void>;
+  takeMallCopy?: (id: string) => Promise<string>;
+  headlampOn?: () => boolean;
+  toggleHeadlamp?: () => void;
   refresh: () => Promise<void>;
   worldId: () => string | undefined;
   interactRoots: () => THREE.Object3D[];
@@ -148,11 +151,12 @@ const MENU_BUTTONS = [
   "Redo",
   "Save",
   "Load",
+  "Headlamp",
   "Exit VR",
   "Worlds", "Weapons",
 ] as const;
 
-export const MENU_CANVAS_HEIGHT = 1120;
+export const MENU_CANVAS_HEIGHT = 1280;
 export const SAVE_BUTTONS = ["Save now", "Slot 1", "Slot 2", "Slot 3", "Back", "Exit VR"] as const;
 
 export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Christmas Café Island","Back","Exit VR"] as const;
@@ -164,6 +168,28 @@ export function travelCommand(button:string, ctx:Pick<XrContext,"visitMall"|"vis
     case "Christmas Café Island": return ctx.visitCafe;
     case "Next World": return ctx.cycleWorld;
   }
+}
+
+function wrapMenuText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, maxLines: number, lineHeight: number) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && (g.measureText(next)?.width ?? next.length * 14) > maxWidth) {
+      lines.push(line);
+      line = word;
+      if (lines.length === maxLines) break;
+    } else line = next;
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  if (lines.length === maxLines) {
+    let last = lines[maxLines - 1];
+    while (last.length > 1 && (g.measureText(`${last}…`)?.width ?? (last.length + 1) * 14) > maxWidth) last = last.slice(0, -1);
+    if (words.join(" ") !== lines.join(" ") && !last.endsWith("…")) last = `${last}…`;
+    lines[maxLines - 1] = last;
+  }
+  lines.forEach((entry, index) => g.fillText(entry, x, y + index * lineHeight, maxWidth));
 }
 
 const MENU_BUTTON_ROWS = Math.ceil(MENU_BUTTONS.length / 2);
@@ -550,21 +576,29 @@ export function createXrSystem(ctx: XrContext) {
       pulse(state.controller);
       return;
     }
-    state.rotation.copy(flights.get(id)?.rotation ?? ctx.rotationFor(id));
-    state.turning = false;
-    flights.delete(id);
-    state.grabId = id;
-    kick(state, "Gravity");
-    ctx.setSelectedId(id);
-    state.reach = hit.distance;
-    state.grabDistance = hit.distance;
-    state.offset.copy(grabOffset(roots(),id,hit.point,weapon==="Gravity"));
-    const base = ctx.getOrigin();
-    state.position.set(origin.x+base.x,origin.y,origin.z+base.z).addScaledVector(direction,state.grabDistance).add(state.offset);
-    state.velocity.setScalar(0);
-    state.flick.setScalar(0);
-    state.flickTime = 0;
-    state.lastAim.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(state.controller.position);
+    const startGrab = (grabId: string) => {
+      state.rotation.copy(flights.get(grabId)?.rotation ?? ctx.rotationFor(grabId));
+      state.turning = false;
+      flights.delete(grabId);
+      state.grabId = grabId;
+      kick(state, "Gravity");
+      ctx.setSelectedId(grabId);
+      state.reach = hit.distance;
+      state.grabDistance = hit.distance;
+      state.offset.copy(grabOffset(roots(),grabId,hit.point,weapon==="Gravity"));
+      const base = ctx.getOrigin();
+      state.position.set(origin.x+base.x,origin.y,origin.z+base.z).addScaledVector(direction,state.grabDistance).add(state.offset);
+      state.velocity.setScalar(0);
+      state.flick.setScalar(0);
+      state.flickTime = 0;
+      state.lastAim.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(state.controller.position);
+    };
+    if (ctx.takeMallCopy && id.startsWith("exhibit-")) {
+      pending.add(id);
+      void ctx.takeMallCopy(id).then((copyId) => startGrab(copyId || id)).catch(() => startGrab(id)).finally(() => pending.delete(id));
+      return;
+    }
+    startGrab(id);
   }
 
   async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
@@ -684,36 +718,46 @@ export function createXrSystem(ctx: XrContext) {
       page = "save";
       menuMessage = "Loading slots…";
       drawMenu();
-      saves = await ctx.listSaves();
-      menuMessage = "Save this world";
+      try {
+        saves = await ctx.listSaves();
+        menuMessage = "Save this world";
+      } catch (error) {
+        saves = [];
+        menuMessage = error instanceof Error ? error.message : "Could not load saves";
+      }
     }
     else if (button === "Load") {
       page = "load";
       saveOffset = 0;
       menuMessage = "Loading saves…";
       drawMenu();
-      saves = await ctx.listSaves();
-      menuMessage = saves.length ? "Choose a save to restore" : "No saves yet";
+      try {
+        saves = await ctx.listSaves();
+        menuMessage = saves.length ? "Choose a save to restore" : "No saves yet";
+      } catch (error) {
+        saves = [];
+        menuMessage = error instanceof Error ? error.message : "Could not load saves";
+      }
+    }
+    else if (button === "Headlamp") {
+      ctx.toggleHeadlamp?.();
+      menuMessage = ctx.headlampOn?.() ? "Headlamp on" : "Headlamp off";
     }
     else if (button === "Back") {
       page = page==="hands" ? "weapons" : page==="designs" ? "departments" : page==="departments" ? "worlds" : "main";
     } else if (button === "Browse Designs") page="departments";
     else if (page === "save") {
-      if (!ctx.canWrite()) menuMessage = readOnly;
-      else {
-        const slot = button === "Save now" ? "" : button;
-        const name = slot || `Save ${new Date().toLocaleString()}`;
-        menuMessage = "Saving…";
-        drawMenu();
-        await ctx.saveWorld(name, Boolean(slot));
-        saves = await ctx.listSaves();
-        menuMessage = slot ? `Saved to ${slot}` : "Game saved";
-      }
+      const slot = button === "Save now" ? "" : button;
+      const name = slot || `Save ${new Date().toLocaleString()}`;
+      menuMessage = "Saving…";
+      drawMenu();
+      await ctx.saveWorld(name, Boolean(slot));
+      saves = await ctx.listSaves();
+      menuMessage = slot ? `Saved to ${slot}` : "Game saved";
     } else if (page === "load") {
       if (button === "More") saveOffset += 8;
       else if (button === "Previous") saveOffset = Math.max(0, saveOffset - 8);
       else if (button === "No saves yet") menuMessage = "No saves yet";
-      else if (!ctx.canWrite()) menuMessage = readOnly;
       else {
         const save = saves[parseInt(button, 10) - 1];
         if (save) {
@@ -819,7 +863,8 @@ export function createXrSystem(ctx: XrContext) {
       const active =
         (label === "Raise/Lower" ? "raise" : label.toLowerCase()) === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||
-        (label === "Grid Snap" && ctx.snapGrid());
+        (label === "Grid Snap" && ctx.snapGrid()) ||
+        (label === "Headlamp" && Boolean(ctx.headlampOn?.()));
       const usedSlot = page === "save" && /^Slot [123]$/.test(label) && Boolean(slotSave(saves, label));
       const emptySlot = page === "save" && /^Slot [123]$/.test(label) && !slotSave(saves, label);
       g.fillStyle = label === hoverButton ? "#976021" : label === "Exit VR" ? "#993948" : usedSlot || active ? "rgba(143,224,194,0.28)" : emptySlot ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.08)";
@@ -833,6 +878,8 @@ export function createXrSystem(ctx: XrContext) {
             ? `${label} ${ctx.getPaint()}`
             : page === "save" && /^Slot [123]$/.test(label)
               ? slotLabel(label, slotSave(saves, label))
+              : label === "Headlamp"
+                ? `Headlamp: ${ctx.headlampOn?.() ? "On" : "Off"}`
               : label;
       g.fillText(active ? "✓ " + text : text, x + 18, y + 38, 434);
     });
@@ -841,10 +888,6 @@ export function createXrSystem(ctx: XrContext) {
       g.font = "32px sans-serif";
       g.fillText("Choose a world above to travel to its spawn.",46,406);
       g.fillText("Walk through the portal to bring held objects.",46,456);
-    } else if (page === "save" || page === "load") {
-      g.fillStyle = "#9fffe1";
-      g.font = "32px sans-serif";
-      g.fillText(page === "save" ? "Save this world. Slots replace the previous slot save." : "Newest saves are listed first.", 46, MENU_BUTTON_AREA + 42, 930);
     } else if (page === "weapons" || page === "hands") {
       g.fillStyle = "#9fffe1";
       g.font = "bold 40px sans-serif";
@@ -855,16 +898,23 @@ export function createXrSystem(ctx: XrContext) {
     }
     const summary = vrBindingSummary(vrConfig);
     lastSummary = summary.join("|");
+    const statusTop = MENU_BUTTON_AREA + 8;
     g.fillStyle = "rgba(143,224,194,0.16)";
-    g.fillRect(28, MENU_BUTTON_AREA + 8, 968, 168);
+    g.fillRect(28, statusTop, 968, 78);
     g.fillStyle = "#d7efe6";
     g.font = "26px Inter, sans-serif";
     const toolLine = ctx.getMode() === "building" ? toolHint(ctx.getTool(), "vr") : "";
-    g.fillText(menuMessage || toolLine || (ctx.canWrite() ? "Live controller bindings" : readOnly), 46, MENU_BUTTON_AREA + 42, 930);
+    const banner = menuMessage || toolLine || (ctx.canWrite() ? "Live controller bindings" : readOnly);
+    wrapMenuText(g, banner, 46, statusTop + 32, 930, 2, 28);
+    if (page === "save" || page === "load") {
+      g.fillStyle = "#9fffe1";
+      g.font = "28px sans-serif";
+      g.fillText(page === "save" ? "Save this world. Slots replace the previous slot save." : "Newest saves are listed first.", 46, statusTop + 112, 930);
+    }
     g.fillStyle = "#f4f7fb";
     g.font = "24px Inter, sans-serif";
     summary.forEach((line, index) => {
-      g.fillText(line, 46, MENU_BUTTON_AREA + 78 + index * 28);
+      g.fillText(line, 46, statusTop + 148 + index * 28);
     });
     g.fillStyle = "#163137";
     g.fillRect(28, 15, 968, 54);

@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.61 — 2026-12-25
+
+- VR Save and Load work for unsigned Quest sessions by keeping slots on the device when the shared world is read-only. Save and Load status now sits in its own banner and no longer covers the help line under the buttons.
+- Headlamp: Off / On is on the VR menu and desktop top bar. When on, a forward beam lights the world ahead of the headset or camera.
+- Grabbing an Object Mall display takes a copy and leaves the original on its stand. The copy can be carried through the portal.
+- Object Mall VR skips terrain chunks, exhibit shadows, distant exhibit animation, and heavy portal-preview animation so the aisle stays smoother on Quest 3.
+
 ## v0.5.60 — 2026-12-25
 
 - Carve now only cuts or fills the terrain surface under the pointer. Deep cuts, slopes, and hills no longer spawn tunnel cylinders.

@@ -736,6 +736,7 @@ const NESTED_API_ALIASES: Record<string, string> = {
   "/api/objects-update": "/api/objects/update",
   "/api/objects-move": "/api/objects/move",
   "/api/objects-delete": "/api/objects/delete",
+  "/api/objects-clone-exhibit": "/api/objects/clone-exhibit",
   "/api/terrain-sculpt": "/api/terrain/sculpt",
   "/api/terrain-paint": "/api/terrain/paint",
   "/api/physics-force": "/api/physics/force",
@@ -996,6 +997,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     try {
       let result: unknown;
       if (url.pathname === "/api/objects") result = world.addObject(body as never);
+      else if (url.pathname === "/api/objects/clone-exhibit") result = world.cloneMallExhibit(String(body.id ?? ""));
       else if (url.pathname === "/api/objects/update") result = world.updateObject(String(body.id), (body.patch ?? {}) as never);
       else if (url.pathname === "/api/objects/move") {
         if (body.worldId && body.worldId!==world.worldId) throw new Error("World changed during movement");
@@ -1052,7 +1054,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     }
   }
   if (url.pathname === "/api/snapshots" && req.method === "GET") {
-    if (!(await requireSignedIn(req, res))) return true;
+    const writer = await sessionCanWrite(req);
+    if (!writer) {
+      json(res, 200, { snapshots: [] });
+      return true;
+    }
     json(res, 200, { snapshots: world.listSnapshots() });
     return true;
   }

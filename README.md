@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.60**
+Current version: **0.5.61**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -79,7 +79,9 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Aim Pulse at the corner posts of a cabin, village cottage or dock. Break two posts along the same edge to bring that side down. A nearby rocket can take out multiple supports. Reset Island repairs structures and restores vegetation.
 - Quest 3 Y: show or hide the stationary menu three metres ahead. The title bar on every page shows your island or region, in-game time, current weather and app version. Aim with the right controller and use its trigger to select, including Exit VR. Checkmarks show the current mode, tool and Grid Snap setting.
 - Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak frees both hands, closes the menu, and shows one line for that tool. Aim at the ground and pull either trigger. The tool uses the ground even if the ray crosses an object. With Raise/Lower or Carve selected, hold the right trigger and push or pull the right stick. Carve cuts valleys, canyons, and river beds into the ground you are pointing at. The trigger alone does not change the ground. On desktop, click Carve to cut and Shift+click to fill. Pointer rays stop at the surface with a small hit dot. Unsigned headsets still edit the scene locally. Select still grabs an object. Desktop **Tools** shows the same one-line instruction, and clicking a tool switches to Building.
-- Visitors can browse the menu, change local settings and equip weapons. Before solo travel, visitor moves and damage stay in the current tab across reloads when session storage is available. Close the tab to discard them. Builders save changes to the shared world. Everyone can travel. Only the owner switches the shared world.
+- Visitors can browse the menu, change local settings and equip weapons. Save and Load work for unsigned Quest sessions by storing slots on the device. Before solo travel, visitor moves and damage stay in the current tab across reloads when session storage is available. Close the tab to discard unsaved local edits. Builders save changes to the shared world. Everyone can travel. Only the owner switches the shared world.
+- Headlamp: Off / On sits on the VR menu and the desktop top bar. When it is on, a forward beam lights the ground and objects ahead of the headset or camera.
+- In the Object Mall, grabbing a display item takes a copy into your hand and leaves the original on its stand. Grabbing that copy again moves the copy.
 - MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger
 

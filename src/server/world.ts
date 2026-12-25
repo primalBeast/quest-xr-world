@@ -687,6 +687,21 @@ export class WorldEngine {
     return result;
   }
 
+  cloneMallExhibit(id: string): WorldObject {
+    if (this.biomeRules.preset !== "object-mall") throw new Error("Not in the Object Mall");
+    if (!id.startsWith("exhibit-")) throw new Error("Not a mall display");
+    const source = this.objects.get(id);
+    if (!source || source.props.destroyed) throw new Error("Display unavailable");
+    return this.addObject({
+      templateId: source.templateId,
+      name: source.name,
+      position: { ...source.position },
+      rotation: { ...source.rotation },
+      scale: { ...source.scale },
+      props: { ...source.props, destroyed: false },
+    });
+  }
+
   addObject(input: Partial<WorldObject> & { templateId: string; position: Vec3 }): WorldObject {
     if (this.objects.size >= MAX_OBJECTS) throw new Error("Object limit reached");
     if (!this.templates.has(input.templateId)) throw new Error(`Unknown template ${input.templateId}`);

@@ -8,6 +8,7 @@ import {catalog, design, shelves} from "../src/shared/catalog.ts";
 import {sampleHeight} from "../src/shared/terrain.ts";
 import {catalogModel, modelTicks} from "../src/client/catalogModels.ts";
 import {arcade, syncArcade} from "../src/client/mall.ts";
+import {isMallDisplay} from "../src/shared/mallGrab.ts";
 
 it("shares designs, never damage or placements, across all presets and a catalog reload",()=>{
   const db=openSqlite(":memory:");
@@ -31,6 +32,12 @@ it("shares designs, never damage or placements, across all presets and a catalog
   for(const o of world.objects.values()){
     expect(sampleHeight(o.position.x,o.position.z,world.biomeRules,world.terrain)).toBe(o.position.y);
   }
+  const display=world.objects.get("exhibit-festival-fir")!;
+  const copy=world.cloneMallExhibit("exhibit-festival-fir");
+  expect(copy.id).not.toBe("exhibit-festival-fir");
+  expect(copy.templateId).toBe("festival-fir");
+  expect(world.objects.get("exhibit-festival-fir")?.position).toEqual(display.position);
+  expect(world.objects.has(copy.id)).toBe(true);
   world.moveObject("exhibit-festival-fir",position);
   world.applyForce("exhibit-festival-fir",{kind:"blast",force:900});
   expect(world.objects.get("exhibit-festival-fir")?.props.destroyed).toBe(true);
@@ -80,4 +87,10 @@ it("builds independent animated models and a labelled arcade for every departmen
     syncArcade(state);
     expect(arcade.children).toHaveLength(0);
   } finally {loader.mockRestore();vi.unstubAllGlobals();}
+});
+
+it("clones only original mall display ids",()=>{
+  expect(isMallDisplay("exhibit-oak-tree","object-mall")).toBe(true);
+  expect(isMallDisplay("local-mall-abc","object-mall")).toBe(false);
+  expect(isMallDisplay("exhibit-oak-tree","starter-island")).toBe(false);
 });

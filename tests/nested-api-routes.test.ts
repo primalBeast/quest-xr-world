@@ -16,6 +16,7 @@ const NESTED = [
   ["objects", "update", "objects-update"],
   ["objects", "move", "objects-move"],
   ["objects", "delete", "objects-delete"],
+  ["objects", "clone-exhibit", "objects-clone-exhibit"],
   ["terrain", "sculpt", "terrain-sculpt"],
   ["terrain", "paint", "terrain-paint"],
   ["physics", "force", "physics-force"],

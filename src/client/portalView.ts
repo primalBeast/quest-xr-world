@@ -67,7 +67,7 @@ export class PortalView {
     this.scene.add(this.sky,this.light,this.ambient,this.ground,this.mall,this.props,this.grove);
     const {x,z}=this.spawn;
     if (door.target==="object-mall") {
-      syncArcade(state,this.mall,52);
+      syncArcade(state,this.mall,36);
       this.mall.position.y=5;
     } else {
       const deltas=new Map(state.terrainChunks.map(c=>[chunkKey(c.chunkX,c.chunkZ),c]));
@@ -84,13 +84,14 @@ export class PortalView {
     }
     for (const object of state.objects) {
       const p=object.position;
-      if (object.props?.destroyed || p.z<z-2 || p.z>z+38 || Math.abs(p.x-x)>23) continue;
+      if (object.props?.destroyed || p.z<z-2 || p.z>z+(door.target==="object-mall"?24:38) || Math.abs(p.x-x)>23) continue;
       const mesh=assets.model(state,object);
       if (mesh) this.props.add(mesh);
     }
   }
 
   draw(renderer:T.WebGLRenderer,eye:T.Vector3,time:number,world:T.Scene) {
+    const mallPreview=this.door.target==="object-mall";
     if (time>=this.last && time-this.last<(renderer.xr.isPresenting ? 1/18 : 1/30)) return;
     const dt=T.MathUtils.clamp(time-this.last,0,.1);
     this.last=time;
@@ -103,11 +104,13 @@ export class PortalView {
     this.light.position.subVectors(sun.position,sun.target.position);
     this.light.color.copy(sun.color);
     this.light.intensity=sun.intensity;
-    for (const child of this.props.children) {
-      modelTicks.get(child)?.(dt,time,this.camera.position.x,this.camera.position.z);
-      if (child.userData.composite) animateComposite(child,time);
-      if (child.userData.festive) animateFigure(child,time,this.camera.position.distanceTo(child.position));
-      if (child.name==="rowboat") child.position.y=.15+Math.sin(time*2)*.06;
+    if (!mallPreview || !renderer.xr.isPresenting) {
+      for (const child of this.props.children) {
+        modelTicks.get(child)?.(dt,time,this.camera.position.x,this.camera.position.z);
+        if (child.userData.composite) animateComposite(child,time);
+        if (child.userData.festive) animateFigure(child,time,this.camera.position.distanceTo(child.position));
+        if (child.name==="rowboat") child.position.y=.15+Math.sin(time*2)*.06;
+      }
     }
     renderWindow(renderer,this.buffer,this.scene,this.camera);
     this.door.view.value=this.buffer.texture;

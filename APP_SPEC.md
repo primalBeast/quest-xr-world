@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.60**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.61**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.60`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.61`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -156,7 +156,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.60"
+APP_VERSION = "0.5.61"
 SCHEMA_VERSION = 1
 ```
 
@@ -565,8 +565,10 @@ Selection:
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching the shared world.
 - Choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows one line naming the control. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. Re-ground only objects inside the brush radius. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
-- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Exit VR, Worlds, Weapons.
-- Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first.
+- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Exit VR, Worlds, Weapons.
+- Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
+- Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
+- In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
 - Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Torch, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores, travelling spiral filaments and endpoint flares fixed to the shot path for 180 ms. Expand a fading impact ring over 280 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
 - Footer lists the live binding summary.
 
@@ -1060,4 +1062,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.60`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.61`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

@@ -16,6 +16,7 @@
     { "source": "/api/objects/update", "destination": "/api/objects-update" },
     { "source": "/api/objects/move", "destination": "/api/objects-move" },
     { "source": "/api/objects/delete", "destination": "/api/objects-delete" },
+    { "source": "/api/objects/clone-exhibit", "destination": "/api/objects-clone-exhibit" },
     { "source": "/api/terrain/sculpt", "destination": "/api/terrain-sculpt" },
     { "source": "/api/terrain/paint", "destination": "/api/terrain-paint" },
     { "source": "/api/physics/force", "destination": "/api/physics-force" },

@@ -14,6 +14,8 @@ import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
 import { home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
+import { listLocalSaves, readLocalSave, writeLocalSave } from "./localSaves.ts";
+import { isMallDisplay } from "../shared/mallGrab.ts";
 import { toolHint } from "./toolHints.ts";
 import { LocalBuild, localObject, terrainSignature } from "./localBuild.ts";
 import type { PaintKind } from "../shared/schema.ts";
@@ -135,6 +137,11 @@ camera.position.set(0, 12, 28);
 const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
+const headlamp = new THREE.SpotLight(0xfff4dc, 0, 48, Math.PI / 7.2, 0.42, 1.15);
+headlamp.castShadow = false;
+const headlampFill = new THREE.PointLight(0xffe6c2, 0, 10, 1.6);
+scene.add(headlamp, headlamp.target, headlampFill);
+let headlampOn = false;
 sun.castShadow = true;
 let shadowSpan = 65;
 let shadowMapSize = 2048;
@@ -224,7 +231,7 @@ const keys = new Set<string>();
 let state: WorldState | null = null;
 const play = new PlayTravel();
 let localPhysics = new LocalPhysics();
-const localBuild = new LocalBuild();
+let localBuild = new LocalBuild();
 let sharedSnapshot: WorldState | null = null;
 
 function renderLocalChanges() {
@@ -367,6 +374,13 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   quietArrivals.delete(object.id);
   placeMesh(object, mesh);
   if (framed(object)) syncPosts(mesh,Number(object.props.brokenPosts ?? 0));
+  if (state.biomeRules.preset === "object-mall") {
+    mesh.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = false;
+      child.receiveShadow = !renderer.xr.isPresenting;
+    });
+  }
   if (playArrival(worldReady, !isNew, alreadyVisible)) beginTransporter(mesh, scene);
   return mesh;
 }
@@ -511,6 +525,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   syncBurns(next);
   adoptServerAtmosphere();
   applyEnvironment();
+  applyMallQuality();
   fillTemplates();
   if (!renderer.xr.isPresenting) drawMap();
 }
@@ -528,6 +543,17 @@ function applyShadowQuality(presenting: boolean) {
   for (const child of vegGroup.children) {
     if (!(child instanceof THREE.InstancedMesh)) continue;
     child.castShadow = shouldCastShadow(child.userData.foliage === true ? "foliage" : child.userData.structure === true ? "structure" : "decor", presenting);
+  }
+}
+
+function applyMallQuality() {
+  const mall = state?.biomeRules.preset === "object-mall";
+  const presenting = renderer.xr.isPresenting;
+  if (mall && presenting) {
+    renderer.shadowMap.enabled = false;
+    sun.castShadow = false;
+  } else {
+    renderer.shadowMap.enabled = true;
   }
 }
 
@@ -549,6 +575,7 @@ function applyXrPresentation(presenting: boolean) {
   sun.shadow.camera.bottom = -shadowSpan;
   sun.shadow.camera.updateProjectionMatrix();
   applyShadowQuality(presenting);
+  applyMallQuality();
   applyEnvironment();
 }
 
@@ -578,6 +605,7 @@ function applyEnvironment(lightning = 0) {
   hemi.intensity = snap.ambient;
   hemi.color.set(night ? "#1c2740" : "#ffe6c8");
   hemi.groundColor.set(night ? "#0c1016" : "#4d5c3a");
+  applyMallQuality();
   if(state?.biomeRules.preset==="starter-island" && Math.hypot(player.x-cafe.x,player.z-cafe.z)<42 && night){
     hemi.color.set(0xabbbe2);
     hemi.groundColor.set(0xffc694);
@@ -692,6 +720,15 @@ function rebuildWater() {
 
 function refreshChunks(force = false) {
   if (!state) return;
+  if (state.biomeRules.preset === "object-mall") {
+    for (const mesh of chunks.values()) {
+      terrainGroup.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    chunks.clear();
+    rebuildVegetation();
+    return;
+  }
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const needed = new Set<string>();
   for (let z = chunkZ - 4; z <= chunkZ + 4; z++) {
@@ -1011,7 +1048,7 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
     id = `veg:${wx.toFixed(1)},${wz.toFixed(1)}`;
   }
   if (interact === "grab") {
-    if (id) heldId = id;
+    if (id) heldId = await takeMallCopy(id);
     return true;
   }
   if (interact === "throw") {
@@ -1721,6 +1758,57 @@ function checkDoor(time:number) {
   void visit(destination,carry).catch(xrSystem.travelError).finally(xrSystem.endPortal);
 }
 
+async function takeMallCopy(id: string): Promise<string> {
+  if (!isMallDisplay(id, state?.biomeRules.preset) || !state) return id;
+  const source = state.objects.find((object) => object.id === id);
+  if (!source || source.props.destroyed) return id;
+  if (role === "visitor") {
+    const now = new Date().toISOString();
+    const copy = {
+      ...structuredClone(source),
+      id: `local-mall-${Math.random().toString(36).slice(2, 10)}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    localBuild.place(copy);
+    const merged = localBuild.merge(state);
+    state = merged;
+    hotSyncObjects(merged);
+    noteLocalEdit();
+    return copy.id;
+  }
+  const copy = await api("/api/objects/clone-exhibit", { id }) as WorldObject;
+  const world = await api("/api/world");
+  if (state?.worldId === world.worldId) applyState(world, world.waterPaths, true);
+  return copy.id;
+}
+
+function setHeadlamp(on: boolean) {
+  headlampOn = on;
+  headlamp.intensity = on ? 9.2 : 0;
+  headlampFill.intensity = on ? 1.15 : 0;
+  const button = document.getElementById("btn-headlamp");
+  if (button) button.textContent = on ? "Headlamp: On" : "Headlamp: Off";
+}
+
+function updateHeadlamp() {
+  if (!headlampOn) return;
+  const position = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  if (renderer.xr.isPresenting) {
+    const head = renderer.xr.getCamera();
+    position.copy(head.position).applyQuaternion(xrRig.quaternion).add(xrRig.position);
+    direction.set(0, 0, -1).applyQuaternion(head.quaternion).applyQuaternion(xrRig.quaternion).normalize();
+  } else {
+    camera.getWorldPosition(position);
+    camera.getWorldDirection(direction);
+  }
+  headlamp.position.copy(position);
+  headlampFill.position.copy(position);
+  headlamp.target.position.copy(position).addScaledVector(direction, 10);
+  headlamp.target.updateMatrixWorld();
+}
+
 function saveLabel(name: string) {
   const trimmed = name.trim();
   return trimmed || `Save ${new Date().toLocaleString()}`;
@@ -1737,9 +1825,20 @@ function showSaveToast(message: string) {
   audio.ping(player.x, player.y + 1.4, player.z, 660);
 }
 
+async function collectSaves(): Promise<SaveMeta[]> {
+  if (role !== "visitor") {
+    try {
+      const data = await api("/api/snapshots", undefined, "GET");
+      return (data.snapshots ?? []) as SaveMeta[];
+    } catch {
+      // Fall through to the on-device save list.
+    }
+  }
+  return listLocalSaves();
+}
+
 async function refreshSaveSlots() {
-  const data = await api("/api/snapshots", undefined, "GET").catch(() => ({ snapshots: [] }));
-  const saves = (data.snapshots ?? []) as SaveMeta[];
+  const saves = await collectSaves().catch(() => [] as SaveMeta[]);
   document.querySelectorAll("[data-save-slot]").forEach((button) => {
     const slot = (button as HTMLElement).dataset.saveSlot ?? "Slot 1";
     const save = slotSave(saves, slot);
@@ -1750,10 +1849,22 @@ async function refreshSaveSlots() {
   return saves;
 }
 
+async function saveLocally(label: string, replace: boolean) {
+  if (!state) throw new Error("World still loading");
+  await writeLocalSave(label, state, replace);
+}
+
 async function saveProgress(name: string, replace = false) {
-  if (role === "visitor") throw new Error("Saving needs builder access");
   const label = saveLabel(name);
-  await api("/api/snapshots", { name: label, replace });
+  if (role !== "visitor") {
+    try {
+      await api("/api/snapshots", { name: label, replace });
+    } catch {
+      await saveLocally(label, replace);
+    }
+  } else {
+    await saveLocally(label, replace);
+  }
   const status = $("save-status");
   const message = replace ? `Saved to ${label}` : "Game saved";
   if (status) status.textContent = message;
@@ -1762,15 +1873,25 @@ async function saveProgress(name: string, replace = false) {
 }
 
 async function loadProgress(id: string) {
-  if (role === "visitor") throw new Error("Loading needs builder access");
-  const world = await api("/api/snapshots/restore", { id });
+  let world: WorldState & { waterPaths?: WaterPath[] };
+  if (role !== "visitor" && !id.startsWith("local-snap-")) {
+    try {
+      world = await api("/api/snapshots/restore", { id });
+    } catch {
+      world = await readLocalSave(id);
+    }
+  } else {
+    world = await readLocalSave(id);
+  }
+  localBuild = new LocalBuild();
+  localPhysics = new LocalPhysics(role === "visitor");
   applyState(world, world.waterPaths, false, true);
   const status = $("load-status");
   if (status) status.textContent = "Save restored";
 }
 
 function openSaveDialog() {
-  ($("save-status") as HTMLElement).textContent = role === "visitor" ? "Saving needs builder access" : "";
+  ($("save-status") as HTMLElement).textContent = "";
   ($("save-dialog") as HTMLDialogElement).showModal();
   void refreshSaveSlots().catch(() => undefined);
 }
@@ -1782,8 +1903,7 @@ async function openLoadDialog() {
   status.textContent = "Loading saves…";
   ($("load-dialog") as HTMLDialogElement).showModal();
   try {
-    const data = await api("/api/snapshots", undefined, "GET");
-    const saves = (data.snapshots ?? []) as Array<{ id: string; name: string; createdAt: string }>;
+    const saves = await collectSaves();
     if (!saves.length) status.textContent = "No saves yet";
     else status.textContent = "";
     for (const save of saves) {
@@ -2108,6 +2228,7 @@ function bindUi() {
     }
   };
   $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
+  $("btn-headlamp").onclick = () => setHeadlamp(!headlampOn);
   showToolHint();
   $("btn-notes").onclick = () => {
     const dialog = $("notes-dialog") as HTMLDialogElement;
@@ -2434,6 +2555,9 @@ const xrSystem = createXrSystem({
     const q = state?.objects.find(o => o.id === id)?.rotation;
     return q ? new THREE.Quaternion(q.x,q.y,q.z,q.w) : new THREE.Quaternion();
   },
+  takeMallCopy,
+  headlampOn: () => headlampOn,
+  toggleHeadlamp: () => setHeadlamp(!headlampOn),
   commitMove: async (id,position,q) => {
     quietArrivals.add(id);
     const resume = id === runnerId;
@@ -2516,10 +2640,7 @@ const xrSystem = createXrSystem({
     noteLocalEdit();
     if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
   },
-  listSaves: async () => {
-    const data = await api("/api/snapshots", undefined, "GET");
-    return (data.snapshots ?? []) as Array<{ id: string; name: string; createdAt: string }>;
-  },
+  listSaves: async () => collectSaves(),
   saveWorld: async (name, replace = false) => {
     await saveProgress(name, replace);
   },
@@ -2957,18 +3078,22 @@ renderer.setAnimationLoop((time) => {
       if(child.visible)laneDetail(child,distance);
       if(!child.visible) continue;
     }
-    if (state?.biomeRules.preset==="object-mall" && child.userData.objectId?.startsWith("exhibit-")) {
-      child.visible = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z)<52;
+    const mallDistance = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
+    if (state?.biomeRules.preset==="object-mall") {
+      child.visible = mallDistance<36 || xrSystem.manipulating(String(child.userData.objectId ?? ""));
       if (!child.visible) continue;
     }
-    modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
-    if (child.userData.composite) animateComposite(child, clock);
-    if (child.userData.festive) animateFigure(child, clock, Math.hypot(child.position.x + origin.x - player.x, child.position.z + origin.z - player.z));
+    if (state?.biomeRules.preset!=="object-mall" || mallDistance<20 || xrSystem.manipulating(String(child.userData.objectId ?? ""))) {
+      modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
+      if (child.userData.composite) animateComposite(child, clock);
+      if (child.userData.festive) animateFigure(child, clock, mallDistance);
+    }
   }
   tickFir(clock);
   animateBurns(clock);
   syncFireAudio(time);
   tickTransporters(performance.now(), scene);
+  updateHeadlamp();
   drawPortal(clock);
   renderer.render(scene, cam);
   mapTimer += dt;
