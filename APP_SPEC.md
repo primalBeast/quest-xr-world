@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.50**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.51**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.50`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.51`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -154,7 +154,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.50"
+APP_VERSION = "0.5.51"
 SCHEMA_VERSION = 1
 ```
 
@@ -162,13 +162,19 @@ The in-app badge reads `/api/version`. HTML may include the current version as f
 
 ### Vercel / serverless routing
 
-`vercel.json` rewrites:
+`vercel.json` rewrites every nested `/api/<group>/<action>` path to a single-level handler, because the published host does not serve those paths through `api/[...path].ts`.
 
 - `/mcp` → `/api/mcp`
-- `/api/world/revision` → `/api/revision`
-- `/api/world/sync` → `/api/revision`
+- `/api/world/revision` and `/api/world/sync` → `/api/revision`
+- `/api/play/preset` → `/api/play-preset`
+- `/api/worlds/{travel,open,close,rename,duplicate,delete,preview,thumbnail}` → `/api/worlds-<action>`
+- `/api/worlds/:id/updates` → `/api/worlds-updates`
+- `/api/objects/{update,move,delete}` → `/api/objects-<action>`
+- `/api/terrain/{sculpt,paint}` → `/api/terrain-<action>`
+- `/api/physics/{force,explode,restore}` → `/api/physics-<action>`
+- `/api/snapshots/restore` → `/api/snapshots-restore`
 
-Also ship concrete files `api/revision.ts`, `api/world/revision.ts`, and `api/world/sync.ts` so nested paths resolve on the hosted runtime. `/api/health` must answer even when hydrate fails, with `{ ok: false, version, phase, name }` and HTTP 503.
+Ship a concrete re-export of `api/gateway.ts` for each nested path and for each single-level alias. The runtime accepts both the nested path and the rewritten alias. A test fails if a nested route in `src/server/runtime.ts` lacks its handler file or rewrite. `/api/health` must answer even when hydrate fails, with `{ ok: false, version, phase, name }` and HTTP 503.
 
 ### Environment
 
@@ -1043,4 +1049,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.50`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.51`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

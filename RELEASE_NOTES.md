@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.51 — 2026-12-25
+
+- Published hosting now serves every nested `/api/<group>/<action>` route, including portal travel, Object Mall presets, world actions, object edits, terrain tools, physics, and snapshot restore.
+- Each nested route has an explicit gateway file and a rewrite to a single-level handler, matching the live revision route.
+
 ## v0.5.50 — 2026-12-25
 
 - Look through either portal to see the opposite spawn. The view shifts with your head or desktop camera. Both doors stay usable while the view loads.

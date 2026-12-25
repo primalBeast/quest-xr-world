@@ -722,7 +722,30 @@ async function sessionCanWrite(req: IncomingMessage): Promise<boolean> {
 // Public travel never opens a saved world or changes the live library.
 const playScenes = new Map<string, ReturnType<WorldEngine["getState"]>>();
 
+const NESTED_API_ALIASES: Record<string, string> = {
+  "/api/play-preset": "/api/play/preset",
+  "/api/worlds-travel": "/api/worlds/travel",
+  "/api/worlds-open": "/api/worlds/open",
+  "/api/worlds-close": "/api/worlds/close",
+  "/api/worlds-rename": "/api/worlds/rename",
+  "/api/worlds-duplicate": "/api/worlds/duplicate",
+  "/api/worlds-delete": "/api/worlds/delete",
+  "/api/worlds-preview": "/api/worlds/preview",
+  "/api/worlds-thumbnail": "/api/worlds/thumbnail",
+  "/api/worlds-updates": "/api/worlds/updates",
+  "/api/objects-update": "/api/objects/update",
+  "/api/objects-move": "/api/objects/move",
+  "/api/objects-delete": "/api/objects/delete",
+  "/api/terrain-sculpt": "/api/terrain/sculpt",
+  "/api/terrain-paint": "/api/terrain/paint",
+  "/api/physics-force": "/api/physics/force",
+  "/api/physics-explode": "/api/physics/explode",
+  "/api/physics-restore": "/api/physics/restore",
+  "/api/snapshots-restore": "/api/snapshots/restore",
+};
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  url.pathname = NESTED_API_ALIASES[url.pathname] ?? url.pathname;
   if (url.pathname === "/api/version" && req.method === "GET") {
     json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
     return true;
@@ -862,7 +885,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { ok: true });
     return true;
   }
-  if (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates") && req.method === "GET") {
+  if ((url.pathname === "/api/worlds/updates" || (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates"))) && req.method === "GET") {
     await refreshWorldIfStale();
     const since = Number(url.searchParams.get("since") ?? "0");
     const writer = await sessionCanWrite(req);

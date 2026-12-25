@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.50**
+Current version: **0.5.51**
 
 ## What you get
 
@@ -80,6 +80,10 @@ As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. 
 ### Christmas Island repair in v0.5.50
 
 The upgrade repairs damaged and destroyed objects on Christmas Island in the original Starter Island save once. It clears old fire and structural damage and brings back destroyed vegetation. It preserves placements, leaves objects carried to the mall there and keeps damage elsewhere. Browser visitors also get a one-time repair of damage stored in their tab. New damage works normally.
+
+### Published API routes in v0.5.51
+
+The published host serves nested routes such as `/api/worlds/travel` and `/api/play/preset` through explicit gateway files and rewrites. Portal travel, Object Mall loading, world actions, object edits, terrain tools, physics, and snapshot restore use those routes.
 
 ### Spawn portals and world switching
 
