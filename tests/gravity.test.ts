@@ -78,7 +78,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const system = createXrSystem({visitMall,visitIsland,changeSky,menuStatus:()=>status,explode, undo, applyTool, effect,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
-      scene,xrRig,objectGroup,camera,commitMove,applyForce,
+      scene,xrRig,objectGroup,terrainGroup:new THREE.Group(),camera,commitMove,applyForce,
       renderer:{xr:{isPresenting:true,getSession:()=>({inputSources}),getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
       rotationFor:()=>new THREE.Quaternion(), worldId:()=>"a",canWrite:()=>writable,getMode:()=>mode,getTool:()=>tool,
       getPaint:()=>"grass",templates:()=>[{id:"starlight-stag",name:"Bramble",department:"Animals"}],getTemplateId:()=>"starlight-stag",setTemplateId,paints:()=>[],getPlayer:()=>player,setPlayer:()=>{},getOrigin:()=>({x:80,z:-70}),
@@ -290,6 +290,14 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);
     expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false);
+    writable=false;
+    applyTool.mockClear();
+    click(0,5);
+    choose(263,179); // Raise
+    raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
+    click(1,0);
+    expect(applyTool).toHaveBeenCalled();
+    writable=true;
     raycastGround.mockReturnValue(null);
     right.quaternion.identity();
     click(0,5);
@@ -435,7 +443,7 @@ it("walks with both Gravity triggers held, reattaches on arrival and drops only 
     let world="island";
     const saved:string[]=[];
     const system=createXrSystem({
-      scene,xrRig,objectGroup,camera,renderer:{xr:{isPresenting:true,getSession:()=>({inputSources:sources}),
+      scene,xrRig,objectGroup,terrainGroup:new THREE.Group(),camera,renderer:{xr:{isPresenting:true,getSession:()=>({inputSources:sources}),
         getController:group,getControllerGrip:group,getHand:group,getCamera:()=>camera}},
       menuStatus:()=>({location:"Starter Island",time:"13:00",weather:"Clear"}),
       worldId:()=>world,canWrite:()=>true,getMode:()=>"playing",getTool:()=>"select",getPaint:()=>"grass",

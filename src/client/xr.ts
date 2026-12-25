@@ -65,7 +65,7 @@ export interface XrContext {
   toggleSnap: () => void;
   selectedId: () => string | null;
   setSelectedId: (id: string | null) => void;
-  applyTool: (point: THREE.Vector3, held: boolean) => Promise<void>;
+  applyTool: (point: THREE.Vector3, held: boolean, amount?: number) => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
   explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
   applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "torch" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
@@ -307,10 +307,9 @@ export function createXrSystem(ctx: XrContext) {
     ray.visible = false;
     controller.add(ray);
     const reticle = new THREE.Mesh(
-      new THREE.RingGeometry(0.08, 0.12, 24),
+      new THREE.SphereGeometry(0.028, 12, 10),
       new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
     );
-    reticle.rotation.x = -Math.PI / 2;
     reticle.visible = false;
     ctx.scene.add(reticle);
     ctx.xrRig.add(controller, grip, hand);
@@ -422,8 +421,12 @@ export function createXrSystem(ctx: XrContext) {
     const hits = menu.visible ? [] : raycaster.intersectObjects(targets, true);
     const first = hits.find(h => targetId(h));
     const objectHit = first ? { ...first, id: targetId(first) } : null;
+    const terrainHit = menu.visible ? null : raycaster.intersectObjects(ctx.terrainGroup.children, false)[0] ?? null;
     const ground = menu.visible ? null : ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
     let hit: { id?: string | null; object: THREE.Object3D | null; point: THREE.Vector3; distance: number } | null = objectHit;
+    if (terrainHit && (!hit || terrainHit.distance < hit.distance)) {
+      hit = { id: null, object: terrainHit.object, point: terrainHit.point.clone(), distance: terrainHit.distance };
+    }
     if (ground && (!hit || ground.distance < hit.distance)) {
       groundHit.point.set(ground.x, ground.y, ground.z);
       groundHit.distance = ground.distance;
@@ -506,17 +509,9 @@ export function createXrSystem(ctx: XrContext) {
       ctx.effect("gravity", worldPoint(origin));
       state.flashUntil = performance.now() + 140;
     }
-    if (!weapon && !ctx.canWrite() && !id) return;
     if (!weapon && ctx.getMode() === "building" && ctx.getTool() !== "select") {
       const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
-      const aim = terrainAim(ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : null, hit?.point ?? null);
-      if (!ctx.canWrite()) {
-        menuMessage = readOnly;
-        menuOpen = true;
-        page = "main";
-        drawMenu();
-        return;
-      }
+      const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
       if (!aim) return;
       pulse(state.controller);
       if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(aim));
@@ -759,7 +754,7 @@ export function createXrSystem(ctx: XrContext) {
         equipped.left = null;
         equipped.right = null;
       } else equipped.right = null;
-      menuMessage = !ctx.canWrite() ? readOnly : toolHint(button.toLowerCase(), "vr");
+      menuMessage = toolHint(button.toLowerCase(), "vr");
       if (button !== "Select") menuOpen = false;
       showToolHint();
     } else if (button === "◀ Template" || button === "Template ▶") {
@@ -785,10 +780,10 @@ export function createXrSystem(ctx: XrContext) {
       await travel();
       page="main";
       menuOpen=false;
-    } else if (!ctx.canWrite()) {
-      menuMessage = readOnly;
     } else if ((button === "Duplicate" || button === "Delete") && !ctx.selectedId()) {
       menuMessage = "Grab an object to select it first";
+    } else if ((button === "Undo" || button === "Redo") && !ctx.canWrite()) {
+      menuMessage = readOnly;
     } else {
       const commands: Record<string, () => Promise<void>> = {
         Duplicate: ctx.duplicateSelected, Delete: ctx.deleteSelected,
@@ -1081,6 +1076,26 @@ export function createXrSystem(ctx: XrContext) {
     return !!controllerFor(hand).grabId && (vrConfig[hand].thumbstick!=="move" || pressed(hand,"thumbstick_press"));
   }
 
+  let sculptAtMs = 0;
+  function sculptWithStick(pad: Gamepad | null, dt: number) {
+    if (!pad || menuOpen || ctx.getMode() !== "building" || ctx.getTool() !== "raise") return false;
+    const stick = stickAxes(pad.axes);
+    if (Math.abs(stick.y) < 0.18) return false;
+    const right = controllerFor("right");
+    const { hit, origin, direction } = raycast(right.controller);
+    const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
+    const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
+    if (!aim) return false;
+    const now = performance.now();
+    if (now - sculptAtMs > 70) {
+      sculptAtMs = now;
+      // Quest stick Y is negative when pushed forward.
+      const amount = Math.min(0.55, Math.abs(stick.y) * dt * 2.4);
+      void ctx.applyTool(aim.clone(), true, stick.y < 0 ? amount : -amount).catch(() => undefined);
+    }
+    return true;
+  }
+
   function applyStick(hand: VrHand, pad: Gamepad | null, dt: number) {
     if (!pad) return;
     const stick = stickAxes(pad.axes);
@@ -1191,7 +1206,7 @@ export function createXrSystem(ctx: XrContext) {
       if (!pressed(hand,"trigger")) release(state, launchVelocity(state.flick,ctx.xrRig.quaternion));
     }
     if (!adjustingReach("left")) applyStick("left", leftPad, dt);
-    if (!adjustingReach("right")) applyStick("right", rightPad, dt);
+    if (!sculptWithStick(rightPad, dt) && !adjustingReach("right")) applyStick("right", rightPad, dt);
     if (!leftPad && !rightPad) ctx.setVignette(false);
     else if (vrConfig.left.thumbstick !== "move" && vrConfig.right.thumbstick !== "move") ctx.setVignette(false);
 
@@ -1348,22 +1363,18 @@ export function createXrSystem(ctx: XrContext) {
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);
       const aiming = Boolean(hand && equipped[hand] !== "Torch" && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
       const building = Boolean(hand && !equipped[hand] && ctx.getMode() === "building" && ctx.getTool() !== "select");
-      const showRay = aiming && (building || flash || state.grabId !== null || state.selecting || state.squeezing || Boolean(hit?.id));
+      const showRay = aiming || building || menuOpen;
       state.ray.visible = menuOpen ? hand === "right" : showRay && !tether;
-      state.reticle.visible = !menuOpen && !tether && Boolean(hit) && (showRay || teleportHeld);
-      const rayLength = menuOpen ? (menuHit?.distance ?? 6) : state.grabId ? state.reach : hit ? Math.max(0.2, hit.distance) : 6;
+      const end = menuOpen ? menuHit : hit;
+      state.reticle.visible = !tether && Boolean(end) && (showRay || teleportHeld);
+      const rayLength = menuOpen ? (menuHit?.distance ?? 6) : state.grabId ? state.reach : end ? Math.max(0.05, end.distance) : 6;
       const rayPos = state.ray.geometry.getAttribute("position");
       rayPos.setXYZ(1, 0, 0, -rayLength);
       rayPos.needsUpdate = true;
-      if (hit) {
-        state.reticle.position.copy(hit.point);
-        state.reticle.position.y += 0.03;
-        const id = hit.id;
+      if (end) {
+        state.reticle.position.copy(end.point);
+        const id = "id" in end ? end.id : null;
         (state.reticle.material as THREE.MeshBasicMaterial).color.set(building ? 0x7dffd2 : id ? 0xf0c27a : 0x8fe0c2);
-        if (building) {
-          const ground = ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
-          if (ground) state.reticle.position.set(ground.x, ground.y + 0.03, ground.z);
-        }
       }
       if (hand && equipped[hand]!=="Torch" && ctx.canWrite() && !menuOpen && !tether && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
         const punch = hit;

@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.55 — 2026-12-25
+
+- VR pointer rays stop at the menu, an object, or the terrain, with a small hit dot at the endpoint.
+- Raise, Lower, Smooth, Place, Paint, Water, Duplicate, and Delete apply immediately in the scene, including unsigned Quest sessions, and the terrain mesh rebuilds as soon as a chunk changes. Raise also follows the right stick: push forward to raise, pull back to lower, or pull the trigger to raise a step.
+
 ## v0.5.54 — 2026-12-25
 
 - Building tools now apply on the ground even when the VR ray crosses an object, either bare trigger can use them, and choosing a tool closes the menu. Desktop tool buttons switch to Building, refresh the world immediately, and report what changed.

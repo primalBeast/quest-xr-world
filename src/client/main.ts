@@ -11,6 +11,8 @@ import { runGrey, restGrey } from "./greyAlien.ts";
 import { home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
 import { toolHint } from "./toolHints.ts";
+import { LocalBuild, localObject, terrainSignature } from "./localBuild.ts";
+import type { PaintKind } from "../shared/schema.ts";
 import { LocalPhysics } from "./localPhysics.ts";
 import { Powder } from "./winter.ts";
 import { market } from "../shared/market.ts";
@@ -214,6 +216,7 @@ const keys = new Set<string>();
 let state: WorldState | null = null;
 const play = new PlayTravel();
 let localPhysics = new LocalPhysics();
+const localBuild = new LocalBuild();
 let sharedSnapshot: WorldState | null = null;
 
 function renderLocalChanges() {
@@ -434,7 +437,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   }
   if (role === "visitor") {
     sharedSnapshot = next;
-    next = localPhysics.merge(next);
+    next = localBuild.merge(localPhysics.merge(next));
   }
   const previous = state;
   if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) powder.reset();
@@ -470,7 +473,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
-  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
+  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.biomeRules.seed !== next.biomeRules.seed || terrainSignature(previous.terrainChunks) !== terrainSignature(next.terrainChunks);
   if (hot && !arriving && previous) hotSyncObjects(next);
   else {
     worldReady = false;
@@ -1288,12 +1291,53 @@ async function refreshWorld() {
   if (!state || world.worldId === state.worldId) applyState(world, world.waterPaths, true);
 }
 
+function noteLocalEdit() {
+  if (role === "visitor") setStatus("Local edit on this device");
+}
+
+function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
+  if (!state) return;
+  if (modeName === "place") {
+    const templateId = ($("template-select") as HTMLSelectElement).value;
+    const px = snapGrid ? Math.round(x) : x;
+    const pz = snapGrid ? Math.round(z) : z;
+    localBuild.place(localObject(templateId, templateId, { x: px, y: groundY(px, pz), z: pz }));
+  } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
+    localBuild.sculpt(state, x, z, modeName, state.biomeRules, amount);
+  } else if (modeName === "paint") {
+    localBuild.paint(state, x, z, ($("paint-select") as HTMLSelectElement).value as PaintKind);
+  } else if (modeName === "water") {
+    localBuild.addWater({ id: `local-water-${Date.now()}`, x, z, flow: 1 });
+  }
+  const merged = localBuild.merge(state);
+  state = merged;
+  deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
+  refreshChunks(true);
+  if (modeName === "place") hotSyncObjects(merged);
+  if (modeName === "water") {
+    waterPaths = computeAllFlows(merged.waterSources, merged.biomeRules, deltas);
+    rebuildWater();
+  }
+}
+
+async function persistTool(x: number, z: number, modeName: string, amount = 1.3) {
+  if (modeName === "place") {
+    const templateId = ($("template-select") as HTMLSelectElement).value;
+    const px = snapGrid ? Math.round(x) : x;
+    const pz = snapGrid ? Math.round(z) : z;
+    await api("/api/objects", { templateId, position: { x: px, y: groundY(px, pz), z: pz } });
+  } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
+    await api("/api/terrain/sculpt", { x, z, radius: 6, amount, mode: modeName });
+  } else if (modeName === "paint") {
+    await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+  } else if (modeName === "water") {
+    await api("/api/water", { x, z, flow: 1 });
+  }
+  await refreshWorld();
+}
+
 async function handleBuildClick(event: PointerEvent) {
   if (!state) return;
-  if (role === "visitor") {
-    setStatus("Building needs builder access");
-    return;
-  }
   if (mode !== "building") {
     setStatus("Switch to Building to use this tool");
     return;
@@ -1311,33 +1355,11 @@ async function handleBuildClick(event: PointerEvent) {
     if (obj?.parent === arcade) dragging = false;
     return;
   }
-  if (tool === "place") {
-    const templateId = ($("template-select") as HTMLSelectElement).value;
-    const y = groundY(point.x, point.z);
-    const x = snapGrid ? Math.round(point.x) : point.x;
-    const z = snapGrid ? Math.round(point.z) : point.z;
-    await api("/api/objects", { templateId, position: { x, y, z } });
-    await refreshWorld();
-    setStatus(`Placed ${templateId}`);
-    return;
-  }
-  if (tool === "raise" || tool === "lower" || tool === "smooth") {
-    await api("/api/terrain/sculpt", { x: point.x, z: point.z, radius: 6, amount: 1.3, mode: tool });
-    await refreshWorld();
-    setStatus(`${tool[0].toUpperCase()}${tool.slice(1)} terrain`);
-    return;
-  }
-  if (tool === "paint") {
-    const paint = ($("paint-select") as HTMLSelectElement).value;
-    await api("/api/terrain/paint", { x: point.x, z: point.z, radius: 5, paint });
-    await refreshWorld();
-    setStatus(`Painted ${paint}`);
-    return;
-  }
-  if (tool === "water") {
-    await api("/api/water", { x: point.x, z: point.z, flow: 1 });
-    await refreshWorld();
-    setStatus("Water source added");
+  if (tool === "place" || tool === "raise" || tool === "lower" || tool === "smooth" || tool === "paint" || tool === "water") {
+    applyLocalTool(point.x, point.z, tool);
+    noteLocalEdit();
+    if (role !== "visitor") await persistTool(point.x, point.z, tool);
+    setStatus(tool === "place" ? "Placed" : tool === "water" ? "Water source added" : `${tool} applied`);
     return;
   }
   if (tool === "speak") {
@@ -2037,7 +2059,14 @@ function bindUi() {
     if (!object) return;
     await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
   };
-  $("btn-del").onclick = async () => { if (selectedId) await api("/api/objects/delete", { id: selectedId }); };
+  $("btn-del").onclick = async () => {
+    if (!selectedId || !state) return;
+    localBuild.remove(selectedId);
+    state = localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+    if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
+  };
   $("btn-snap").onclick = () => { snapGrid = !snapGrid; $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move"; };
   $("btn-ground").onclick = async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
@@ -2239,23 +2268,17 @@ const xrSystem = createXrSystem({
   selectedId: () => selectedId,
   setSelectedId: selectObject,
   displaySigns: () => arcade.children.filter(c=>c.userData.objectId),
-  applyTool: async (point) => {
-    if (!state || role === "visitor") return;
+  applyTool: async (point, _held, amount) => {
+    if (!state) return;
     const originNow = origin;
     const x = point.x + originNow.x;
     const z = point.z + originNow.z;
-    if (tool === "place") {
-      const px = snapGrid ? Math.round(x) : x;
-      const pz = snapGrid ? Math.round(z) : z;
-      await api("/api/objects", { templateId: ($("template-select") as HTMLSelectElement).value, position: { x: px, y: groundY(px, pz), z: pz } });
-    } else if (tool === "raise" || tool === "lower" || tool === "smooth") {
-      await api("/api/terrain/sculpt", { x, z, radius: 6, amount: 1.3, mode: tool });
-    } else if (tool === "paint") {
-      await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
-    } else if (tool === "water") {
-      await api("/api/water", { x, z, flow: 1 });
-    }
-    await refreshWorld();
+    const signed = typeof amount === "number" ? amount : 1.3;
+    const modeName = tool === "raise" && signed < 0 ? "lower" : tool;
+    const step = Math.abs(signed);
+    applyLocalTool(x, z, modeName, step);
+    noteLocalEdit();
+    if (role !== "visitor") await persistTool(x, z, modeName, step);
   },
   effect: (name, point) => audio.effect(name, point),
   applyForce: applyInteract,
@@ -2363,11 +2386,20 @@ const xrSystem = createXrSystem({
   },
   duplicateSelected: async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
-    if (!object) throw new Error("Select a placed object first");
-    await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
+    if (!object || !state) throw new Error("Select a placed object first");
+    localBuild.place(localObject(object.templateId, `${object.name} copy`, { ...object.position, x: object.position.x + 1.5 }));
+    state = localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+    if (role !== "visitor") await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
   },
   deleteSelected: async () => {
-    if (selectedId) await api("/api/objects/delete", { id: selectedId });
+    if (!selectedId || !state) return;
+    localBuild.remove(selectedId);
+    state = localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+    if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
   },
   listSaves: async () => {
     const data = await api("/api/snapshots", undefined, "GET");
