@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.45**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.46**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.45`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.46`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -88,6 +88,9 @@ src/shared/atmosphere.ts
 src/shared/ephemeris.ts
 src/shared/physics.ts
 src/shared/templates.ts
+src/shared/catalog.ts
+src/client/catalogModels.ts
+src/client/mall.ts
 src/shared/composite.ts
 src/shared/xrControls.ts
 src/shared/xrPerf.ts
@@ -146,7 +149,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.45"
+APP_VERSION = "0.5.46"
 SCHEMA_VERSION = 1
 ```
 
@@ -269,7 +272,7 @@ Paint kinds: `grass`, `rock`, `snow`, `sand`, `asphalt`.
 - `CHUNK_SIZE = 32`, `CHUNK_RES = 32`.
 - Height is a continuous function `sampleHeight(x, z, biomeRules, terrainDeltas)`.
 - Starter island uses `islandHeight`: island mask, meadow, alpine peak, beach, plus islets near `(210, -160)`, `(-240, 190)`, and `(180, 230)`. The alpine peak has sculpted ridges, exposed textured rock above the tree line, a snow-covered summit and snow-filled gullies; use natural irregular snow boundaries and continuous terrain.
-- Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`.
+- Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`, `object-mall`.
 - Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks, 24 within 4 chunks, otherwise 12.
 - Load chunks in a radius of ±4 around the player. Vegetation ±3 chunks, 10 samples per chunk. Ground detail ±2 chunks, 16 samples per chunk.
 - Floating origin: when `|player - origin| >= 256`, snap origin to chunk-rounded coordinates and keep meshes in `world - origin`.
@@ -336,7 +339,7 @@ World cards show name, preset, updated time, object count, and thumbnail. Select
 
 Thumbnails are `data:image/(jpeg|png|webp);base64,...`, stored up to 180,000 characters.
 
-Presets offered at create time: Starter Island, Archipelago, Alpine Valley, Calm Ocean.
+Presets offered at create time: Starter Island, Archipelago, Alpine Valley, Calm Ocean, Object Mall.
 
 MCP mirrors list/create/open/close/delete. Rename and duplicate are HTTP owner actions.
 
@@ -443,11 +446,11 @@ Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= 
 
 Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
 
-With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Pull the root along the controller ray toward 1.5–3 m using exponential damping (13/s). The holding stick adjusts reach by up to 6 m/s within 0.6–14 m, replacing locomotion on that stick. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally.
+With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The holding stick adjusts reach by up to 6 m/s within 0.1–14 m, replacing locomotion on that stick. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally.
 
 When both guns are Gravity and only one holds an object, squeezing the free grip captures its starting wrist orientation and the object’s current rotation. Apply the wrist’s world-space quaternion delta to that rotation until the grip releases. Support repeated turns with either hand. Preserve the model’s authored rotation, including Christmas cottages and stalls. Rotate structural hit tests into the saved frame. During pickup and rotation each engaged gun connects to the object with three animated, translucent teal tendrils instead of the aim ray. An unused grip still interacts with doors and switches.
 
-Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity of a point 0.65 m along the controller ray and hold the faster sample for up to 90 ms to capture wrist flicks. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. The carrying hand’s grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the pivot path 12 cm above the base against other objects and sample terrain. Save the impact position, then apply throw force to the projectile and struck object (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
+Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity of a point 0.65 m along the controller ray and hold the faster sample for up to 90 ms to capture wrist flicks. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. The carrying hand’s grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the moving centre against scene meshes and substep terrain contact at up to 1/120 s per step. Use rotated bounds, terrain normals, restitution, tangential friction and damped spin. Let a throw skid and tumble, settling onto a face. Commit the final pivot and rotation. Never apply impact damage to the carried object. Only a struck target can receive throw force above 2 m/s (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
 
 A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Menu and rotation feedback use a 0.35 pulse for 30 ms.
 
@@ -459,7 +462,7 @@ Build the four gun models in `src/client/weaponModels.ts` along local −Z. Merg
 
 - Gravity opens three hinged claws to meet the tendrils at 44 mm radius, 365 mm forward. Spin the collar faster while carrying or assisting rotation.
 - Pulse cycles its top slide over 195 ms. Igniter spins and retracts a brass heat shield around the glowing core, with a 260 ms spin decay.
-- The Rocket Launcher retracts its three-tube drum by up to 29 mm, indexes by 120 degrees and seats it over the same 850 ms as its firing cooldown. A blocked shot does not restart the cycle.
+- The Rocket Launcher retracts its three-tube drum by up to 29 mm, indexes by 120 degrees and seats it over the same 500 ms as its firing cooldown. A blocked shot does not restart the cycle.
 - Animate child assemblies independently of recoil and preserve the controller ray.
 
 Each hand independently animates the weapon model with a critically damped spring. Move it back and pitch its muzzle up while preserving tracked poses, aim, hit tests and projectile paths. Limit rapid kicks to 125% travel and reset when hidden, disconnected, changing worlds or leaving XR. Use one vibration per successful action on the corresponding controller, with dual-rumble fallback. Suppress feedback for shots blocked by reload.
@@ -470,7 +473,7 @@ Each hand independently animates the weapon model with a critically damped sprin
 | Object launch | 46 | 0.101 | 23 | 0.80 | 85 |
 | Pulse | 32 | 0.075 | 34 | 0.62 | 42 |
 | Igniter | 14 | 0.028 | 20 | 0.40 | 115 |
-| Rocket salvo | 65 | 0.145 | 18 | 0.95 | 135 |
+| Rocket shot | 65 | 0.145 | 18 | 0.95 | 135 |
 
 Hand tracking is optional. Pinch/select on a hand uses the same select path as the trigger. Controller gameplay does not depend on hand meshes.
 
@@ -603,6 +606,14 @@ Doors, switches, lanterns, and crates respond in Playing Mode. Builder tools sta
 
 ## 8. Objects, composites, transporter, physics
 
+### Object Mall and shared designs
+
+- Owner actions **Worlds → Visit Object Mall** and **Y → Worlds → Object Mall** open a saved mall or create one with preset `object-mall`. Preserve existing worlds. Use the saved row's ID and name on open, clear cross-world undo/redo on switch and move the XR rig to the spawn. VR Next World cycles saved IDs in stable order.
+- Use a level 5 m terrain base, spawn at (0, 5, 8), and omit procedural vegetation. Build a glass-roofed arcade with instanced framing, luminous inlays, department signs, Street map landmarks and two labelled display bays per row at 9 m intervals. The first row is at Z=15. Use the same layout for signs and initial placements. Keep scenery separate from destructible exhibits. Hide exhibits beyond 52 m.
+- Use schema 1. Keep object transforms, health, damage, poses and IDs local to each instance. Add missing templates after starter migrations. On create, open or catalog import, merge missing registered designs and valid composite recipes from other saved worlds up to the existing template limit. Preserve existing IDs on conflict. Hash normalized parts to deduplicate recipes. Store optional validated `AssetTemplate.parts` and render them with the composite builder. Exclude the empty `custom_composite` builder from placement lists. Restock missing exhibit IDs on open, preserving moved and damaged exhibits.
+- Share 40 built-in designs across Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market and Props. Include the festive fir, Bramble, Holly, Pip, Rowan, the Grey, the dragon, four market workers, four staffed stalls, five distinct chalets, the hearth, village lamp, vegetation, rowboat, devices on stands and ordinary props. Use independent model transforms. Village patrol, chimney smoke and weather remain location-specific. Keep working hand equipment in Weapons. Add Custom Designs when available.
+- Select an exhibit or sign in Building mode, or use the right trigger with Select in VR. Keep the template selected across world switches. Place creates a fresh instance using the selected design. Also expose grouped desktop templates and Y → Worlds → Browse Designs → department with paged items in every world. Reuse the existing builder permissions.
+
 ### Templates
 
 Built-in templates, each with LOD tiers, PBR roughness/metalness, and category:
@@ -650,7 +661,7 @@ Do not replay the effect for objects that were already in the scene.
 
 #### Rockets and support failure
 
-Rocket Launcher fires three rockets per trigger press with an independent 850 ms cooldown per hand. Pool 30 projectiles. One flies straight, with two 12 cm lateral offsets angled outward by about 4.9 degrees. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. Render a metal shell, hot engine and flickering tapered exhaust. At first contact, show a flash, expanding shockwave, ten rising smoke puffs and 32 fading sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
+Rocket Launcher fires one straight rocket per trigger press with an independent 500 ms cooldown per hand. Reuse idle projectiles and allocate on demand without a fixed count or waiting for previous impacts. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. Render a metal shell, hot engine and flickering tapered exhaust. At first contact, show a flash, expanding shockwave, ten rising smoke puffs and 32 fading sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
 
 Cabins, village cottages, market stalls and docks have four corner supports. Store missing corners in the optional schema-1 props.brokenPosts bitmask (bits 0–3 ordered by negative then positive local Z, then negative and positive X within each row). A hit with at least 9 damage within 0.38 m of a post breaks it. Rockets test a 3.45 m radius against the post segments. Losing both posts on any edge causes collapse. Two opposite corners can still support the frame. Ordinary HP depletion can also destroy it. Show wall courses, roofing and decking falling toward the failed edge under gravity, with damped bounce and spin. Limit temporary fragments to 144 and clear after six seconds. Restore clears support damage.
 
@@ -994,8 +1005,8 @@ The rebuild is complete only when all of the following are true:
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, three separate rocket impacts, one kick and one drum cycle per salvo, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, launched impact damage to both objects and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
-13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, one rocket, kick and drum cycle per accepted trigger press, overlapping flights and the 500 ms cooldown, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, one-foot lift at the original reach, damage-free drops and throws, skidding and tumbling and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+13. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
@@ -1007,4 +1018,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.45`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.46`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Gun } from "./gravity.ts";
 import type { Kick } from "./recoil.ts";
 
-export const RELOAD_MS = 850;
+export const RELOAD_MS = 500;
 const black=0x121b28, steel=0x576e83, silver=0xb8cad4, ivory=0xe2e6db, brass=0xe79b46;
 const lamp = { Gravity:0x38ffce, Pulse:0x55cfff, Igniter:0xff6418, "Rocket Launcher":0xffbf3e };
 const finish = new T.MeshStandardMaterial({vertexColors:true,metalness:.46,roughness:.36});

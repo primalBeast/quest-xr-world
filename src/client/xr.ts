@@ -4,7 +4,7 @@ import { Recoil, vibrate, type Kick } from "./recoil.ts";
 import { weaponBeam } from "./weaponBeam.ts";
 import type { Effect } from "./audio.ts";
 import { rockets } from "./rockets.ts";
-import { ballisticStep, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
+import { Flight, bodyBounds, grabOffset, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
@@ -51,7 +51,8 @@ export interface XrContext {
   setVignette: (on: boolean) => void;
   canWrite: () => boolean;
   effect: (name: Effect, point: THREE.Vector3) => void;
-  templates: () => Array<{ id: string; name: string }>;
+  templates: () => Array<{ id: string; name: string; department: string }>;
+  displaySigns: () => THREE.Object3D[];
   paints: () => string[];
   getTemplateId: () => string;
   setTemplateId: (id: string) => void;
@@ -80,6 +81,7 @@ export interface XrContext {
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
+  visitMall: () => Promise<void>;
   cycleWorld: () => Promise<void>;
 }
 
@@ -98,6 +100,7 @@ interface ControllerState {
   gripStart: THREE.Quaternion;
   poseStart: THREE.Quaternion;
   grabDistance: number;
+  offset: THREE.Vector3;
   reach: number;
   position: THREE.Vector3;
   models: (WeaponModel | TorchModel)[];
@@ -214,10 +217,21 @@ export function createXrSystem(ctx: XrContext) {
   let menuMessage = "";
   const readOnly = "Shared world read-only • Moves and damage saved in this tab";
   const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
-  let page: "main" | "weapons" | "hands" = "main";
+  let page: "main" | "departments" | "designs" | "worlds" | "weapons" | "hands" = "main";
+  let department = "", offset = 0;
+  const designs = () => ctx.templates().filter(t=>t.department===department);
   let choice: Weapon | null = null;
   function buttons(): readonly string[] {
     if (page === "main") return MENU_BUTTONS;
+    if (page === "worlds") return ["Object Mall","Next World","Browse Designs","Back","Exit VR"];
+    if (page === "departments") return [...new Set(ctx.templates().map(t=>t.department)),"Back","Exit VR"];
+    if (page === "designs") {
+      const items = designs();
+      const labels = items.slice(offset,offset+18).map((t,i)=>(offset+i+1)+" · "+t.name);
+      if (offset>0) labels.push("Previous");
+      if (items.length>offset+18) labels.push("More");
+      return [...labels,"Back","Exit VR"];
+    }
     return page === "weapons" ? [...weapons, "Unequip", "Back", "Exit VR"] : ["Left", "Right", "Back", "Exit VR"];
   }
   let snapArmed = true;
@@ -283,6 +297,7 @@ export function createXrSystem(ctx: XrContext) {
       gripStart: new THREE.Quaternion(),
       poseStart: new THREE.Quaternion(),
       grabDistance: 2.4,
+      offset: new THREE.Vector3(),
       reach: 2.4,
       position: new THREE.Vector3(),
       models: weapons.map(weapon => weapon === "Torch" ? new TorchModel() : new WeaponModel(weapon)),
@@ -368,7 +383,11 @@ export function createXrSystem(ctx: XrContext) {
     rayDir.set(0, 0, -1).transformDirection(controller.matrixWorld);
     raycaster.set(rayOrigin, rayDir);
     const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
-    const hits = menu.visible ? [] : raycaster.intersectObjects(collectRayTargets(rayOrigin), true);
+    const targets = collectRayTargets(rayOrigin);
+    if (!menu.visible && !equipped.right && ctx.getTool()==="select" && controller===controllerFor("right").controller) {
+      targets.push(...ctx.displaySigns());
+    }
+    const hits = menu.visible ? [] : raycaster.intersectObjects(targets, true);
     const first = hits.find(h => targetId(h));
     const objectHit = first ? { ...first, id: targetId(first) } : null;
     const ground = menu.visible ? null : ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
@@ -395,10 +414,7 @@ export function createXrSystem(ctx: XrContext) {
     const o=ctx.getOrigin();
     return new THREE.Vector3(point.x+o.x,point.y,point.z+o.z);
   }
-  const flights = new Map<string, {
-    position: THREE.Vector3; velocity: THREE.Vector3; rotation: THREE.Quaternion;
-    clearance: number; thrown: boolean;
-  }>();
+  const flights = new Map<string,Flight>();
   const pending = new Set<string>();
   const roots = () => [ctx.objectGroup,...ctx.interactRoots()];
   let world = ctx.worldId();
@@ -436,7 +452,7 @@ export function createXrSystem(ctx: XrContext) {
     if (weapon === "Rocket Launcher" && !pickup) {
       const now=performance.now();
       if(now<state.reloadAt) return;
-      if (!launcher.salvo(origin,direction)) return;
+      launcher.fire(origin,direction);
       state.reloadAt=now+RELOAD_MS;
       ctx.effect("launch",worldPoint(origin));
       kick(state, weapon);
@@ -451,6 +467,11 @@ export function createXrSystem(ctx: XrContext) {
       return;
     }
     if (!id || pending.has(id) || controllers.some(c=>c.grabId===id)) return;
+    if (!weapon && id.startsWith("exhibit-") && ctx.getTool()==="select") {
+      ctx.setSelectedId(id);
+      pulse(state.controller);
+      return;
+    }
     state.rotation.copy(flights.get(id)?.rotation ?? ctx.rotationFor(id));
     state.turning = false;
     flights.delete(id);
@@ -458,26 +479,20 @@ export function createXrSystem(ctx: XrContext) {
     kick(state, "Gravity");
     ctx.setSelectedId(id);
     state.reach = hit.distance;
-    state.grabDistance = Math.max(1.5, Math.min(hit.distance, 3));
+    state.grabDistance = hit.distance;
+    state.offset.copy(grabOffset(roots(),id,hit.point,weapon==="Gravity"));
     const base = ctx.getOrigin();
-    state.position.set(origin.x+base.x,origin.y,origin.z+base.z).addScaledVector(direction,state.grabDistance);
+    state.position.set(origin.x+base.x,origin.y,origin.z+base.z).addScaledVector(direction,state.grabDistance).add(state.offset);
     state.velocity.setScalar(0);
     state.flick.setScalar(0);
     state.flickTime = 0;
     state.lastAim.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(state.controller.position);
   }
 
-  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion, velocity?: THREE.Vector3, target?: string | null) {
-    const source = world;
+  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
     pending.add(id);
     try {
       await ctx.commitMove(id, position.clone(), rotation);
-      if (velocity && source === ctx.worldId()) {
-        const force = Math.min(160,velocity.length()*5);
-        const direction = velocity.clone().normalize();
-        await ctx.applyForce(id,"throw",force,direction);
-        if (target && source === ctx.worldId()) await ctx.applyForce(target,"throw",force,direction,position.clone());
-      }
     } catch (error) {
       console.error("VR move failed",error);
       await ctx.refresh();
@@ -497,32 +512,12 @@ export function createXrSystem(ctx: XrContext) {
       ctx.effect("launch", state.position);
       kick(state, "launch");
     }
-    // Sample the rotated lower extent once, rather than traversing every
-    // decorative mesh on every frame of the fall.
-    let clearance = 0;
-    for (const root of roots()) {
-      const object = root.children.find(c => c.userData.objectId === id);
-      if (!object) {
-        if (id.startsWith("veg:")) for (const mesh of root.children) {
-          if (!(mesh instanceof THREE.InstancedMesh)) continue;
-          const index = mesh.userData.ids?.indexOf(id) ?? -1;
-          if (index < 0) continue;
-          const matrix = new THREE.Matrix4();
-          mesh.getMatrixAt(index,matrix);
-          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-          const min = mesh.geometry.boundingBox!.clone().applyMatrix4(matrix).min.y;
-          clearance = Math.max(clearance,state.position.y-min);
-        }
-        continue;
-      }
-      const box = new THREE.Box3().setFromObject(object);
-      if (!box.isEmpty()) clearance = Math.max(0, object.position.y - box.min.y);
-      break;
-    }
-    flights.set(id, {
-      position:state.position.clone(), velocity:velocity ?? new THREE.Vector3(),
-      rotation:state.rotation.clone(), clearance, thrown:!!velocity
-    });
+    const origin=ctx.getOrigin();
+    const pivot=state.position.clone();
+    pivot.x-=origin.x;
+    pivot.z-=origin.z;
+    const bounds=bodyBounds(roots(),id,pivot,state.rotation);
+    flights.set(id,new Flight(state.position.clone(),state.rotation.clone(),velocity,bounds));
   }
 
   function rotationTarget(hand: VrHand) {
@@ -556,28 +551,40 @@ export function createXrSystem(ctx: XrContext) {
     }
   }
 
+  const sweep=new THREE.Raycaster();
   function advanceFlights(dt: number) {
     const origin = ctx.getOrigin();
-    for (const [id,{position,velocity,rotation,clearance,thrown}] of flights) {
-      const start = new THREE.Vector3(position.x-origin.x,position.y+.12,position.z-origin.z);
-      ballisticStep(position,velocity,dt);
-      const end = new THREE.Vector3(position.x-origin.x,position.y+.12,position.z-origin.z);
-      const delta = end.sub(start);
-      const ray = new THREE.Raycaster(start,delta.clone().normalize(),0,delta.length()+.12);
-      const hit = thrown && ray.intersectObjects(collectRayTargets(start),true).find(h=>{
-        const other = targetId(h);
-        return other && other !== id;
-      });
-      if (hit) {
-        start.addScaledVector(ray.ray.direction,Math.max(0,hit.distance-.12));
-        position.set(start.x+origin.x,start.y-.12,start.z+origin.z);
+    for (const [id,flight] of flights) {
+      const {position,velocity,rotation,center}=flight;
+      // Sweep once per frame against scene meshes. Substep the cheaper
+      // terrain and rotation simulation for fast throws and slow frames.
+      const speed=velocity.length();
+      if (flight.thrown && speed>1) {
+        const start=new THREE.Vector3(center.x-origin.x,center.y,center.z-origin.z);
+        sweep.set(start,velocity.clone().normalize());
+        const extent=flight.extent(sweep.ray.direction);
+        sweep.far=speed*dt+extent;
+        const hit=sweep.intersectObjects(collectRayTargets(start),true).find(h=>{
+          const other=targetId(h);
+          return other && other!==id;
+        });
+        if (hit) {
+          const n=hit.face?.normal.clone().transformDirection(hit.object.matrixWorld) ?? sweep.ray.direction.clone().negate();
+          if (n.dot(velocity)>0) n.negate();
+          // Only the struck target can take impact damage. Preserve the
+          // thrown body's existing health and continue its rebound.
+          if (speed>2) void ctx.applyForce(targetId(hit)!,"throw",Math.min(160,speed*5),sweep.ray.direction.clone(),worldPoint(hit.point));
+          center.addScaledVector(n,Math.max(0,extent-hit.distance)+.005);
+          flight.bounce(n,.24);
+        }
       }
-      const floor = ctx.groundY(position.x,position.z) + clearance;
-      position.y = Math.max(floor,position.y);
-      const live = movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
-      if (!live || hit || position.y <= floor) {
+      let resting=false;
+      const steps=Math.max(1,Math.ceil(dt*120));
+      for (let i=0;i<steps && !resting;i++) resting=flight.step(dt/steps,ctx.groundY);
+      const live=movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
+      if (!live || resting) {
         flights.delete(id);
-        if (live) void settle(id,position,rotation,thrown ? velocity : undefined,hit ? targetId(hit) : null);
+        if (live) void settle(id,position,rotation);
       }
     }
   }
@@ -593,8 +600,27 @@ export function createXrSystem(ctx: XrContext) {
       await ctx.renderer.xr.getSession()?.end();
       return;
     }
-    if (button === "Weapons") page = "weapons";
-    else if (button === "Back") page = page === "hands" ? "weapons" : "main";
+    if (button === "Worlds") page = "worlds";
+    else if (button === "Weapons") page = "weapons";
+    else if (button === "Back") {
+      page = page==="hands" ? "weapons" : page==="designs" ? "departments" : page==="departments" ? "worlds" : "main";
+    } else if (button === "Browse Designs") page="departments";
+    else if (page==="departments") {
+      department=button;
+      offset=0;
+      page="designs";
+    } else if (page==="designs") {
+      if (button==="More") offset+=18;
+      else if (button==="Previous") offset=Math.max(0,offset-18);
+      else {
+        const item=designs()[parseInt(button,10)-1];
+        if (item) {
+          ctx.setTemplateId(item.id);
+          menuMessage=item.name+" selected • Choose Place to make a copy";
+          page="main";
+        }
+      }
+    }
     else if (page === "weapons") {
       choice = weapons.find(w => w === button) ?? null;
       page = "hands";
@@ -609,7 +635,7 @@ export function createXrSystem(ctx: XrContext) {
       ctx.setTool(button.toLowerCase() as Tool);
       if (button !== "Select") ctx.setMode("building");
       equipped.right = null;
-      menuMessage = !ctx.canWrite() ? readOnly : button === "Select"
+      menuMessage = !ctx.canWrite() ? readOnly : button === "Select" && ctx.displaySigns().length ? "Select • Close with Y and point at an exhibit or sign" : button === "Select"
         ? "Select • Close with Y and grab an object to select it"
         : button + " • Close with Y and pull the right trigger over terrain";
     } else if (button === "◀ Template" || button === "Template ▶") {
@@ -634,11 +660,12 @@ export function createXrSystem(ctx: XrContext) {
     } else {
       const commands: Record<string, () => Promise<void>> = {
         Duplicate: ctx.duplicateSelected, Delete: ctx.deleteSelected,
-        Undo: ctx.undo, Redo: ctx.redo, Worlds: ctx.cycleWorld,
+        Undo: ctx.undo, Redo: ctx.redo, "Next World": ctx.cycleWorld, "Object Mall": ctx.visitMall,
       };
       menuMessage = button + "…";
       drawMenu();
       await commands[button]();
+      if (page==="worlds") page="main";
       if (menuMessage === button + "…") menuMessage = button + " complete";
     }
     drawMenu();
@@ -675,12 +702,17 @@ export function createXrSystem(ctx: XrContext) {
             : label;
       g.fillText(active ? "✓ " + text : text, x + 18, y + 38, 434);
     });
-    if (page !== "main") {
+    if (page === "worlds") {
+      g.fillStyle = "#9fffe1";
+      g.font = "32px sans-serif";
+      g.fillText("Select a display in the mall to keep its template.",46,378);
+      g.fillText("Use Next World, then Place to make a copy.",46,428);
+    } else if (page === "weapons" || page === "hands") {
       g.fillStyle = "#9fffe1";
       g.font = "bold 40px sans-serif";
       g.fillText(page === "hands" ? (choice ?? "Unequip")+" • Choose hand" : "Weapons",46,378);
       g.font = "30px sans-serif";
-      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  Three rockets per shot", "Torch  •  Hold trigger to extend and ignite on contact", "Unequip  •  Return to bare-hand pickup",
+      ["Gravity  •  Free grip rotates, carrying grip launches", "Pulse  •  Fire a kinetic blast", "Igniter  •  Heat a target", "Rocket Launcher  •  One shot every 0.5 seconds", "Torch  •  Hold trigger to extend and ignite on contact", "Unequip  •  Return to bare-hand pickup",
        "Left   /   "+(equipped.left ?? "Bare")+"                  Right   /   "+(equipped.right ?? "Bare")].forEach((line,i)=>g.fillText(line,46,426+i*54));
     }
     const summary = vrBindingSummary(vrConfig);
@@ -980,7 +1012,7 @@ export function createXrSystem(ctx: XrContext) {
       const hand = state.handedness;
       if (hand === "none" || !state.grabId) continue;
       const stick = stickAxes(gamepad(hand)?.axes ?? []);
-      state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.6,14);
+      if (stick.y) state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.1,14);
       // A rolling 90 ms peak keeps the flick through trigger release latency.
       // Include the wrist rotation at the end of a short virtual lever.
       const aim = scratchPos.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(local);
@@ -1171,14 +1203,14 @@ export function createXrSystem(ctx: XrContext) {
       if (hand && equipped[hand]!=="Torch" && ctx.canWrite() && !menuOpen && !tether && !state.grabId && !state.selecting && !pressed(hand,"trigger") && state.velocity.length() > 2.4) {
         const punch = hit;
         const punchId = punch && punch.distance < 1.1 ? punch.id : null;
-        if (punchId && performance.now() - state.lastToolAt > 280) {
+        if (punchId && !flights.has(punchId) && !pending.has(punchId) && performance.now() - state.lastToolAt > 280) {
           state.lastToolAt = performance.now();
           void ctx.applyForce(punchId, "punch", 18, { x: state.velocity.x, y: state.velocity.y, z: state.velocity.z },worldPoint(punch!.point));
         }
       }
       if (state.grabId) {
         state.reach = THREE.MathUtils.damp(state.reach,state.grabDistance,13,dt);
-        scratchPos.copy(rayOrigin).addScaledVector(rayDir,state.reach);
+        scratchPos.copy(rayOrigin).addScaledVector(rayDir,state.reach).add(state.offset);
         scratchPos.y = Math.max(scratchPos.y,sampleGround(scratchPos.x,scratchPos.z));
         state.position.set(scratchPos.x+origin.x,scratchPos.y,scratchPos.z+origin.z);
         if (!movePreview(state.grabId,scratchPos,state.rotation)) state.grabId = null;

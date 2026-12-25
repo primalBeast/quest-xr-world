@@ -12,7 +12,7 @@ export interface WorldCard {
   objectCount: number;
 }
 
-const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean"];
+const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean", "object-mall"];
 const MAX_WORLDS = 24;
 export const STARTER_WORLD_ID = "starter-island";
 
@@ -20,6 +20,23 @@ export class WorldLibrary {
   activeId = "";
 
   constructor(private db: WorldStore, private world: WorldEngine) {}
+
+  private syncDesigns() {
+    const states = this.exportCatalog().worlds.filter(w=>w.id!==this.activeId)
+      .map(w=>JSON.parse(w.payload) as WorldState);
+    this.world.shareDesigns(states);
+  }
+
+  private load(row: NonNullable<ReturnType<WorldLibrary["row"]>>) {
+    const state = JSON.parse(row.payload) as WorldState;
+    this.world.restoreFromState({...state, worldId: row.id, worldName: row.name});
+    this.syncDesigns();
+  }
+
+  private clearHistory() {
+    this.db.prepare("delete from undo_log").run();
+    this.db.prepare("delete from redo_log").run();
+  }
 
   migrate(): void {
     const count = (this.db.prepare("select count(*) as n from saved_worlds").get() as { n: number }).n;
@@ -36,7 +53,7 @@ export class WorldLibrary {
     }
     this.activeId = this.meta("activeWorldId") || (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
     const row = this.row(this.activeId);
-    if (row) this.world.restoreFromState(JSON.parse(row.payload) as WorldState);
+    if (row) this.load(row);
     this.world.repairStarterIsland();
   }
 
@@ -83,11 +100,16 @@ export class WorldLibrary {
     if (this.list().length >= MAX_WORLDS) throw new Error("World limit reached");
     const start = PRESETS.includes(preset as WorldPresetId) ? (preset as WorldPresetId) : "starter-island";
     this.saveActive();
-    this.world.resetToPreset(start);
+    this.clearHistory();
     const id = createId("world");
     const clean = name.trim().slice(0, 60) || "New World";
-    this.writeRecord(id, clean, start, this.world.getState(), null);
     this.activeId = id;
+    this.world.worldId = id;
+    this.world.worldName = clean;
+    this.world.thumbnail = "";
+    this.world.resetToPreset(start);
+    this.syncDesigns();
+    this.writeRecord(id, clean, start, this.world.getState(), null);
     this.setMeta("activeWorldId", id);
     this.world.announce();
     return this.list().find((item) => item.id === id)!;
@@ -96,9 +118,11 @@ export class WorldLibrary {
   open(id: string): WorldState {
     const row = this.row(id);
     if (!row) throw new Error("World not found");
-    if (this.activeId && this.activeId !== id) this.saveActive();
-    this.world.restoreFromState(JSON.parse(row.payload) as WorldState);
+    if (this.activeId === id) return this.world.getState();
+    if (this.activeId && this.row(this.activeId)) this.saveActive();
+    this.clearHistory();
     this.activeId = id;
+    this.load(row);
     this.setMeta("activeWorldId", id);
     this.world.announce();
     return this.world.getState();
@@ -190,7 +214,7 @@ export class WorldLibrary {
     this.activeId = activeId;
     this.setMeta("activeWorldId", activeId);
     const row = this.row(activeId);
-    if (row) this.world.restoreFromState(JSON.parse(row.payload) as WorldState);
+    if (row) this.load(row);
     this.world.repairStarterIsland();
   }
 
@@ -201,6 +225,9 @@ export class WorldLibrary {
   }
 
   private writeRecord(id: string, name: string, preset: WorldPresetId, state: WorldState, thumbnail: string | null): void {
+    state.worldId = id;
+    state.worldName = name;
+    state.startPreset = preset;
     this.db.prepare(
       "insert into saved_worlds(id, name, preset, updated_at, thumbnail, payload) values (?, ?, ?, ?, ?, ?) on conflict(id) do update set name = excluded.name, preset = excluded.preset, updated_at = excluded.updated_at, thumbnail = excluded.thumbnail, payload = excluded.payload",
     ).run(id, name, preset, nowIso(), thumbnail, JSON.stringify(state));

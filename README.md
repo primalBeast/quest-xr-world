@@ -4,12 +4,13 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.45**
+Current version: **0.5.46**
 
 ## What you get
 
 - Desktop, phone, Quest 3 VR, and Quest 3 mixed-reality passthrough
 - Chunked infinite terrain with floating origin, tree-line biomes, and downhill water
+- Walkable Object Mall with 40 built-in designs plus reusable custom builds
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
 - Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
@@ -54,17 +55,17 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- Aim either controller at a world object within 14 m and hold the trigger to pull it in. Push that hand’s stick forward to extend reach or back to pull closer. Release gently and the object falls to the ground without throw damage. Its landing position and angle are saved.
+- Aim either controller at a world object within 14 m and hold the Gravity trigger. The object lifts one foot (30.48 cm) at its original reach. Aim or move the controller to carry it. Push that hand’s stick forward to extend reach or back to pull closer. Release gently and the object falls to the ground without throw damage. Its landing position and angle are saved.
 - **Rotate with two Gravity guns.** Keep holding the trigger on the carrying hand. Squeeze the other controller’s side grip and turn your wrist to rotate the object. Release that grip to lock the angle. Regrip for another turn. Translucent teal tendrils connect each active gun to the object.
-- Flick your wrist or swing your hand and release the trigger to throw, or squeeze the grip while holding to launch straight ahead. Impacts damage both objects. When you aren’t rotating an object, an empty grip interacts with doors and switches.
+- Flick your wrist or swing your hand and release the trigger to throw, or squeeze the grip while holding to launch straight ahead. Thrown objects bounce, skid and tumble until they come to rest. Drops and throws leave the carried object intact, even from high up. A fast impact can still damage another object. When you aren’t rotating an object, an empty grip interacts with doors and switches.
 - Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse fires a blue beam and Igniter fires an orange heat beam, both with spiralling filaments and expanding impact rings. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
 - Choose **Y → Weapons → Torch → Left or Right** to carry a flaming torch. It lights automatically and casts warm, flickering light up to 8 m away. Equip one in each hand or leave a gun in your other hand. Switch equipment or unequip to put it out.
 - **Pull the Torch trigger** to extend the shaft up to about 1.4 m from your controller. Hold it out and sweep the flame across objects or touch their undersides. Release to retract. Any destructible material can catch fire, including stone and metal. The flames grow and crackle for about four seconds before the object breaks apart. Carrying the lit Torch at rest is safe.
 - Pull the **index trigger** to activate a gun. Equipped weapons take priority over custom trigger bindings. Unequip to restore the custom binding. The right trigger selects menu items while the menu is open.
 - Watch the illuminated rear dials as you use each gun. Gravity’s three claws open around the tendrils, Pulse cycles its upper slide, and Igniter spins its heat shield. The launcher’s three tubes rotate and slide back into place during reload.
-- The firing hand feels a short snap for Pulse, a longer buzz for Igniter and a heavy kick for each rocket salvo. Gravity gives a light tap on pickup and a stronger kick on launch. Recoil moves the weapon model while your aim stays steady. Vibration requires controller haptics.
+- The firing hand feels a short snap for Pulse, a longer buzz for Igniter and a heavy kick for each rocket. Gravity gives a light tap on pickup and a stronger kick on launch. Recoil moves the weapon model while your aim stays steady. Vibration requires controller haptics.
 - Gravity, Pulse, Igniter, launches, explosions and breaking objects have spatial sound effects. Use **Mute** to silence them.
-- Pull the **Rocket Launcher** trigger for a three-rocket spread with one centre shot and two angled shots. Rockets trail glowing exhaust and burst into sparks, smoke and a shockwave on contact with terrain or objects, with damage falling off over 7 m. Each hand reloads in 0.85 seconds.
+- Pull the **Rocket Launcher** trigger to fire one rocket straight ahead. Pull again after 0.5 seconds, even if earlier shots are airborne. Each hand reloads independently and there is no fixed projectile limit. Rockets trail glowing exhaust and burst into sparks, smoke and a shockwave on contact with terrain or objects, with damage falling off over 7 m.
 - Aim Pulse at the corner posts of a cabin, village cottage or dock. Break two posts along the same edge to bring that side down. A nearby rocket can take out multiple supports. Reset Island repairs structures and restores vegetation.
 - Quest 3 Y: show or hide the stationary menu three metres ahead. The title bar on every page shows your island or region, in-game time, current weather and app version. Aim with the right controller and use its trigger to select, including Exit VR. Checkmarks show the current mode, tool and Grid Snap setting.
 - Choosing a tool frees your right hand. For Place, Raise, Lower, Smooth, Paint, Water or Speak, close the menu with **Y**, aim at terrain and press the right trigger. Aiming at objects still grabs them.
@@ -74,7 +75,21 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 ## Worlds
 
-Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, and Calm Ocean.
+Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
+
+### Object Mall
+
+The owner can open **Worlds → Visit Object Mall** or **Y → Worlds → Object Mall** in VR. The first visit saves the current world and creates a new one. Later visits reopen the mall. Switching changes the shared session and clears undo and redo history.
+
+Walk under the department signs to browse Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market and Props. Saved multi-part builds and additional templates appear under Custom Designs. Street view on the jump map shows the departments.
+
+1. In Building mode, open **Tools → Select** and click an exhibit or its nameplate. In VR choose **Y → Select**, close the menu and pull the right trigger while pointing at the display.
+2. Open your destination in **Worlds**. In VR use **Y → Worlds → Next World** to cycle saved worlds.
+3. Choose **Place** and target the ground. Each placement creates a fresh, independently destructible copy. Repeat to make more.
+
+You can also choose a design in any world from **Tools → Template** or **Y → Worlds → Browse Designs**, then use **Place**. Builders can place copies. Only the owner can change worlds. Device displays are props. Equip working devices from **Y → Weapons**.
+
+The game saves a design as a template, with a list of parts for custom builds. Three.js generates the models. Individual objects save their own location, rotation, scale and condition. The library shares designs across saves in this installation, within the existing 128-template limit per world. The running alien's patrol and village weather stay on Christmas Island.
 
 ## Visitor links
 

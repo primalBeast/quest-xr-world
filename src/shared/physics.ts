@@ -78,7 +78,7 @@ export function materialFor(templateId: string, name = ""): MaterialKind {
 export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const material = materialFor(templateId, name);
   const tree = templateId.includes("tree") || name.toLowerCase().includes("tree");
-  const building = templateId === "cabin" || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
+  const building = templateId === "cabin" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
   const maxHp = building ? 86 : tree ? 42 : material === "stone" ? 64 : material === "metal" ? 36 : 22;
   const mass = building ? 48 : tree ? 28 : material === "stone" ? 22 : 8;
   return {

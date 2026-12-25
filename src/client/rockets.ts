@@ -21,7 +21,7 @@ export function rockets(ctx:XrContext) {
   const sphere=new T.SphereGeometry(1,16,10);
   const ember=new T.IcosahedronGeometry(1);
   const ring=new T.RingGeometry(.964,1,48).rotateX(Math.PI/2);
-  const pool=Array.from({length:30},()=>{
+  function allocate() {
     const group=new T.Group();
     group.visible=false;
     const body=new T.Mesh(bodyGeometry,bodyMaterial);
@@ -46,11 +46,15 @@ export function rockets(ctx:XrContext) {
     group.add(body,core,plume,sparks,wave,smoke);
     ctx.scene.add(group);
     return {group,body,core,plume,sparks,wave,smoke,directions,p:new T.Vector3(),dir:new T.Vector3(),age:0,burst:false};
-  });
+  }
+  const pool: ReturnType<typeof allocate>[]=[];
   const ray=new T.Raycaster(), matrix=new T.Matrix4();
   function fire(start:T.Vector3,dir:T.Vector3) {
-    const shot=pool.find(s=>!s.group.visible);
-    if(!shot) return;
+    let shot=pool.find(s=>!s.group.visible);
+    if (!shot) {
+      shot=allocate();
+      pool.push(shot);
+    }
     const origin=ctx.getOrigin();
     shot.p.set(start.x+origin.x,start.y,start.z+origin.z);
     shot.group.position.copy(start);
@@ -66,17 +70,6 @@ export function rockets(ctx:XrContext) {
     shot.core.scale.set(.074,.074,.13);
     shot.core.material.opacity=1;
     shot.core.material.color.setHex(0xffedaa);
-  }
-  function salvo(start:T.Vector3,dir:T.Vector3) {
-    if (pool.filter(s => !s.group.visible).length < 3) return false;
-    const side = new T.Vector3(1,0,0).applyQuaternion(
-      new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,-1),dir)
-    );
-    fire(start,dir);
-    for (const sign of [-1,1]) {
-      fire(start.clone().addScaledVector(side,sign*.12),dir.clone().addScaledVector(side,sign*.085).normalize());
-    }
-    return true;
   }
   function tick(dt:number,targets:(p:T.Vector3)=>T.Object3D[]) {
     const origin=ctx.getOrigin();
@@ -140,5 +133,5 @@ export function rockets(ctx:XrContext) {
     }
   }
   function clear() { for(const s of pool) s.group.visible=false; }
-  return {fire,salvo,tick,clear};
+  return {fire,tick,clear};
 }

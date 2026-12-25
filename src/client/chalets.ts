@@ -327,12 +327,29 @@ export function chalet(index:number) {
   return prototypes[index].clone();
 }
 
-// One cottage per stable id. Cached geometry is reused across village rebuilds.
+// Near and far copies share vertex buffers but keep separate draw ranges.
+const nearGeometry=new WeakMap<T.BufferGeometry,T.BufferGeometry>();
+const farGeometry=new WeakMap<T.BufferGeometry,T.BufferGeometry>();
 export function chaletDetail(root:T.Object3D,distance:number) {
   for(const part of root.children) {
     if(!(part instanceof T.Mesh)) continue;
     const geo=part.geometry as T.BufferGeometry;
     if(geo.userData.coarse===undefined) continue;
-    geo.setDrawRange(0,distance>38 ? geo.userData.coarse : Infinity);
+    const near=nearGeometry.get(geo) ?? geo;
+    if (distance<=38) {
+      part.geometry=near;
+      continue;
+    }
+    let far=farGeometry.get(near);
+    if (!far) {
+      far=new T.BufferGeometry();
+      for (const [key,attribute] of Object.entries(near.attributes)) far.setAttribute(key,attribute);
+      far.setIndex(near.index);
+      far.userData.coarse=near.userData.coarse;
+      far.setDrawRange(0,near.userData.coarse);
+      nearGeometry.set(far,near);
+      farGeometry.set(near,far);
+    }
+    part.geometry=far;
   }
 }

@@ -205,15 +205,15 @@ function reflection() {
 const reflections: ReturnType<typeof reflection>[] = [];
 let bed: ReturnType<typeof hearthBed> | undefined;
 const fires: ReturnType<typeof combustion>[] = [];
-export function firePit(x: number, z: number, y: number, index: number, ground: (dx: number, dz: number) => number) {
+export function firePit(x: number, z: number, y: number, index: number, ground: (dx: number, dz: number) => number, independent = false) {
   const group = new T.Group();
   bed ??= hearthBed();
   const stones = bed.clone();
   stones.rotation.y = index * 1.7;
-  const flame = (fires[index] ??= combustion());
+  const flame = independent ? combustion() : (fires[index] ??= combustion());
   const light = new T.PointLight("#ff8a3a", 2.4, 5, 2);
   light.position.y = 0.65;
-  const spill = (reflections[index] ??= reflection());
+  const spill = independent ? reflection() : (reflections[index] ??= reflection());
   const p = spill.geometry.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)) - y + 0.034);
   p.needsUpdate = true;

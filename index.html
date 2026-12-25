@@ -43,7 +43,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.45</span>
+        <span id="version-badge" class="badge">v0.5.46</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -98,6 +98,7 @@
         <button type="button" data-tool="speak">Speak</button>
       </div>
       <label>Template <select id="template-select"></select></label>
+      <p id="mall-help" class="hint" hidden>Select a display, then switch worlds and use Place. Equip devices through Weapons in VR.</p>
       <label>Paint
         <select id="paint-select">
           <option>grass</option><option>rock</option><option>snow</option><option>sand</option><option>asphalt</option>
@@ -169,6 +170,7 @@
       </div>
       <div class="world-layout">
         <div>
+          <button id="open-mall" hidden>Visit Object Mall</button>
           <form id="new-world-form" class="world-form">
             <input id="new-world-name" name="name" placeholder="World name" maxlength="60" />
             <select id="new-world-preset">
@@ -176,6 +178,7 @@
               <option value="archipelago">Archipelago</option>
               <option value="alpine-valley">Alpine Valley</option>
               <option value="calm-ocean">Calm Ocean</option>
+              <option value="object-mall">Object Mall</option>
             </select>
             <button type="submit">New World</button>
           </form>

@@ -108,18 +108,9 @@ export function buildChristmasVillage(
     const z = cz + Math.sin(a) * 16;
     const y = heightAt(x, z, rules, deltas);
     if (y < rules.waterLevel + 1.6) continue;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.2, 6), new THREE.MeshStandardMaterial({ color: "#4a3424", roughness: 0.85 }));
-    pole.position.set(x - originX, y + 1.1, z - originZ);
-    const lamp = new THREE.Mesh(
-      new THREE.SphereGeometry(0.12, 8, 6),
-      new THREE.MeshStandardMaterial({ color: "#ffe2a0", emissive: "#ffcc66", emissiveIntensity: 1.6 }),
-    );
-    lamp.position.set(x - originX, y + 2.25, z - originZ);
-    const post = new THREE.Group();
+    const post = villageLamp();
     post.userData.objectId = "xmas-lamp-" + i;
     post.position.set(x-originX, y, z-originZ);
-    post.attach(pole);
-    post.attach(lamp);
     group.add(post);
   }
 
@@ -178,4 +169,17 @@ export function updateChristmas(world: ChristmasWorld, time: number, dt: number,
     }
     pos.needsUpdate = true;
   }
+}
+
+export function villageLamp() {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.2, 6), new THREE.MeshStandardMaterial({ color: "#4a3424", roughness: 0.85 }));
+    pole.position.set(0, 1.1, 0);
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, 8, 6),
+      new THREE.MeshStandardMaterial({ color: "#ffe2a0", emissive: "#ffcc66", emissiveIntensity: 1.6 }),
+    );
+    lamp.position.set(0, 2.25, 0);
+    const post = new THREE.Group();
+    post.add(pole,lamp);
+    return post;
 }

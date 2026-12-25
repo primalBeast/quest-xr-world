@@ -85,11 +85,10 @@ it("sweeps through thin geometry, explodes once at world coordinates and stops a
   expect(effect).toHaveBeenCalledTimes(2);
   expect(effect).toHaveBeenLastCalledWith("boom",expect.objectContaining({x:90,z:-40}));
   explode.mockClear();
-  sim.salvo(new T.Vector3(0,1,0),new T.Vector3(0,0,-1));
+  for (let i=0;i<42;i++) sim.fire(new T.Vector3(0,1,0),new T.Vector3(0,0,-1));
   for(let i=0;i<4;i++) sim.tick(.05,()=>[wall]);
-  expect(explode).toHaveBeenCalledTimes(3);
-  expect(explode).toHaveBeenCalledWith(expect.objectContaining({x:expect.closeTo(90.29,2)}),"wall");
-  expect(explode).toHaveBeenCalledWith(expect.objectContaining({x:expect.closeTo(89.71,2)}),"wall");
+  expect(explode).toHaveBeenCalledTimes(42);
+  for (const [point] of explode.mock.calls as unknown as [T.Vector3][]) expect(point.x).toBe(90);
 });
 
 it("drops independent wall courses toward the unsupported side and clears rubble",()=>{

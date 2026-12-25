@@ -124,6 +124,7 @@ function localIsland(x: number, z: number, cx: number, cz: number, radius: numbe
 
 export function baseHeight(x: number, z: number, rules: BiomeRules): number {
   const preset = rules.preset ?? "starter-island";
+  if (preset === "object-mall") return 5;
   if (preset === "archipelago") {
     return Math.max(
       localIsland(x, z, 0, 0, 42, 8, rules),
@@ -423,6 +424,7 @@ export function biomeColor(biome: BiomeName, height: number, rules: BiomeRules):
 
 // Use the same coastline as the rendered terrain, even while flying.
 export function locationName(x:number,z:number,rules:BiomeRules,height:number) {
+  if (rules.preset==="object-mall") return "Object Mall";
   if (rules.preset==="calm-ocean") return "Calm Ocean";
   if (height<=rules.waterLevel) return "Open Water";
   if (rules.preset==="alpine-valley") return "Alpine Valley";

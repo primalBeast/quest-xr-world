@@ -1,0 +1,61 @@
+import * as T from "three";
+import { devices } from "../shared/catalog.ts";
+import { chalet } from "./chalets.ts";
+import { villageLamp } from "./christmas.ts";
+import { festiveFir } from "./christmasTree.ts";
+import { firePit } from "./hearth.ts";
+import { marketStall } from "./market.ts";
+import { animateShopkeeper, staffMarket } from "./shopkeepers.ts";
+import { TorchModel } from "./torch.ts";
+import { WeaponModel } from "./weaponModels.ts";
+
+type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
+export const modelTicks = new WeakMap<T.Object3D,Tick>();
+
+export function catalogModel(id:string) {
+  if (id==="festival-fir") return festiveFir();
+  if (id==="village-lamp") return villageLamp();
+  if (id==="campfire") {
+    const pit = firePit(0,0,0,0,()=>0,true);
+    pit.light.visible = false;
+    pit.group.userData.hearth = true;
+    modelTicks.set(pit.group,(_,t)=>{
+      pit.flame.material.uniforms.seconds.value=t;
+      pit.spill.material.opacity=.38+.05*Math.sin(t*11);
+    });
+    return pit.group;
+  }
+  if (/^lodge-[0-4]$/.test(id)) return chalet(Number(id.at(-1)));
+  if (/^(booth|worker)-[0-3]$/.test(id)) {
+    const i=Number(id.at(-1));
+    const root=id.startsWith("worker") ? new T.Group() : marketStall(i);
+    if (id.startsWith("worker")) {
+      staffMarket(root,i);
+      root.children[0].position.y=-.32;
+      const bench=new T.Mesh(new T.BoxGeometry(.78,.61,.34),
+        new T.MeshStandardMaterial({color:0x875031,roughness:.75}));
+      bench.position.set(0,.305,.64);
+      root.add(bench);
+    }
+    modelTicks.set(root,(_,t,x,z)=>animateShopkeeper(root,t,x,z));
+    return root;
+  }
+  if (/^display-[0-4]$/.test(id)) {
+    const name=devices[Number(id.at(-1))];
+    const root=new T.Group();
+    const model=name==="Torch" ? new TorchModel() : new WeaponModel(name);
+    if (model instanceof TorchModel) model.light.visible=false;
+    model.rotation.y=Math.PI/2;
+    model.position.y=1.12;
+    const stand=new T.Mesh(new T.CylinderGeometry(.36,.45,.8,24),
+      new T.MeshStandardMaterial({color:0x243543,metalness:.55,roughness:.32}));
+    stand.position.y=.4;
+    const rim=new T.Mesh(new T.TorusGeometry(.36,.012,6,40),new T.MeshBasicMaterial({color:0xffce84}));
+    rim.rotation.x=Math.PI/2;
+    rim.position.y=.8;
+    root.add(stand,rim,model);
+    modelTicks.set(root,(dt,t)=>model.animate(dt,t*1000,false));
+    return root;
+  }
+  return null;
+}

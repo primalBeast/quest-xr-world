@@ -27,6 +27,7 @@ export interface LodTier {
 }
 
 export interface AssetTemplate {
+  parts?: import("./composite.ts").CompositePart[];
   id: string;
   name: string;
   category: TemplateCategory;
@@ -65,7 +66,7 @@ export interface EnvironmentState {
   atmosphereEpoch?: number;
 }
 
-export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean";
+export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean" | "object-mall";
 
 export interface BiomeRules {
   seed: number;

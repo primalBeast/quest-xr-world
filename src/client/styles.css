@@ -188,3 +188,14 @@ body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
   #comfort-panel { bottom: 58px; }
   #status-bar { width: calc(100vw - 20px); justify-content: center; flex-wrap: wrap; }
 }
+
+#open-mall[hidden], #new-world-form[hidden] { display: none; }
+#open-mall {
+  width: 100%; justify-content: center; margin-bottom: 12px; min-height: 44px;
+  background: linear-gradient(110deg, #153648, #235b59);
+  border-color: #b89962; color: #ffedcb; font-weight: 650;
+}
+#open-mall:hover, #open-mall:focus-visible { border-color: var(--accent); }
+#template-select { width: 100%; min-width: 0; }
+#template-select optgroup { background: #132633; color: #9df5d9; }
+#template-select option { color: #f7f8f9; }

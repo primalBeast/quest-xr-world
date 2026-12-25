@@ -1,3 +1,7 @@
+import { shelves } from "../shared/catalog.ts";
+import { catalogModel, modelTicks } from "./catalogModels.ts";
+import { tickFir } from "./christmasTree.ts";
+import { arcade, syncArcade } from "./mall.ts";
 import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
 import { livePosition, nearRunnerPath, onRoute, runnerId } from "../shared/runner.ts";
@@ -175,7 +179,7 @@ ocean.receiveShadow = false;
 ocean.castShadow = false;
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
-scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+scene.add(arcade, terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
 const debrisField = new DebrisField();
 scene.add(debrisField.group);
@@ -300,10 +304,14 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
   if (object.props.decor === true || object.props.destroyed === true) return null;
+  const small = ["tuft","flower","pebble"].includes(object.templateId) ? details[object.templateId==="pebble" ? "rock" : object.templateId].clone() : null;
+  if (small) small.position.y=object.templateId==="tuft" ? .14 : .07;
   const detail = details[object.id.split(":")[1]];
   const mesh = object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
-    : createProp(object, template!, maps, lod);
+    : template?.parts ? createComposite(template.parts)
+    : small ? new THREE.Group().add(small)
+    : catalogModel(object.templateId) ?? createProp(object, template!, maps, lod);
   const isNew = !knownObjects.has(object.id);
   knownObjects.add(object.id);
   placeMesh(object, mesh);
@@ -361,12 +369,18 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
       syncPosts(root,mask);
     }
   } else collapse.clear();
+  if (previous?.worldId !== next.worldId) {
+    selectedId = null;
+    $("mall-help").textContent = "Select an exhibit or its sign. Switch worlds and use Place to make a copy.";
+  }
   state = next;
+  syncArcade(next);
+  $("mall-help").hidden = next.biomeRules.preset !== "object-mall";
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
-  const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
+  const terrainChanged = !hot || !previous || previous.worldId !== next.worldId || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
   if (hot && previous && previous.worldId === next.worldId) hotSyncObjects(next);
   else {
     worldReady = false;
@@ -394,6 +408,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
 }
 
 function freezeStatic(root: THREE.Object3D) {
+  if (modelTicks.has(root)) return;
   root.traverse((child) => {
     if (child.userData.anim || child.name === "rowboat" || child.name === "door-leaf") return;
     child.matrixAutoUpdate = false;
@@ -504,13 +519,28 @@ function fillTemplates() {
   const select = $("template-select") as HTMLSelectElement;
   const current = select.value;
   select.replaceChildren();
-  for (const item of state.templates) {
-    const option = document.createElement("option");
-    option.value = item.id;
-    option.textContent = item.name;
-    select.append(option);
+  for (const {name,items} of shelves(state.templates)) {
+    const group = document.createElement("optgroup");
+    group.label = name;
+    for (const item of items) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.name;
+      group.append(option);
+    }
+    select.append(group);
   }
-  if (current) select.value = current;
+  if (current && state.templates.some(t=>t.id===current)) select.value = current;
+}
+
+function selectObject(id: string | null) {
+  selectedId = id;
+  if (!id?.startsWith("exhibit-") || state?.biomeRules.preset !== "object-mall") return;
+  const exhibit = state.objects.find(o=>o.id===id);
+  if (exhibit) {
+    ($("template-select") as HTMLSelectElement).value = exhibit.templateId;
+    $("mall-help").textContent = exhibit.name+" selected. Switch worlds and use Place to make a copy.";
+  }
 }
 
 function rebuildObjects() {
@@ -586,6 +616,11 @@ function refreshChunks(force = false) {
 function rebuildVegetation() {
   if (!state) return;
   vegGroup.clear();
+  arcade.position.set(-origin.x,5,-origin.z);
+  if (state.biomeRules.preset === "object-mall") {
+    rebuildChristmas();
+    return;
+  }
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const excluded = new Set([...state.destroyedVeg ?? [], ...state.objects.map(o=>o.id)]);
   const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
@@ -1125,7 +1160,8 @@ function pick(event: PointerEvent) {
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects([...objectGroup.children, ...terrainGroup.children], true);
+  const signs = tool === "select" ? arcade.children.filter(c=>c.userData.objectId) : [];
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...signs, ...terrainGroup.children], true);
   return hits[0] ?? null;
 }
 
@@ -1141,7 +1177,8 @@ async function handleBuildClick(event: PointerEvent) {
   if (tool === "select") {
     let obj: THREE.Object3D | null = hit.object;
     while (obj && !obj.userData.objectId) obj = obj.parent;
-    selectedId = obj?.userData.objectId ?? null;
+    selectObject(obj?.userData.objectId ?? null);
+    if (obj?.parent === arcade) dragging = false;
     return;
   }
   if (tool === "place") {
@@ -1304,8 +1341,21 @@ async function enterActiveWorld() {
   standOnGround();
   player.yaw = Math.PI;
   player.pitch = -0.12;
+  if (renderer.xr.isPresenting) {
+    xrRig.position.set(player.x-origin.x,player.y,player.z-origin.z);
+    xrRig.rotation.set(0,player.yaw,0);
+  }
   resetMapView();
   sendPose(true);
+}
+
+async function visitMall() {
+  if (!owner) throw new Error("Only the owner can switch worlds");
+  const data = await api("/api/worlds");
+  const mall = data.worlds.find((w:{preset:string})=>w.preset==="object-mall");
+  if (!mall) await api("/api/worlds",{name:"Object Mall",preset:"object-mall"});
+  else if (mall.id !== data.activeId) await api("/api/worlds/open",{id:mall.id});
+  await enterActiveWorld();
 }
 
 async function openWorldManager() {
@@ -1413,6 +1463,7 @@ async function boot() {
   const session = await api(`/api/session${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`);
   role = session.role;
   owner = session.owner === true;
+  $("open-mall").hidden = !owner;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
   ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
   ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
@@ -1576,6 +1627,16 @@ function bindUi() {
     await audio.unlock();
     audio.setMuted(!audio.muted);
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
+  };
+  $("open-mall").onclick = async () => {
+    const button = $("open-mall") as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      await visitMall();
+      ($("world-manager") as HTMLDialogElement).close();
+    } catch (error) {
+      $("world-preview-label").textContent = String(error);
+    } finally { button.disabled = false; }
   };
   $("btn-worlds").onclick = () => openWorldManager();
   $("btn-worlds-close").onclick = () => {
@@ -1811,7 +1872,7 @@ const xrSystem = createXrSystem({
     $("vignette").hidden = !on;
   },
   canWrite: () => role !== "visitor",
-  templates: () => state?.templates.map((item) => ({ id: item.id, name: item.name })) ?? [],
+  templates: () => shelves(state?.templates ?? []).flatMap(group=>group.items.map(({id,name})=>({id,name,department:group.name}))),
   paints: () => ["grass", "rock", "snow", "sand", "asphalt"],
   getTemplateId: () => ($("template-select") as HTMLSelectElement).value,
   setTemplateId: (id) => {
@@ -1827,9 +1888,8 @@ const xrSystem = createXrSystem({
     $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move";
   },
   selectedId: () => selectedId,
-  setSelectedId: (id) => {
-    selectedId = id;
-  },
+  setSelectedId: selectObject,
+  displaySigns: () => arcade.children.filter(c=>c.userData.objectId),
   applyTool: async (point) => {
     if (!state || role === "visitor") return;
     const originNow = origin;
@@ -1954,9 +2014,11 @@ const xrSystem = createXrSystem({
   redo: async () => {
     await api("/api/redo", {});
   },
+  visitMall,
   cycleWorld: async () => {
     if (!owner) throw new Error("Only the owner can switch worlds");
     const data = await api("/api/worlds");
+    data.worlds.sort((a:{id:string},b:{id:string})=>a.id.localeCompare(b.id));
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
     if (!next || next.id === data.activeId) throw new Error("No other worlds available");
@@ -2253,9 +2315,19 @@ function bindMoveRing() {
 }
 const firePosition=new THREE.Vector3();
 let nextFireUpdate=0;
+let catalogFireCount=0;
 function syncFireAudio(time:number) {
   if (time<nextFireUpdate) return;
   nextFireUpdate=time+50;
+  let count=0;
+  for (const root of objectGroup.children) {
+    if (!root.userData.hearth || !root.visible) continue;
+    const {x,y,z}=root.position;
+    const distance=Math.hypot(x+origin.x-player.x,z+origin.z-player.z);
+    if (distance<22 && count<6) audio.fire(-(++count),{x:x+origin.x,y:y+.5,z:z+origin.z},distance);
+  }
+  for (let i=count+1;i<=catalogFireCount;i++) audio.fire(-i,null,0);
+  catalogFireCount=count;
   for (const {flame,slot} of burns.values()) {
     firePosition.copy(flame.position);
     firePosition.x+=origin.x;
@@ -2344,9 +2416,15 @@ renderer.setAnimationLoop((time) => {
     }
   }
   for (const child of objectGroup.children) {
+    if (child.userData.objectId?.startsWith("exhibit-")) {
+      child.visible = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z)<52;
+      if (!child.visible) continue;
+    }
+    modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
     if (child.userData.composite) animateComposite(child, clock);
     if (child.userData.festive) animateFigure(child, clock, Math.hypot(child.position.x + origin.x - player.x, child.position.z + origin.z - player.z));
   }
+  tickFir(clock);
   animateBurns(clock);
   syncFireAudio(time);
   tickTransporters(performance.now(), scene);

@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.46 — 2026-12-24
+
+- Visit the new Object Mall from Worlds on desktop or in VR. Browse 40 built-in designs and saved custom builds by department. Select a display or sign and place independent copies in any world. VR also offers Worlds → Browse Designs.
+- Gravity lifts objects one foot at their original reach. Drop from any height or throw to bounce, skid and tumble. Landings preserve the object's health and save its resting pose. Fast throws can damage other targets.
+- Each Rocket Launcher trigger press fires one rocket. Fire again after half a second while earlier rockets are still flying. Projectile storage grows as needed.
+- Corrected saved-world identity, hosted catalog imports and VR world cycling. Switching worlds clears undo and redo so edits cannot spill into another save.
+
 ## v0.5.45 — 2026-12-24
 
 Select the clock or cloud on the desktop display or VR menu to randomize your local time or weather independently. Light rain and storms now produce branching lightning with a brief glow across the sky and landscape.

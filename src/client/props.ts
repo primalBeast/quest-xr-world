@@ -149,7 +149,7 @@ export function createProp(
     toggle.position.set(0, 1.2, 0.05);
     toggle.name = "switch-toggle";
     group.add(plate, toggle);
-  } else if (template.id === "dock") {
+  } else if (template.id === "dock" || template.id === "rowboat") {
     const plankMat = new THREE.MeshStandardMaterial({ map: maps.wood, color: "#8a6238", roughness: 0.84, metalness: 0.03 });
     const boat = new THREE.Mesh(
       new THREE.SphereGeometry(0.7, 12, 8),
@@ -159,6 +159,10 @@ export function createProp(
     boat.position.set(2.2, 0.15, 0.4);
     boat.name = "rowboat";
     group.add(boat);
+    if (template.id === "rowboat") {
+      boat.position.set(0,.15,0);
+      return group;
+    }
     for (let i = 0; i < 7; i++) {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.42), plankMat);
       plank.position.set(0, 0.55, i * 0.48 - 1.4);

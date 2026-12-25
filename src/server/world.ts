@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
@@ -154,12 +156,64 @@ export class WorldEngine {
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.ensureCompositeTemplate();
     const addedFigures = this.ensureFestiveFigures();
-    if (this.ensureVillageActors() || addedFigures) this.persistAll();
+    const addedActors = this.ensureVillageActors();
+    if (this.installDesigns() || addedActors || addedFigures) this.persistAll();
     this.loadAccess();
+  }
+
+  private rememberRecipe(object: WorldObject) {
+    if (object.templateId !== "custom_composite" || this.templates.size >= MAX_TEMPLATES) return;
+    try {
+      const parts = validateCompositeParts(object.props?.parts);
+      const id = "recipe-" + createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 20);
+      if (!this.templates.has(id)) this.templates.set(id, { ...design(id,object.name), parts });
+    } catch {
+      // Legacy incomplete builds are still preserved in the source world.
+    }
+  }
+
+  private installDesigns() {
+    const before = this.templates.size;
+    for (const t of catalog) {
+      if (!this.templates.has(t.id) && this.templates.size < MAX_TEMPLATES) this.templates.set(t.id, structuredClone(t));
+    }
+    for (const object of this.objects.values()) this.rememberRecipe(object);
+    return before !== this.templates.size;
+  }
+
+  shareDesigns(states: WorldState[]) {
+    this.installDesigns();
+    for (const state of states) {
+      for (const t of state.templates ?? []) {
+        if (this.templates.size >= MAX_TEMPLATES || this.templates.has(t.id)) continue;
+        this.templates.set(t.id, structuredClone(t));
+      }
+      for (const object of state.objects ?? []) this.rememberRecipe(object);
+    }
+    this.stockMall();
+    this.persistAll();
+  }
+
+  private stockMall() {
+    if (this.biomeRules.preset === "object-mall") {
+      for (const {name,start,bays} of layout([...this.templates.values()])) {
+        const id = "aisle-"+start;
+        if (!this.landmarks.has(id)) this.landmarks.set(id,{id,name,position:{x:0,y:5,z:start-3}});
+        for (const {item,x,z,yaw} of bays) {
+          const exhibitId = "exhibit-"+item.id;
+          if (this.objects.has(exhibitId) || this.objects.size >= MAX_OBJECTS) continue;
+          const exhibit = this.makeObject(item.id,item.name,{x,y:5,z});
+          exhibit.id = exhibitId;
+          exhibit.rotation = {x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+          this.putObject(exhibit);
+        }
+      }
+    }
   }
 
   private seed(includeFigures = true): void {
     this.templates.clear();
+    this.destroyedVeg.clear();
     this.objects.clear();
     this.landmarks.clear();
     this.waterSources.clear();
@@ -307,6 +361,7 @@ export class WorldEngine {
     this.biomeRules = { ...defaultBiomeRules(), preset };
     this.terrain.clear();
     this.seed();
+    this.installDesigns();
   }
 
   restoreFromState(state: WorldState): void {
@@ -315,10 +370,11 @@ export class WorldEngine {
     this.revision = Number.isFinite(state.revision) ? state.revision : this.revision;
     this.worldId = state.worldId ?? this.worldId;
     this.worldName = state.worldName ?? this.worldName;
-    this.thumbnail = state.thumbnail ?? this.thumbnail;
+    this.thumbnail = state.thumbnail ?? "";
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
     const addedFigures = this.ensureFestiveFigures();
-    if (this.ensureVillageActors() || addedFigures) this.persistAll();
+    const addedActors = this.ensureVillageActors();
+    if (this.installDesigns() || addedActors || addedFigures) this.persistAll();
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -331,12 +387,14 @@ export class WorldEngine {
 
   ensureIslandPreset(): void {
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
+    if (this.biomeRules.preset === "object-mall") return;
     if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.repairStarterIsland();
   }
 
   repairStarterIsland(): void {
     const preset = this.biomeRules.preset;
+    if (preset === "object-mall") return;
     if (this.worldName && this.worldName !== "Starter Island") return;
     if (this.worldName !== "Starter Island" && preset && preset !== "starter-island") return;
     const seed = Number.isFinite(this.biomeRules.seed) ? this.biomeRules.seed : 1337;
@@ -471,6 +529,16 @@ export class WorldEngine {
     this.persistAll();
   }
 
+  private restoreHistory(payload: string) {
+    const previous = this.templates;
+    this.restorePayload(payload);
+    this.installDesigns();
+    for (const [id,t] of previous) {
+      if (!this.templates.has(id) && t.parts && this.templates.size < MAX_TEMPLATES) this.templates.set(id,t);
+    }
+    this.persistAll();
+  }
+
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
     this.destroyedVeg = new Set(state.destroyedVeg ?? []);
@@ -554,7 +622,9 @@ export class WorldEngine {
 
   mutate<T>(fn: () => T): T {
     this.recordUndo();
+    const count = this.templates.size;
     const result = fn();
+    if (count !== this.templates.size) this.stockMall();
     this.persistAll();
     this.bump();
     return result;
@@ -573,6 +643,7 @@ export class WorldEngine {
       object.props = input.templateId === "custom_composite"
         ? { parts: validateCompositeParts(input.props?.parts), pop: true, ...defaultPhysics(input.templateId, object.name) }
         : { ...defaultPhysics(input.templateId, object.name), ...(input.props ?? {}) };
+      this.rememberRecipe(object);
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
       this.objects.set(object.id, object);
@@ -596,6 +667,7 @@ export class WorldEngine {
           : current.props,
         updatedAt: nowIso(),
       };
+      if (patch.props?.parts) this.rememberRecipe(next);
       this.objects.set(id, next);
       return next;
     });
@@ -754,6 +826,7 @@ export class WorldEngine {
     return this.mutate(() => {
       const existing = this.templates.get(id);
       const next = { ...template, id, name, version: existing ? existing.version + 1 : template.version || 1 };
+      if (next.parts) next.parts = validateCompositeParts(next.parts);
       this.templates.set(next.id, next);
       return next;
     });
@@ -899,7 +972,7 @@ export class WorldEngine {
     const row = this.db.prepare("select payload from snapshots where id = ?").get(id) as { payload: string } | undefined;
     if (!row) throw new Error(`Snapshot ${id} not found`);
     this.recordUndo();
-    this.restorePayload(row.payload);
+    this.restoreHistory(row.payload);
     this.bump();
     return this.getState();
   }
@@ -911,7 +984,7 @@ export class WorldEngine {
     if (!row) throw new Error("Nothing to undo");
     this.db.prepare("insert into redo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
     this.db.prepare("delete from undo_log where id = ?").run(row.id);
-    this.restorePayload(row.payload);
+    this.restoreHistory(row.payload);
     this.bump();
     return this.getState();
   }
@@ -923,7 +996,7 @@ export class WorldEngine {
     if (!row) throw new Error("Nothing to redo");
     this.db.prepare("insert into undo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
     this.db.prepare("delete from redo_log where id = ?").run(row.id);
-    this.restorePayload(row.payload);
+    this.restoreHistory(row.payload);
     this.bump();
     return this.getState();
   }

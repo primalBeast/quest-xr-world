@@ -280,3 +280,14 @@ export function heroTree(x: number, z: number, y: number) {
 export function updateTree(time: number, near: boolean) {
   fir?.animate(time, near);
 }
+
+export function festiveFir() {
+  fir ??= buildFir();
+  const copy = fir.tree.clone();
+  copy.visible = true;
+  return copy;
+}
+
+export function tickFir(time: number) {
+  clock.value = time;
+}

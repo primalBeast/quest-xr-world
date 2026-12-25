@@ -83,6 +83,7 @@ export function createMemoryStore(): WorldStore {
     if (text === "delete from water_sources") { tables.set("water_sources", []); return { changes: 1 }; }
     if (text === "delete from terrain_chunks") { tables.set("terrain_chunks", []); return { changes: 1 }; }
     if (text === "delete from build_requests") { tables.set("build_requests", []); return { changes: 1 }; }
+    if (text === "delete from undo_log") { tables.set("undo_log", []); return { changes: 1 }; }
     if (text === "delete from redo_log") { tables.set("redo_log", []); return { changes: 1 }; }
     if (text === "delete from saved_worlds") { tables.set("saved_worlds", []); return { changes: 1 }; }
     if (text === "insert into asset_templates(id, payload, updated_at) values (?, ?, ?)") {
@@ -177,7 +178,7 @@ export function createMemoryStore(): WorldStore {
     if (text === "select id, name, preset, updated_at, thumbnail, payload from saved_worlds where id = ?") {
       return rows("saved_worlds").find((row) => row.id === params[0]);
     }
-    if (text.startsWith("insert into saved_worlds(id, name, preset, updated_at, thumbnail, payload) values (?, ?, ?, ?, ?, ?) on conflict(id)")) {
+    if (text.startsWith("insert into saved_worlds(id, name, preset, updated_at, thumbnail, payload) values (?, ?, ?, ?, ?, ?)")) {
       upsert("saved_worlds", "id", {
         id: params[0],
         name: params[1],
