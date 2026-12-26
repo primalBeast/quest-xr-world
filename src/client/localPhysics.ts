@@ -6,11 +6,49 @@ import { BLAST_RADIUS } from "../shared/structure.ts";
 
 type Change = {rotation?: Quat; position?: Vec3; damage?: WorldObject["props"]};
 
+function damageFrom(object: WorldObject): WorldObject["props"] {
+  const { hp, maxHp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset, mass, material, flammable, grabbable, destructible } = object.props;
+  return { hp, maxHp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset, mass, material, flammable, grabbable, destructible };
+}
+
 // Keep visitor gameplay separate from shared snapshots and builder API calls.
 export class LocalPhysics {
   constructor(private persist = true) {}
   private key = "";
   private changes = new Map<string, Change>();
+
+  clear(worldId?: string) {
+    const key = this.key || (worldId ? "quest-local-physics-v1:" + worldId : "");
+    this.changes.clear();
+    this.key = "";
+    if (!this.persist || !key) return;
+    try { sessionStorage.removeItem(key); }
+    catch { /* Storage can be disabled in private browsing. */ }
+  }
+
+  // Rebuild the visitor overlay so a later shared-world sync still matches the save.
+  adopt(saved: WorldState, shared: WorldState) {
+    this.clear(saved.worldId);
+    this.key = "quest-local-physics-v1:" + saved.worldId;
+    const base = new Map(shared.objects.map((object) => [object.id, object]));
+    for (const object of saved.objects) {
+      const prior = base.get(object.id);
+      const moved = !prior || prior.position.x !== object.position.x || prior.position.y !== object.position.y || prior.position.z !== object.position.z
+        || prior.rotation.x !== object.rotation.x || prior.rotation.y !== object.rotation.y || prior.rotation.z !== object.rotation.z || prior.rotation.w !== object.rotation.w;
+      const damage = damageFrom(object);
+      const changed = !prior || JSON.stringify(damageFrom(prior)) !== JSON.stringify(damage);
+      if (!moved && !changed) continue;
+      this.changes.set(object.id, {
+        ...(moved ? { position: { ...object.position }, rotation: { ...object.rotation } } : {}),
+        ...(changed ? { damage } : {}),
+      });
+    }
+    const sharedDestroyed = new Set(shared.destroyedVeg ?? []);
+    for (const id of saved.destroyedVeg ?? []) {
+      if (!sharedDestroyed.has(id)) this.changes.set(id, { damage: { destroyed: true } });
+    }
+    this.save();
+  }
 
   merge(world: WorldState): WorldState {
     const key = "quest-local-physics-v1:" + world.worldId;

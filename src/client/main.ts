@@ -1964,7 +1964,8 @@ async function saveProgress(name: string, replace = false) {
 
 async function loadProgress(id: string) {
   let world: WorldState & { waterPaths?: WaterPath[] };
-  if (role !== "visitor" && !id.startsWith("local-snap-")) {
+  const localSlot = role === "visitor" || id.startsWith("local-snap-");
+  if (!localSlot) {
     try {
       world = await api("/api/snapshots/restore", { id });
     } catch {
@@ -1973,9 +1974,20 @@ async function loadProgress(id: string) {
   } else {
     world = await readLocalSave(id);
   }
+  seenDestroyed.clear();
+  debrisField.clear();
+  collapse.clear();
   localBuild = new LocalBuild();
-  localPhysics = new LocalPhysics(role === "visitor");
-  applyState(world, world.waterPaths, false, true);
+  localPhysics = new LocalPhysics(role === "visitor" || localSlot);
+  if (role === "visitor" || localSlot) {
+    const shared = sharedSnapshot ?? await api("/api/world").catch(() => world);
+    localPhysics.clear(world.worldId);
+    localBuild.adopt(world, shared);
+    localPhysics.adopt(world, shared);
+    applyState(shared, world.waterPaths, false, true);
+  } else {
+    applyState(world, world.waterPaths, false, true);
+  }
   const status = $("load-status");
   if (status) status.textContent = "Save restored";
 }

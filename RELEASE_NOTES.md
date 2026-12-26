@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.67 — 2026-12-26
+
+- Loading a save slot restores the world to the moment of that save. Destroyed built-in objects such as the Christmas tree come back intact, later spawned objects are removed, moved objects return, and terrain edits roll back.
+- Unsigned Quest sessions no longer reapply destruction, moves, or terrain edits that happened after the save. Those on-device changes are cleared on load so Slot 1 matches what was saved.
+
 ## v0.5.66 — 2026-12-26
 
 - Fixed grey aliens getting blocked in open lanes between houses. The planner uses the running model’s width and ground-level building features. Roof overhangs no longer close off the lane.

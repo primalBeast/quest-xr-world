@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.66**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.67**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.66`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.67`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -163,7 +163,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.66"
+APP_VERSION = "0.5.67"
 SCHEMA_VERSION = 1
 ```
 
@@ -487,7 +487,7 @@ Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. D
 
 Ray length for object aim: 14 m. Place targets the rendered terrain on desktop and VR. Ignore intervening props and use the same ground intersection for the VR reticle and trigger. For the fallback ground ray, bracket a crossing in up to 48 steps of 0.45 m and bisect 12 times. Default to Free Move. Preserve XYZ after adding the floating origin once. Grid Snap optionally rounds world X/Z to metres and grounds the result. Visitors create one local object. Writers submit one placement and refresh from the server.
 
-Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
+Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Loading a save replaces that session overlay with the saved world. Never write visitor gameplay to the shared server.
 
 With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The carrying stick adjusts reach by up to 6 m/s within 0.1–14 m. If bound to move, keep walking available and adjust reach only while the stick is clicked. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally. Do not show a placement cylinder or transporter column around the object when it is put down.
 
@@ -577,7 +577,7 @@ Selection:
 - Every `village-grey` alien uses its own opaque materials. A newly spawned, Mall-cloned or dropped copy holds its exact anchor for 1.4 seconds before running from there. Keep the anchor separate from the live pose. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
 - Follow waypoints on the village circuit or a local patrol around the placed copy. Skip occupied goals. Test direct travel first. If blocked, search a corridor with 1.2 m of padding on an eight-connected 0.12 m grid. Expand to the shared 181 × 181 grid for wider detours. Check diagonal clearance along the actual diagonal and shorten routes with clear sight lines. Use rotated, scaled boxes for buildings, stalls and fences and circles for other props, vegetation and live runners. Use a 0.31 m runner radius and 0.025 m planning margin for both waypoint selection and pathfinding. Use ground-level walls and foundations, with separate chalet steps and support posts. Ignore roof overhangs and broken posts. Check each step and replan on obstruction. Separate overlaps caused by moved objects.
 - Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
-- Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
+- Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Loading a slot restores the complete saved world, including intact built-in objects that were destroyed after the save, spawned or removed objects, moved objects, and terrain. Visitor load clears later on-device destruction and edits so a following world sync cannot put those later changes back. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
 - In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
 - Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Torch, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores, travelling spiral filaments and endpoint flares fixed to the shot path for 180 ms. Expand a fading impact ring over 280 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
 - Footer lists the live binding summary.
@@ -1072,4 +1072,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.66`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.67`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

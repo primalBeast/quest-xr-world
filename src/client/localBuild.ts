@@ -20,6 +20,30 @@ export class LocalBuild {
   private removed = new Set<string>();
   private water: WaterSource[] = [];
 
+  adopt(saved: WorldState, shared: WorldState) {
+    this.terrain.clear();
+    this.objects = [];
+    this.removed.clear();
+    this.water = [];
+    const sharedChunks = new Map(shared.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, chunk]));
+    for (const chunk of saved.terrainChunks) {
+      const prior = sharedChunks.get(`${chunk.chunkX},${chunk.chunkZ}`);
+      if (prior && JSON.stringify(prior.heights) === JSON.stringify(chunk.heights) && JSON.stringify(prior.paint) === JSON.stringify(chunk.paint)) continue;
+      this.terrain.set(`${chunk.chunkX},${chunk.chunkZ}`, {
+        chunkX: chunk.chunkX,
+        chunkZ: chunk.chunkZ,
+        heights: chunk.heights ? [...chunk.heights] : null,
+        paint: chunk.paint ? [...chunk.paint] : null,
+      });
+    }
+    const savedIds = new Set(saved.objects.map((object) => object.id));
+    for (const object of shared.objects) if (!savedIds.has(object.id)) this.removed.add(object.id);
+    const sharedIds = new Set(shared.objects.map((object) => object.id));
+    for (const object of saved.objects) if (!sharedIds.has(object.id)) this.objects.push(structuredClone(object));
+    const sharedWater = new Set(shared.waterSources.map((source) => source.id));
+    for (const source of saved.waterSources) if (!sharedWater.has(source.id)) this.water.push({ ...source });
+  }
+
   merge(world: WorldState): WorldState {
     const chunks = new Map(world.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, {
       chunkX: chunk.chunkX,
