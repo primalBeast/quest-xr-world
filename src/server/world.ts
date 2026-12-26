@@ -32,7 +32,7 @@ import { SCHEMA_VERSION } from "../shared/version.ts";
 import { randomBytes } from "node:crypto";
 import { createId, nowIso } from "../shared/ids.ts";
 import { festivePlacements } from "./festivePlacement.ts";
-import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES } from "../shared/templates.ts";
+import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES, SANTA_TEMPLATE } from "../shared/templates.ts";
 import {
   biomeAt,
   canGrowTrees,
@@ -164,8 +164,9 @@ export class WorldEngine {
     this.ensureCompositeTemplate();
     const addedFigures = this.ensureFestiveFigures();
     const addedActors = this.ensureVillageActors();
+    const addedSanta = this.ensureSanta();
     const leftoverTunnels = (metaMap.get("tunnels") ?? "[]") !== "[]";
-    if (this.installDesigns() || addedActors || addedFigures || leftoverTunnels) this.persistAll();
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta || leftoverTunnels) this.persistAll();
     this.loadAccess();
   }
 
@@ -419,7 +420,8 @@ export class WorldEngine {
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
     const addedFigures = this.ensureFestiveFigures();
     const addedActors = this.ensureVillageActors();
-    if (this.installDesigns() || addedActors || addedFigures) this.persistAll();
+    const addedSanta = this.ensureSanta();
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta) this.persistAll();
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -476,6 +478,7 @@ export class WorldEngine {
     }
     this.ensureChristmasDecor();
     this.ensureFestiveFigures();
+    this.ensureSanta();
     this.installPortal();
     for (const object of this.objects.values()) {
       if (!object.props) object.props = {};
@@ -503,6 +506,22 @@ export class WorldEngine {
       figure.id = id;
       figure.rotation = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
       this.putObject(figure);
+      changed = true;
+    }
+    return changed;
+  }
+
+  private ensureSanta(): boolean {
+    let changed = false;
+    if (!this.templates.has(SANTA_TEMPLATE.id) && this.templates.size < MAX_TEMPLATES) {
+      this.templates.set(SANTA_TEMPLATE.id, structuredClone(SANTA_TEMPLATE));
+      changed = true;
+    }
+    for (const object of this.objects.values()) {
+      if (object.templateId !== "custom_composite" || !/^santa claus$/i.test(object.name.trim())) continue;
+      object.templateId = "santa_claus";
+      if (object.props) delete object.props.parts;
+      object.updatedAt = nowIso();
       changed = true;
     }
     return changed;

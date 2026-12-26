@@ -71,7 +71,7 @@ export function materialFor(templateId: string, name = ""): MaterialKind {
   if (key.includes("snow")) return "snow";
   if (key.includes("rock") || key.includes("stone") || key.includes("granite")) return "stone";
   if (key.includes("lantern") || key.includes("switch") || key.includes("metal")) return "metal";
-  if (key.includes("tree") || key.includes("oak") || key.includes("pine") || key.includes("leaf")) return "organic";
+  if (key.includes("tree") || key.includes("oak") || key.includes("pine") || key.includes("leaf") || key.includes("santa")) return "organic";
   return "wood";
 }
 

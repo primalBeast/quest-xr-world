@@ -148,3 +148,16 @@ export const FESTIVE_TEMPLATES: AssetTemplate[] = [
   id, name, color, version: 1, category: "prop", movable: true, interactive: false,
   roughness: .75, metalness: 0, lod: [{ level: 0, maxDistance: 100, primitive: "box" }],
 }));
+
+export const SANTA_TEMPLATE: AssetTemplate = {
+  id: "santa_claus",
+  name: "Santa Claus",
+  color: "#b11634",
+  version: 1,
+  category: "prop",
+  movable: true,
+  interactive: false,
+  roughness: 0.75,
+  metalness: 0,
+  lod: [{ level: 0, maxDistance: 100, primitive: "box" }],
+};

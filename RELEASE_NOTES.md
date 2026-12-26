@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.62 — 2026-12-26
+
+- Santa Claus is now a sculpted character with a velvet suit, fur trim, leather belt and boots, spectacles, a layered beard, and a toy sack. He breathes, looks around, and waves, and he uses the same grab and destruction physics as the other figures.
+- The existing Starter Island Santa keeps his place and rotation and upgrades in place on reload. `santa_claus` is also in the catalog, Object Mall, and MCP spawn list.
+- Wireframe: Off / On is on the VR menu and desktop top bar. When on, world geometry draws as clean wireframe without textures, and the VR menu stays readable.
+- Newly added or Mall-cloned grey aliens render solid and start running. Putting one down with the Gravity Gun resumes the run immediately.
+
 ## v0.5.61 — 2026-12-25
 
 - VR Save and Load work for unsigned Quest sessions by keeping slots on the device when the shared world is read-only. Save and Load status now sits in its own banner and no longer covers the help line under the buttons.

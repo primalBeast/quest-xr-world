@@ -145,13 +145,14 @@ describe("stationary VR panel", () => {
     panel.position.z = -3;
     panel.updateMatrixWorld();
     const origin = new THREE.Vector3(.35,-.25,0);
-    const target = new THREE.Vector3((263/1024-.5)*2.1,(.5-833/MENU_CANVAS_HEIGHT)*2.13*MENU_CANVAS_HEIGHT/1040,-3);
+    const target = new THREE.Vector3((753/1024-.5)*2.1,(.5-833/MENU_CANVAS_HEIGHT)*2.13*MENU_CANVAS_HEIGHT/1040,-3);
     const uv = new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObject(panel)[0].uv!;
     expect(menuCommand(uv.x,uv.y)).toBe("Exit VR");
     expect(menuCommand(.25,.96)).toBeNull();
     expect(menuCommand(.25,1-140/MENU_CANVAS_HEIGHT)).toBeNull();
     expect(menuCommand(.75,1-107/MENU_CANVAS_HEIGHT)).toBe("Playing");
     expect(menuCommand(.75,1-767/MENU_CANVAS_HEIGHT)).toBe("Headlamp");
+    expect(menuCommand(.25,1-833/MENU_CANVAS_HEIGHT)).toBe("Wireframe");
   });
 });
 

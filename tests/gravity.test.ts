@@ -142,7 +142,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       objectGroup.children[i].updateMatrixWorld(true);
       await Promise.resolve();
     }
-    expect(menuCommand(.25,1-899/1280)).toBe("Weapons");
+    expect(menuCommand(.75,1-899/1280)).toBe("Weapons");
     const projectile=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
     projectile.userData.objectId="projectile";
     projectile.position.set(1,1.6,-1.5);
@@ -173,13 +173,13 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       click(1,0);
     };
     for (const [x,command] of [[263,visitMall],[753,visitIsland]] as const) {
-      choose(753,773);
+      choose(263,839);
       choose(x,47);
       await Promise.resolve();
       expect(command).toHaveBeenCalledTimes(1);
       click(0,5);
     }
-    choose(753,773); // Worlds
+    choose(263,839); // Worlds
     choose(263,113); // Browse Designs
     choose(263,47); // Animals
     choose(263,47); // Bramble
@@ -194,7 +194,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     choose(753,575); // Undo
     expect(undo).not.toHaveBeenCalled();
     expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,976,930);
-    choose(263,839);
+    choose(753,839);
     choose(581,-18); // Weather remains independent on the weapons page.
     expect(changeSky.mock.calls).toEqual([["time"],["weather"]]);
     choose(753,47);
@@ -250,7 +250,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(applyForce).toHaveBeenCalledTimes(1);
     expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
     click(0,5);
-    for(const [x,y] of [[263,839],[753,113],[753,47]]) {
+    for(const [x,y] of [[753,839],[753,113],[753,47]]) {
       right.lookAt((x/1024-.5)*2.1,1.6+(.5-(y+60)/1280)*2.13*1280/1040,-3);
       right.rotateY(Math.PI);
       click(1,0);
@@ -326,7 +326,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     expect(commitMove).toHaveBeenCalledTimes(1);
     expect(commitMove.mock.calls[0][1].x).toBeGreaterThan(83);
     click(0,5);
-    choose(263,839);
+    choose(753,839);
     choose(263,179); // Torch
     choose(753,47);
     expect(system.torches.map(t=>t.visible)).toEqual([false,true]);
@@ -355,7 +355,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     for(let i=0;i<20;i++) tick();
     expect(system.torches[1].flame.getWorldPosition(new THREE.Vector3()).z).toBeGreaterThan(-.3);
     click(0,5);
-    choose(263,839);
+    choose(753,839);
     choose(753,179); // Unequip
     choose(753,47);
     expect(system.torches[1].visible).toBe(false);

@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.61**
+Current version: **0.5.62**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -137,6 +137,10 @@ The game saves a design as a template, with a list of parts for custom builds. T
 Use **Share visitor link** for a read-only session. Add `?role=cobuilder` for a co-builder.
 
 ## Island highlights
+
+Wireframe: Off / On sits beside Headlamp on the VR menu and desktop top bar. Newly placed grey aliens stay solid and start running.
+
+Starter Island keeps the upgraded Santa Claus figure. Reload to see the sculpted Santa in place of the earlier block figure. Santa is also in the Object Mall and can be spawned by template `santa_claus`.
 
 Starter Island features a rugged alpine mountain with exposed rock above the tree line, a snowy summit and snow-filled gullies. Christmas Island features a decorated snow-dusted fir, a harnessed reindeer, Holly and Pip, Rowan the toymaker, and four animated stone hearths with flames, coals, smoke and sparks. The new reindeer and first two elves also appear beside the original figures on the main island.
 

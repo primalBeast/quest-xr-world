@@ -41,8 +41,29 @@ export function runnerAt(seconds:number) {
 }
 
 // Resolve transient patrol coordinates without overwriting the saved anchor.
-export function livePosition(object:{id:string;position:Vec3},ground:(x:number,z:number)=>number) {
-  if (object.id!==runnerId || !onRoute(object.position)) return object.position;
-  const p=runnerAt(Date.now()/1000);
+export function alienRuns(object:{id:string;templateId?:string;position:Vec3}) {
+  if (object.id===runnerId) return onRoute(object.position);
+  return object.templateId==="village-grey";
+}
+
+export function alienPhase(id:string) {
+  let hash=0;
+  for (let i=0;i<id.length;i++) hash=(hash*33+id.charCodeAt(i))>>>0;
+  return (hash%1000)/1000*18;
+}
+
+export function alienAt(object:{id:string;templateId?:string;position:Vec3},seconds:number) {
+  if (object.id===runnerId) return runnerAt(seconds);
+  const phase=alienPhase(object.id);
+  const angle=seconds*0.55+phase;
+  return {
+    x:object.position.x+Math.cos(angle)*3.4,
+    z:object.position.z+Math.sin(angle)*3.4,
+  };
+}
+
+export function livePosition(object:{id:string;templateId?:string;position:Vec3},ground:(x:number,z:number)=>number) {
+  if (!alienRuns(object)) return object.position;
+  const p=alienAt(object,Date.now()/1000);
   return {...p,y:ground(p.x,p.z)};
 }

@@ -2,7 +2,7 @@ import { cafeDesigns } from "./cafe.ts";
 import { dragonRecipe } from "./composite.ts";
 import { market } from "./market.ts";
 import type { AssetTemplate } from "./schema.ts";
-import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES } from "./templates.ts";
+import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES, SANTA_TEMPLATE } from "./templates.ts";
 
 export function design(id: string, name: string, color = "#ae8248"): AssetTemplate {
   return { id, name, color, version: 1, category: "prop", movable: true, interactive: false,
@@ -12,7 +12,7 @@ export function design(id: string, name: string, color = "#ae8248"): AssetTempla
 const houses = ["Lingonberry Lodge", "Evergreen House", "Frostflower", "Gingerbread Bakery", "Starlight Clock House"];
 export const devices = ["Gravity", "Torch", "Pulse", "Igniter", "Rocket Launcher"] as const;
 export const catalog = [
-  ...DEFAULT_TEMPLATES, ...FESTIVE_TEMPLATES,
+  ...DEFAULT_TEMPLATES, ...FESTIVE_TEMPLATES, SANTA_TEMPLATE,
   design("festival-fir", "Village Christmas Tree", "#306648"),
   design("tuft", "Meadow Grass"), design("flower", "Buttercup"), design("pebble", "Pebble"),
   design("village-grey", "Grey Alien", "#989e99"),
@@ -28,7 +28,7 @@ export const catalog = [
 const departments = [
   ["Plants","pine-tree","oak-tree","festival-fir","tuft","flower"],
   ["Animals","starlight-stag","dragon"],
-  ["Intelligent Beings","starlight-lantern","starlight-gift","starlight-rowan","village-grey", ...market.map((_,i)=>"worker-"+i)],
+  ["Intelligent Beings","starlight-lantern","starlight-gift","starlight-rowan","santa_claus","village-grey", ...market.map((_,i)=>"worker-"+i)],
   ["Tools & Lights","display-0","display-1","lantern","village-lamp","campfire","switch"],
   ["Weapons","display-2","display-3","display-4"],
   ["Buildings","cabin",...houses.map((_,i)=>"lodge-"+i),"dock","door"],

@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.61**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.62**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.61`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.62`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -115,6 +115,7 @@ src/shared/cafe.ts
 src/client/christmasTree.ts
 src/client/festiveFigures.ts
 src/client/rowan.ts
+src/client/santa.ts
 src/client/hearth.ts
 src/client/torch.ts
 src/client/greyAlien.ts
@@ -156,7 +157,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.61"
+APP_VERSION = "0.5.62"
 SCHEMA_VERSION = 1
 ```
 
@@ -327,7 +328,7 @@ On preset `starter-island` only:
 - Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A builder placement stops the run. Releasing him from the Gravity Gun returns him to (6, 166.4), grounds and uprights him, and resumes the run immediately. Keep moved and destroyed states across reloads.
 - Follow the shared closed Catmull-Rom route around the cottages and through the market at 3.15 m/s using Unix time. Use the moving position for blast distances. Clear procedural trees along the route, follow terrain, articulate knees and feet at 1.7 strides per second, suspend during VR manipulation and hide the running model beyond 75 m from the village centre.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
-- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
+- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island. Santa Claus is a sculpted `santa_claus` character with velvet, fur, leather, spectacles, a layered beard and a toy sack. Existing `custom_composite` objects named Santa Claus keep their id, position and rotation and upgrade to `santa_claus` on load.
 - Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
 - Stable object ids: `xmas-grey`, `xmas-market-0…3`, `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
 
@@ -565,7 +566,9 @@ Selection:
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching the shared world.
 - Choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows one line naming the control. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. Re-ground only objects inside the brush radius. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
-- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Exit VR, Worlds, Weapons.
+- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons.
+- Wireframe toggles `Wireframe: Off` and `Wireframe: On` on the VR menu and desktop top bar. When on, terrain, buildings, props, trees and characters render as wireframe with texture maps detached. The VR menu and tool hint stay textured and readable. Newly rebuilt chunks and spawned objects follow the current wireframe state. Turning it off restores the saved materials and maps.
+- Every `village-grey` alien uses its own opaque materials. A newly spawned or Mall-cloned alien starts running immediately and resumes running as soon as the Gravity Gun puts it down. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
 - Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
 - Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
 - In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
@@ -1062,4 +1065,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.61`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.62`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

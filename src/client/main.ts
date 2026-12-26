@@ -8,11 +8,13 @@ import { buildDoor } from "./portal.ts";
 import { enteredDoor, inApproach, portalId, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import { shelves } from "../shared/catalog.ts";
 import { catalogModel, modelTicks } from "./catalogModels.ts";
+import { animateSanta, isSantaObject, santaFigure } from "./santa.ts";
 import { tickFir } from "./christmasTree.ts";
 import { arcade, syncArcade } from "./mall.ts";
 import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
-import { home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
+import { alienAt, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
+import { applyWireframe, setWireframe, wireframeOn } from "./wireframe.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
 import { listLocalSaves, readLocalSave, writeLocalSave } from "./localSaves.ts";
 import { isMallDisplay } from "../shared/mallGrab.ts";
@@ -318,10 +320,11 @@ function sceneViews(): SceneObjectView[] {
 function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
   mesh.userData.lane = object.templateId.startsWith("cafe-");
-  if (object.id === runnerId && object.templateId==="village-grey") {
-    const patrol=onRoute(object.position);
+  if (object.templateId==="village-grey") {
+    const patrol=alienRuns(object);
     if (mesh.userData.patrol && !patrol) restGrey(mesh);
     mesh.userData.patrol=patrol;
+    mesh.userData.patrolHome={...object.position};
     mesh.visible=true;
   }
   mesh.position.set(object.position.x - base.x, object.position.y, object.position.z - base.z);
@@ -382,6 +385,7 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
     });
   }
   if (playArrival(worldReady, !isNew, alreadyVisible)) beginTransporter(mesh, scene);
+  if (wireframeOn()) applyWireframe(mesh);
   return mesh;
 }
 
@@ -389,7 +393,9 @@ function propModel(object:WorldObject,template:WorldState["templates"][number]|u
   const small = ["tuft","flower","pebble"].includes(object.templateId) ? details[object.templateId==="pebble" ? "rock" : object.templateId].clone() : null;
   if (small) small.position.y=object.templateId==="tuft" ? .14 : .07;
   const detail = details[object.id.split(":")[1]];
-  const mesh = object.props.decor ? carriedDecor(object.id) : object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : object.templateId === "custom_composite"
+  const mesh = object.props.decor ? carriedDecor(object.id) : object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : isSantaObject(object.templateId, object.name)
+    ? santaFigure()
+    : object.templateId === "custom_composite"
     ? createComposite((object.props.parts as CompositePart[]) ?? [])
     : template?.parts ? createComposite(template.parts)
     : small ? new THREE.Group().add(small)
@@ -527,6 +533,14 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   applyEnvironment();
   applyMallQuality();
   fillTemplates();
+  if (wireframeOn()) {
+    applyWireframe(terrainGroup);
+    applyWireframe(objectGroup);
+    applyWireframe(vegGroup);
+    applyWireframe(christmasGroup);
+    applyWireframe(waterGroup);
+    applyWireframe(arcade);
+  }
   if (!renderer.xr.isPresenting) drawMap();
 }
 
@@ -727,6 +741,7 @@ function refreshChunks(force = false) {
     }
     chunks.clear();
     rebuildVegetation();
+    if (wireframeOn()) applyWireframe(arcade);
     return;
   }
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
@@ -753,6 +768,7 @@ function refreshChunks(force = false) {
       mesh.frustumCulled = false;
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
+      if (wireframeOn()) applyWireframe(mesh);
     }
   }
   for (const [key, mesh] of chunks) {
@@ -763,6 +779,11 @@ function refreshChunks(force = false) {
     }
   }
   rebuildVegetation();
+  if (wireframeOn()) {
+    applyWireframe(terrainGroup);
+    applyWireframe(vegGroup);
+    applyWireframe(arcade);
+  }
 }
 
 function rebuildVegetation() {
@@ -1783,6 +1804,12 @@ async function takeMallCopy(id: string): Promise<string> {
   return copy.id;
 }
 
+function setWireframeView(on: boolean) {
+  setWireframe(scene, on);
+  const button = document.getElementById("btn-wireframe");
+  if (button) button.textContent = on ? "Wireframe: On" : "Wireframe: Off";
+}
+
 function setHeadlamp(on: boolean) {
   headlampOn = on;
   headlamp.intensity = on ? 9.2 : 0;
@@ -2229,6 +2256,7 @@ function bindUi() {
   };
   $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
   $("btn-headlamp").onclick = () => setHeadlamp(!headlampOn);
+  $("btn-wireframe").onclick = () => setWireframeView(!wireframeOn());
   showToolHint();
   $("btn-notes").onclick = () => {
     const dialog = $("notes-dialog") as HTMLDialogElement;
@@ -2558,11 +2586,14 @@ const xrSystem = createXrSystem({
   takeMallCopy,
   headlampOn: () => headlampOn,
   toggleHeadlamp: () => setHeadlamp(!headlampOn),
+  wireframeOn: () => wireframeOn(),
+  toggleWireframe: () => setWireframeView(!wireframeOn()),
   commitMove: async (id,position,q) => {
     quietArrivals.add(id);
-    const resume = id === runnerId;
-    const drop = resume ? resumeHome(groundY(home.x, home.z)) : { x: position.x, y: position.y, z: position.z };
-    const rotation = resume ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
+    const held=state?.objects.find(o=>o.id===id);
+    const resume = id === runnerId || held?.templateId==="village-grey";
+    const drop = id === runnerId ? resumeHome(groundY(home.x, home.z)) : { x: position.x, y: position.y, z: position.z };
+    const rotation = id === runnerId ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
     if (role === "visitor") {
       localPhysics.move(id, drop, rotation);
       renderLocalChanges();
@@ -2574,11 +2605,18 @@ const xrSystem = createXrSystem({
         applyState(world, world.waterPaths, true);
     }
     if (resume) {
-      const runner = objectGroup.children.find((child) => child.userData.objectId === runnerId);
+      const runner = objectGroup.children.find((child) => child.userData.objectId === id);
       if (runner) {
         runner.userData.patrol = true;
+        runner.userData.patrolHome = { x: drop.x, y: drop.y, z: drop.z };
         runner.quaternion.identity();
-        runGrey(runner, Date.now() / 1000, origin.x, origin.z, groundY);
+        const seconds=Date.now()/1000;
+        if (id===runnerId) runGrey(runner, seconds, origin.x, origin.z, groundY);
+        else {
+          const path=alienAt({id,templateId:"village-grey",position:drop},seconds);
+          const next=alienAt({id,templateId:"village-grey",position:drop},seconds+.06);
+          runGrey(runner, seconds, origin.x, origin.z, groundY, path, next);
+        }
       }
     }
   },
@@ -3064,6 +3102,19 @@ renderer.setAnimationLoop((time) => {
     const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
     if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));
   });
+  if (state) {
+    const seconds=Date.now()/1000;
+    for (const child of objectGroup.children) {
+      const id=String(child.userData.objectId ?? "");
+      if (!child.userData.patrol || id===runnerId || xrSystem.manipulating(id)) continue;
+      const homeAt=child.userData.patrolHome as {x:number;z:number} | undefined;
+      if (!homeAt) continue;
+      const path=alienAt({id,templateId:"village-grey",position:{x:homeAt.x,y:0,z:homeAt.z}},seconds);
+      const next=alienAt({id,templateId:"village-grey",position:{x:homeAt.x,y:0,z:homeAt.z}},seconds+.06);
+      child.visible=true;
+      runGrey(child,seconds,origin.x,origin.z,groundY,path,next);
+    }
+  }
   if (heldId) {
     const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
     if (held) {
@@ -3087,6 +3138,7 @@ renderer.setAnimationLoop((time) => {
       modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
       if (child.userData.composite) animateComposite(child, clock);
       if (child.userData.festive) animateFigure(child, clock, mallDistance);
+      if (child.userData.santa) animateSanta(child, clock, mallDistance);
     }
   }
   tickFir(clock);

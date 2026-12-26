@@ -77,6 +77,8 @@ export interface XrContext {
   takeMallCopy?: (id: string) => Promise<string>;
   headlampOn?: () => boolean;
   toggleHeadlamp?: () => void;
+  wireframeOn?: () => boolean;
+  toggleWireframe?: () => void;
   refresh: () => Promise<void>;
   worldId: () => string | undefined;
   interactRoots: () => THREE.Object3D[];
@@ -152,6 +154,7 @@ const MENU_BUTTONS = [
   "Save",
   "Load",
   "Headlamp",
+  "Wireframe",
   "Exit VR",
   "Worlds", "Weapons",
 ] as const;
@@ -235,6 +238,7 @@ export function createXrSystem(ctx: XrContext) {
   menu.renderOrder = 18;
   menu.visible = false;
   menu.name = "vr-tool-menu";
+  menu.userData.ui = true;
   menu.frustumCulled = false;
   menu.rotation.set(0, 0, 0);
   ctx.scene.add(menu);
@@ -743,6 +747,10 @@ export function createXrSystem(ctx: XrContext) {
       ctx.toggleHeadlamp?.();
       menuMessage = ctx.headlampOn?.() ? "Headlamp on" : "Headlamp off";
     }
+    else if (button === "Wireframe") {
+      ctx.toggleWireframe?.();
+      menuMessage = ctx.wireframeOn?.() ? "Wireframe on" : "Wireframe off";
+    }
     else if (button === "Back") {
       page = page==="hands" ? "weapons" : page==="designs" ? "departments" : page==="departments" ? "worlds" : "main";
     } else if (button === "Browse Designs") page="departments";
@@ -864,7 +872,8 @@ export function createXrSystem(ctx: XrContext) {
         (label === "Raise/Lower" ? "raise" : label.toLowerCase()) === ctx.getTool() ||
         label === (ctx.getMode() === "building" ? "Building" : "Playing") ||
         (label === "Grid Snap" && ctx.snapGrid()) ||
-        (label === "Headlamp" && Boolean(ctx.headlampOn?.()));
+        (label === "Headlamp" && Boolean(ctx.headlampOn?.())) ||
+        (label === "Wireframe" && Boolean(ctx.wireframeOn?.()));
       const usedSlot = page === "save" && /^Slot [123]$/.test(label) && Boolean(slotSave(saves, label));
       const emptySlot = page === "save" && /^Slot [123]$/.test(label) && !slotSave(saves, label);
       g.fillStyle = label === hoverButton ? "#976021" : label === "Exit VR" ? "#993948" : usedSlot || active ? "rgba(143,224,194,0.28)" : emptySlot ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.08)";
@@ -880,6 +889,8 @@ export function createXrSystem(ctx: XrContext) {
               ? slotLabel(label, slotSave(saves, label))
               : label === "Headlamp"
                 ? `Headlamp: ${ctx.headlampOn?.() ? "On" : "Off"}`
+              : label === "Wireframe"
+                ? `Wireframe: ${ctx.wireframeOn?.() ? "On" : "Off"}`
               : label;
       g.fillText(active ? "✓ " + text : text, x + 18, y + 38, 434);
     });

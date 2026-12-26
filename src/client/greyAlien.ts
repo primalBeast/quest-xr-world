@@ -141,9 +141,26 @@ function buildGrey() {
 }
 
 let prototype:T.Group | undefined;
+function cloneAlienMaterials(root:T.Object3D) {
+  root.traverse(child=>{
+    const mesh=child as T.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    mesh.material=Array.isArray(mesh.material) ? mesh.material.map(material=>material.clone()) : mesh.material.clone();
+    const materials=Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      material.transparent=false;
+      material.opacity=1;
+      material.depthWrite=true;
+      material.needsUpdate=true;
+    }
+  });
+}
+
 export function greyAlien() {
   prototype ??=buildGrey();
-  return prototype.clone();
+  const clone=prototype.clone();
+  cloneAlienMaterials(clone);
+  return clone;
 }
 
 export function restGrey(root:T.Object3D) {
@@ -154,8 +171,8 @@ export function restGrey(root:T.Object3D) {
   });
 }
 
-export function runGrey(root:T.Object3D,seconds:number,ox:number,oz:number,ground:(x:number,z:number)=>number) {
-  const p=runnerAt(seconds), next=runnerAt(seconds+.06);
+export function runGrey(root:T.Object3D,seconds:number,ox:number,oz:number,ground:(x:number,z:number)=>number,path?:{x:number;z:number},nextPath?:{x:number;z:number}) {
+  const p=path ?? runnerAt(seconds), next=nextPath ?? runnerAt(seconds+.06);
   const y=ground(p.x,p.z);
   root.position.set(p.x-ox,y,p.z-oz);
   root.rotation.y=Math.atan2(next.x-p.x,next.z-p.z);
