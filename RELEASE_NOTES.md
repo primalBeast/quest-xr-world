@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.64 — 2026-12-26
+
+- Added a limb-darkened Sun with warm horizon glow and a NASA LRO Moon with Sun-facing phases and faint earthshine.
+- Replaced 132 cloud spheres with layered wind-driven clouds that respond to sunlight, moonlight, weather and lightning. Clouds obscure the discs and dim stars.
+- Combined the sky background, Sun, Moon and clouds into one 528-triangle draw per view. Cloud detail is baked offline and celestial directions interpolate between samples.
+
 ## v0.5.63 — 2026-12-26
 
 - Running aliens, including the Christmas Island runner and any newly spawned or Mall-cloned alien, steer around nearby buildings, trees, rocks, props, characters, and other aliens.

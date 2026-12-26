@@ -164,23 +164,7 @@ const skyRig = createSkyRig(scene);
 let atmosphere: AtmosphereState = createAtmosphere();
 let seenAtmosphereEpoch = 0;
 let atmosphereReady = false;
-const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(700, 48, 32),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-      top: { value: new THREE.Color("#6f9ec8") },
-      bottom: { value: new THREE.Color("#d7e6f2") },
-      horizon: { value: new THREE.Color("#e7f1f8") },
-      horizonStrength: { value: 0.28 },
-    },
-    vertexShader: `precision highp float; varying vec3 vView; void main(){ vec4 viewPos = modelViewMatrix * vec4(position, 1.0); vView = viewPos.xyz; gl_Position = projectionMatrix * viewPos; }`,
-    fragmentShader: `precision highp float; varying vec3 vView; uniform vec3 top; uniform vec3 bottom; uniform vec3 horizon; uniform float horizonStrength; void main(){ vec3 viewDir = normalize(vView); vec3 dir = normalize(vec3(dot(viewDir, vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])), dot(viewDir, vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])), dot(viewDir, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])))); float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0); vec3 color = mix(bottom, top, smoothstep(0.42, 0.92, h)); float band = pow(1.0 - abs(dir.y), 3.4); color = mix(color, horizon, band * horizonStrength); gl_FragColor = vec4(color, 1.0); }`,
-  }),
-);
-sky.frustumCulled = false;
-scene.add(sky);
+const sky=skyRig.dome;
 
 const maps = makeSurfaceMaps();
 const powder=new Powder();
@@ -3099,7 +3083,6 @@ renderer.setAnimationLoop((time) => {
   xrSystem.update(dt);
   checkDoor(time);
   updateCamera();
-  sky.position.copy(camera.getWorldPosition(sky.position));
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
   waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;

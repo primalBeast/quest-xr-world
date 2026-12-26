@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.63**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.64**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.63`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.64`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -103,6 +103,10 @@ src/shared/vrControllerConfig.ts
 src/client/main.ts
 src/client/xr.ts
 src/client/sky.ts
+src/client/skyDome.ts
+public/moon-lro.jpg
+public/cloud-field.jpg
+scripts/bake-clouds.mjs
 src/client/lightning.ts
 src/client/terrainMesh.ts
 src/client/trees.ts
@@ -158,7 +162,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.63"
+APP_VERSION = "0.5.64"
 SCHEMA_VERSION = 1
 ```
 
@@ -409,12 +413,12 @@ lon -81.2453
 timeZone America/Toronto
 ```
 
-`skyFrame(timeOfDay)` returns sun and moon altitude, azimuth, and moon phase. Place the sun disc at distance 260 and the moon at 240. Sun visible when altitude `> -3`. Moon visible when altitude `> -2`. Moon shows a textured disc and phase terminator. Sun is a glowing disc. Directional light follows the sun. Desktop shadows use `PCFSoftShadowMap`.
+Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.005 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.007 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Directional light follows the sun. Desktop shadows use `PCFSoftShadowMap`.
 
 ### Night, stars, clouds, weather
 
-- Nights are darker and atmospheric, with a visible star field: 800 points, radius 520. Star opacity follows night darkness and cloud cover.
-- Clouds: 22 clouds, 6 puffs each, drifting.
+- Nights are darker and atmospheric, with a visible star field: 800 points at optical infinity. Fade stars near the horizon, in daylight and behind clouds. Mask them behind the Moon.
+- Clouds: sample a packed 512 × 512 repeating height and slope texture at two wind-driven scales plus one offset for self-shadowing. Blend coverage with weather, brighten sunward edges, warm the clouds at sunset and illuminate them during lightning. Avoid per-frame geometry uploads and volumetric ray marching.
 - Weather states: `clear`, `partly_cloudy`, `overcast`, `misty_fog`, `light_rain`, `rainstorm`, `snow_flurry`. Legacy names `fog`, `rain`, and `snow` normalize into those states.
 - Start weights: clear 0.22, partly cloudy 0.24, overcast 0.14, misty fog 0.10, light rain 0.12, rainstorm 0.08, snow flurry 0.10.
 - Transitions only move to adjacent states. Blend lasts `45 + random()*30` seconds. Time between changes is `180 + random()*180` seconds.
@@ -997,7 +1001,7 @@ Quest 3 presentation settings:
 
 Camera: FOV 68, near 0.12, far 1200.
 
-Atmosphere and sky update on a 200 ms cadence in the XR path helpers. Foliage does not cast shadows while presenting. Terrain, particles, clouds, decor, and debris do not cast shadows.
+Refresh environment lighting and palette every 200 ms or on lightning changes. Update sky motion each frame. Foliage does not cast shadows while presenting. Terrain, particles, clouds, decor, and debris do not cast shadows.
 
 Keep the VR frame loop allocation-light. Reuse scratch vectors. Sleep settled debris.
 
@@ -1046,7 +1050,7 @@ The rebuild is complete only when all of the following are true:
 1. First load shows a finished glass HUD and a visible starter island around the player, in third person, Building Mode, jump map expanded.
 2. The saved default world id remains `starter-island` after process restart.
 3. The player and Quest headset stand on terrain at spawn and after teleport.
-4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights.
+4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights. Verify that changing time repositions both discs immediately, thicker clouds obscure them, and walking does not shift their apparent directions.
 5. Quest controllers appear as controller models, with no covering boxes.
 6. Left stick walks in the pushed direction relative to gaze. Right stick snap-turns. Hold right A to aim a farther arc by tilting up; release to land on the ground.
 7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR. Check visitor equipment and Grid Snap, denied visitor Undo with visible feedback, and builder Place on terrain after closing the menu.
@@ -1067,4 +1071,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.63`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.64`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

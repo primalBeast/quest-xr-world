@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.63**
+Current version: **0.5.64**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -30,6 +30,14 @@ The buildings, trees, fence sections and lamps are movable and destructible. Loo
 - Watch Cinnamon stir cocoa, Tinker present a gift, Opal polish an ornament and Wick light a candle. Approach from the front and the elves occasionally look up at you.
 - Wind carries snow across Christmas Island. Fresh powder builds on the ground and stall roofs. Walk on snow to leave alternating bootprints that gradually fill in, faster during flurries. Snow and tracks are local visual effects and reset when you reload or change worlds.
 - Live MCP control at `/mcp` plus WebSocket sync
+
+## Sky and weather
+
+Use the clock and weather controls to see the Sun warm near the horizon, clouds drift across the Moon and stars, and lightning illuminate storm clouds. The Moon follows the current phase for London, Ontario. Its apparent diameter is slightly enlarged to about 0.8° for visibility in VR.
+
+The sky, Sun, Moon and clouds share one draw per view. The app ships both textures locally. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
+
+Lunar image credit goes to NASA’s Goddard Space Flight Center Scientific Visualization Studio, Ernie Wright, using Lunar Reconnaissance Orbiter data. See [Moon Phase and Libration, 2026](https://svs.gsfc.nasa.gov/5587/) and [frame 2177](https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.2177.jpg).
 
 ## Run locally
 
