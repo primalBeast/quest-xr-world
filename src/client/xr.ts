@@ -5,14 +5,14 @@ import { Recoil, vibrate, type Kick } from "./recoil.ts";
 import { weaponBeam } from "./weaponBeam.ts";
 import type { Effect } from "./audio.ts";
 import { rockets } from "./rockets.ts";
-import { Flight, bodyBounds, grabOffset, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
+import { Flight, nearbySolids, bodyBounds, grabOffset, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
 import { APP_VERSION } from "../shared/version.ts";
 import { slotLabel, slotSave } from "./saves.ts";
 import { terrainAim, toolHint } from "./toolHints.ts";
-import { withinRayRange } from "../shared/xrPerf.ts";
+import { XR_RAY_RANGE, withinRayRange } from "../shared/xrPerf.ts";
 import {
   TELEPORT_ARC_POINTS,
   VR_BUTTON_INPUTS,
@@ -73,7 +73,7 @@ export interface XrContext {
   restoreWorld: () => Promise<void>;
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
   rotationFor: (id: string) => THREE.Quaternion;
-  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion) => Promise<void>;
+  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion, supported?:boolean) => Promise<void>;
   takeMallCopy?: (id: string) => Promise<string>;
   headlampOn?: () => boolean;
   toggleHeadlamp?: () => void;
@@ -308,7 +308,7 @@ export function createXrSystem(ctx: XrContext) {
   const raycaster = new THREE.Raycaster();
   // Check the rising part of the flame as well as the forward stroke.
   const plume=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,1,0),0,.22);
-  raycaster.far = 14;
+  const gravityRange=XR_RAY_RANGE*2;
   const rayOrigin = new THREE.Vector3();
   const rayDir = new THREE.Vector3();
   const scratchForward = new THREE.Vector3();
@@ -425,12 +425,12 @@ export function createXrSystem(ctx: XrContext) {
     } else pulse(state.controller);
   }
 
-  function collectRayTargets(origin: THREE.Vector3) {
+  function collectRayTargets(origin: THREE.Vector3,range=XR_RAY_RANGE) {
     rayTargets.length = 0;
     const consider = (object: THREE.Object3D) => {
       const dx = object.position.x - origin.x;
       const dz = object.position.z - origin.z;
-      if (!withinRayRange(Math.max(0, Math.hypot(dx, dz) - 4))) return;
+      if (!withinRayRange(Math.max(0, Math.hypot(dx, dz) - 4),range)) return;
       rayTargets.push(object);
     };
     for (const child of ctx.objectGroup.children) consider(child);
@@ -445,9 +445,11 @@ export function createXrSystem(ctx: XrContext) {
     controller.updateMatrixWorld(true);
     rayOrigin.setFromMatrixPosition(controller.matrixWorld);
     rayDir.set(0, 0, -1).transformDirection(controller.matrixWorld);
+    const hand=controllers.find(c=>c.controller===controller)?.handedness;
+    raycaster.far=hand && hand!=="none" && equipped[hand]==="Gravity" ? gravityRange : XR_RAY_RANGE;
     raycaster.set(rayOrigin, rayDir);
     const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
-    const targets = collectRayTargets(rayOrigin);
+    const targets = collectRayTargets(rayOrigin,raycaster.far);
     if (!menu.visible && !equipped.right && ctx.getTool()==="select" && controller===controllerFor("right").controller) {
       targets.push(...ctx.displaySigns());
     }
@@ -610,10 +612,11 @@ export function createXrSystem(ctx: XrContext) {
     startGrab(id);
   }
 
-  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
+  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion,supported:boolean) {
     pending.add(id);
     try {
-      await ctx.commitMove(id, position.clone(), rotation);
+      if(supported)await ctx.commitMove(id,position.clone(),rotation,true);
+      else await ctx.commitMove(id,position.clone(),rotation);
     } catch (error) {
       console.error("VR move failed",error);
       await ctx.refresh();
@@ -672,40 +675,23 @@ export function createXrSystem(ctx: XrContext) {
     }
   }
 
-  const sweep=new THREE.Raycaster();
   function advanceFlights(dt: number) {
-    const origin = ctx.getOrigin();
-    for (const [id,flight] of flights) {
+    if(!flights.size)return;
+    const origin=ctx.getOrigin(),groups=roots();
+    for(const group of groups)group.updateWorldMatrix(true,true);
+    for(const [id,flight] of flights){
       const {position,velocity,rotation,center}=flight;
-      // Sweep once per frame against scene meshes. Substep the cheaper
-      // terrain and rotation simulation for fast throws and slow frames.
-      const speed=velocity.length();
-      if (flight.thrown && speed>1) {
-        const start=new THREE.Vector3(center.x-origin.x,center.y,center.z-origin.z);
-        sweep.set(start,velocity.clone().normalize());
-        const extent=flight.extent(sweep.ray.direction);
-        sweep.far=speed*dt+extent;
-        const hit=sweep.intersectObjects(collectRayTargets(start),true).find(h=>{
-          const other=targetId(h);
-          return other && other!==id;
-        });
-        if (hit) {
-          const n=hit.face?.normal.clone().transformDirection(hit.object.matrixWorld) ?? sweep.ray.direction.clone().negate();
-          if (n.dot(velocity)>0) n.negate();
-          // Only the struck target can take impact damage. Preserve the
-          // thrown body's existing health and continue its rebound.
-          if (speed>2) void ctx.applyForce(targetId(hit)!,"throw",Math.min(160,speed*5),sweep.ray.direction.clone(),worldPoint(hit.point));
-          center.addScaledVector(n,Math.max(0,extent-hit.distance)+.005);
-          flight.bounce(n,.24);
-        }
-      }
+      const solids=nearbySolids(groups,id,origin,flight,dt);
+      const impact=(other:string,speed:number)=>{
+        void ctx.applyForce(other,"throw",Math.min(160,speed*5),velocity.clone().normalize(),center.clone());
+      };
       let resting=false;
       const steps=Math.max(1,Math.ceil(dt*120));
-      for (let i=0;i<steps && !resting;i++) resting=flight.step(dt/steps,ctx.groundY);
+      for(let i=0;i<steps && !resting;i++)resting=flight.step(dt/steps,ctx.groundY,solids,impact);
       const live=movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
       if (!live || resting) {
         flights.delete(id);
-        if (live) void settle(id,position,rotation);
+        if (live) void settle(id,position,rotation,flight.supported);
       }
     }
   }
@@ -1260,7 +1246,7 @@ export function createXrSystem(ctx: XrContext) {
       const hand = state.handedness;
       if (hand === "none" || !state.grabId) continue;
       const stick = stickAxes(gamepad(hand)?.axes ?? []);
-      if (adjustingReach(hand) && stick.y) state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.1,14);
+      if (adjustingReach(hand) && stick.y) state.grabDistance = THREE.MathUtils.clamp(state.grabDistance-stick.y*dt*6,.1,equipped[hand]==="Gravity"?gravityRange:XR_RAY_RANGE);
       // A rolling 90 ms peak keeps the flick through trigger release latency.
       // Include the wrist rotation at the end of a short virtual lever.
       const aim = scratchPos.set(0,0,-.65).applyQuaternion(state.controller.quaternion).add(local);

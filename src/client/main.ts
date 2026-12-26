@@ -58,8 +58,7 @@ import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControll
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
-import { DebrisField } from "./debris.ts";
-import type { DebrisBody, ForceKind } from "../shared/physics.ts";
+import type { ForceKind } from "../shared/physics.ts";
 import { randomizeSky, atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
 import { bodyDirection } from "../shared/ephemeris.ts";
 import { headsetWorldForward } from "../shared/xrControls.ts";
@@ -201,11 +200,8 @@ const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
 scene.add(arcade, terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
-const debrisField = new DebrisField();
-scene.add(debrisField.group);
 let interact: ForceKind | "grab" | "throw" | "restore" = "punch";
 let heldId: string | null = null;
-const seenDestroyed = new Set<string>();
 const avatar = createCharacter();
 scene.add(avatar);
 const peerGroup = new THREE.Group();
@@ -308,7 +304,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
   mesh.userData.lane = object.templateId.startsWith("cafe-");
   if (object.templateId==="village-grey") {
-    const patrol=alienRuns(object);
+    const patrol=alienRuns(object) && object.position.y<=groundY(object.position.x,object.position.z)+.2;
     if (mesh.userData.patrol && !patrol) restGrey(mesh);
     mesh.userData.patrol=patrol;
     mesh.userData.patrolHome={...object.position};
@@ -428,8 +424,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     heldId=selectedId=null;
     speakPoint=null;
     if (state?.worldId!==next.worldId) {
-      seenDestroyed.clear();
-      debrisField.clear();
+      collapse.clear();
       applyPeers([]);
     }
     keys.clear();
@@ -454,7 +449,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   }
   if (role === "visitor") {
     sharedSnapshot = next;
-    next = localBuild.merge(localPhysics.merge(next));
+    next = localPhysics.merge(localBuild.merge(next));
   }
   const previous = state;
   if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) {powder.reset();cafePowder.reset();clearAlienBodies();}
@@ -474,8 +469,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
       if (!root || !prior) continue;
       const mask=Number(o.props.brokenPosts ?? 0);
       if ((mask & ~Number(prior.props.brokenPosts ?? 0)) && !o.props.destroyed) audio.effect("break", o.position);
-      if (o.props.destroyed && !prior.props.destroyed) collapse.drop(root,mask,origin);
-      else if (prior.props.destroyed && !o.props.destroyed) collapse.clear();
+      if (prior.props.destroyed && !o.props.destroyed) collapse.clear();
       syncPosts(root,mask);
     }
   } else collapse.clear();
@@ -483,6 +477,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     selectedId = null;
     $("mall-help").textContent = "Select an exhibit or its sign. Switch worlds and use Place to make a copy.";
   }
+  if(!arriving)syncDestruction(previous,next);
   state = { ...next, tunnels: [] };
   terrainMaterial.userData.laneEnabled.value=next.biomeRules.preset==="starter-island";
   syncArcade(next);
@@ -499,7 +494,6 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     rebuildObjects();
   }
   worldReady = true;
-  syncDestruction(previous, next);
   if (!terrainChanged && previous) {
     const vegetation = (w: WorldState) => JSON.stringify([w.portalAway,w.destroyedVeg,w.objects.filter(o=>o.id.startsWith("veg:")).map(o=>o.id)]);
     if (vegetation(previous) !== vegetation(next)) rebuildVegetation();
@@ -969,33 +963,24 @@ function objectIdFromHit(object: THREE.Object3D | null): string | null {
   return null;
 }
 
-function syncDestruction(previous: WorldState | null, next: WorldState) {
-  for (const object of next.objects) {
-    if (object.props.destroyed !== true || seenDestroyed.has(object.id)) continue;
-    seenDestroyed.add(object.id);
-    if (previous && previous.worldId === next.worldId) {
-      const position=livePosition(object,groundY);
-      audio.effect("break", position);
-      debrisField.spawn(localDebris({...object,position}), origin.x, origin.z, performance.now());
-    }
+// Capture live transforms before hot sync removes destroyed actors or
+// rebuilds vegetation. The same transition handles visitors and remote hits.
+function syncDestruction(previous:WorldState|null,next:WorldState){
+  if(!previous || previous.worldId!==next.worldId)return;
+  const intact=new Set(previous.objects.filter(o=>!o.props.destroyed).map(o=>o.id));
+  for(const o of next.objects){
+    if(!o.props.destroyed || !intact.has(o.id))continue;
+    const root=(villageOnly(o)?christmasWorld?.group:objectGroup)?.children.find(c=>c.userData.objectId===o.id);
+    if(root)collapse.drop(root,Number(o.props.brokenPosts??0),origin);
+    audio.effect("break",livePosition(o,groundY));
   }
-  for (const id of [...seenDestroyed]) {
-    const object = next.objects.find((item) => item.id === id);
-    if (object && object.props.destroyed !== true) seenDestroyed.delete(id);
+  const removed=new Set(previous.destroyedVeg);
+  for(const id of next.destroyedVeg??[]){
+    if(removed.has(id))continue;
+    collapse.drop(vegGroup,0,origin,id);
+    const [x,z]=id.split(":").at(-1)!.split(",").map(Number);
+    audio.effect("break",{x,y:groundY(x,z),z});
   }
-}
-
-function localDebris(object: WorldObject): DebrisBody[] {
-  const material = (typeof object.props.material === "string" ? object.props.material : "wood") as DebrisBody["material"];
-  return Array.from({ length: 8 }, (_, i) => ({
-    id: `${object.id}-local-${i}`,
-    sourceId: object.id,
-    material,
-    position: { x: object.position.x, y: object.position.y + 0.6, z: object.position.z },
-    velocity: { x: (i - 3.5) * 0.8, y: 3 + (i % 3), z: ((i % 3) - 1) * 1.2 },
-    angular: { x: 2 + i, y: 1.4, z: -1.2 },
-    size: 0.42,
-  }));
 }
 
 // Keep fire outside the raycast roots so it cannot shield a burning object.
@@ -1057,16 +1042,14 @@ async function applyInteract(objectId: string, kind: ForceKind, force: number, d
   if (kind==="torch" && burns.get(objectId)?.until) return;
   if (role === "visitor") {
     if (!state) return;
-    const hit = localPhysics.hit(state, objectId, {kind, force, direction, point:impact},groundY);
-    if (hit && !hit.destroyed) debrisField.spawn(hit.debris, origin.x, origin.z, performance.now());
-    if (!hit && impact && objectId.startsWith("veg:")) audio.effect("break", impact);
+    localPhysics.hit(state, objectId, {kind, force, direction, point:impact},groundY);
     renderLocalChanges();
     return;
   }
   const source = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(objectId);
   const x = Number(source?.[1]), z = Number(source?.[2]);
   const point = kind!=="torch" && source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : impact;
-  const result = await api("/api/physics/force", {
+  await api("/api/physics/force", {
     worldId, point,
     objectId,
     force,
@@ -1074,7 +1057,6 @@ async function applyInteract(objectId: string, kind: ForceKind, force: number, d
     direction: direction ?? { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
   });
   if (worldId!==state?.worldId) return;
-  if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
   const world = await api("/api/world");
   if (state && world.worldId===worldId && state.worldId===worldId && world.revision>=state.revision) applyState(world, world.waterPaths, true);
 }
@@ -1086,7 +1068,6 @@ function bindInteractBar() {
       if (act === "restore") {
         if (role === "visitor") return;
         await api("/api/physics/restore", {});
-        seenDestroyed.clear();
         const world = await api("/api/world");
         applyState(world, world.waterPaths, true);
         return;
@@ -1119,8 +1100,8 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...debrisField.group.children], true);
-  const hit = hits[0];
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children], true);
+  const hit = hits.find(h=>targetId(h));
   if (!hit) return false;
   let id = targetId(hit) ?? objectIdFromHit(hit.object);
   const vegHit = hit.object.parent === vegGroup || hit.object.parent?.parent === vegGroup;
@@ -1982,8 +1963,6 @@ async function loadProgress(id: string) {
   } else {
     world = await readLocalSave(id);
   }
-  seenDestroyed.clear();
-  debrisField.clear();
   collapse.clear();
   localBuild = new LocalBuild();
   localPhysics = new LocalPhysics(role === "visitor" || localSlot);
@@ -2672,12 +2651,12 @@ const xrSystem = createXrSystem({
   toggleHeadlamp: () => setHeadlamp(!headlampOn),
   wireframeOn: () => wireframeOn(),
   toggleWireframe: () => setWireframeView(!wireframeOn()),
-  commitMove: async (id,position,q) => {
+  commitMove: async (id,position,q,supported=false) => {
     quietArrivals.add(id);
     const held=state?.objects.find(o=>o.id===id);
-    const resume = id === runnerId || held?.templateId==="village-grey";
-    const drop = id === runnerId ? resumeHome(groundY(home.x, home.z)) : { x: position.x, y: position.y, z: position.z };
-    const rotation = id === runnerId ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
+    const resume = !supported && (id === runnerId || held?.templateId==="village-grey");
+    const drop = resume && id === runnerId ? resumeHome(groundY(home.x, home.z)) : { x: position.x, y: position.y, z: position.z };
+    const rotation = resume && id === runnerId ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
     if (role === "visitor") {
       localPhysics.move(id, drop, rotation);
       renderLocalChanges();
@@ -2687,6 +2666,10 @@ const xrSystem = createXrSystem({
       const world = await api("/api/world");
       if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
         applyState(world, world.waterPaths, true);
+    }
+    if(supported && held?.templateId==="village-grey"){
+      const mesh=objectGroup.children.find(c=>c.userData.objectId===id);
+      if(mesh){mesh.userData.patrol=false;dropAlienBody(id);}
     }
     if (resume) {
       const runner = objectGroup.children.find((child) => child.userData.objectId === id);
@@ -3168,10 +3151,6 @@ renderer.setAnimationLoop((time) => {
   if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
   collapse.tick(dt,origin,groundY);
-  debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
-    const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
-    if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));
-  });
   if (state) {
     const seconds=patrolSeconds;
     for (const child of objectGroup.children) {

@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.69**
+Current version: **0.5.70**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -24,7 +24,7 @@ The buildings, trees, fence sections and lamps are movable and destructible. Loo
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
 - Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
-- Watch for a grey alien wearing only a Santa hat exploring Christmas Island. If you pick up the original village runner with Gravity and put it down, it resumes exploring from the market.
+- Watch for a grey alien wearing only a Santa hat exploring Christmas Island. If you pick up the original village runner with Gravity and put it down on terrain, it resumes exploring from the market.
 - Listen for the four fire pits crackling as you approach. The sound follows each pit and stops when the pit is destroyed. **Mute** silences the fires and handheld torches.
 - Christmas market on the far side of the fire pits. Walk toward increasing Z from the tree to find Cocoa, Toys, Baubles and Candles. The stalls are movable, destructible display booths. Each stall, its merchandise and its elf move together.
 - Watch Cinnamon stir cocoa, Tinker present a gift, Opal polish an ornament and Wick light a candle. Approach from the front and the elves occasionally look up at you.
@@ -67,6 +67,12 @@ npm start
 
 Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. The published app uses Postgres so placed objects stay put after restarts.
 
+## Object damage
+
+Pulse and Igniter take one hit point per shot. Glass and small details have 1 HP, grey aliens and most props have 2, placed trees and metal have 3, stone has 4 and buildings have 5. Procedural vegetation breaks in one hit before it becomes a placed object. A direct rocket can destroy even a building. Terrain, water, player avatars and visual effects are outside the destructible object system.
+
+Destroyed models shed their own parts or surface fragments. They spin, fall and bounce, then fade between five and eight seconds. An alien dropped onto another object stays on its support.
+
 ## Controls
 
 **Place** defaults to Free Move. Click the terrain on desktop or aim the VR reticle at the ground and pull the trigger. The model’s anchor lands at that point. Turn on **Grid Snap** to round horizontal positions to whole metres.
@@ -79,7 +85,7 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- Aim either controller at a world object within 14 m and hold the Gravity trigger. The object lifts one foot (30.48 cm) at its original reach. Aim or move the controller to carry it. Push the right stick forward or back to adjust right-hand reach. For left-hand reach, hold the left stick down like a button while tilting it. The movement stick stays available for walking. Release gently and the object falls to the ground without throw damage. Its landing position and angle are saved.
+- Aim either controller at a world object within 28 m and hold the Gravity trigger. The object lifts one foot (30.48 cm) at its original reach. Aim or move the controller to carry it. Push the right stick forward or back to adjust right-hand reach. For left-hand reach, hold the left stick down like a button while tilting it. The movement stick stays available for walking. Release gently to stack it on another object or let it fall to the ground without throw damage. A release inside a solid lifts the dropped object onto the surface. Contact uses bounding boxes around model parts, so irregular surfaces are approximate. Its landing position and angle are saved.
 - **Rotate with two Gravity guns.** Keep holding the trigger on the carrying hand. Squeeze the other controller’s side grip and turn your wrist to rotate the object. Release that grip to lock the angle. Regrip for another turn. Translucent teal tendrils connect each active gun to the object.
 - Flick your wrist or swing your hand and release the trigger to throw, or squeeze the grip while holding to launch straight ahead. Thrown objects bounce, skid and tumble until they come to rest. Drops and throws leave the carried object intact, even from high up. A fast impact can still damage another object. When you aren’t rotating an object, an empty grip interacts with doors and switches.
 - Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse fires a blue beam and Igniter fires an orange heat beam, both with spiralling filaments and expanding impact rings. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.

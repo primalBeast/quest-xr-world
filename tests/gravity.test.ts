@@ -107,9 +107,11 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       expect(controller.getObjectByName("Gravity")?.visible).toBe(true);
     }
     for (let i=0;i<2;i++) {
+      objectGroup.children[i].position.z=-27;
+      objectGroup.children[i].updateMatrixWorld(true);
       pad(i).buttons[0].pressed=true;
       for(let frame=0;frame<120;frame++) tick();
-      expect(objectGroup.children[i].position.z).toBeCloseTo(-5);
+      expect(objectGroup.children[i].position.z).toBeCloseTo(-27);
       expect(objectGroup.children[i].position.y).toBeCloseTo(1.9048);
       const helper = system.controllers[1-i].controller;
       const tether=scene.children.filter(c=>c.name==="weapon-beam")[i];
@@ -133,12 +135,12 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       expect(commitMove).toHaveBeenCalledTimes(i);
       for(let j=0;j<60;j++) tick();
       expect(commitMove).toHaveBeenCalledWith("building"+i,
-        expect.objectContaining({x:i?81:79,y:expect.closeTo(.5,5),z:expect.closeTo(-75,4)}),
+        expect.objectContaining({x:i?81:79,y:expect.closeTo(.5,5),z:expect.closeTo(-97,4)}),
         expect.objectContaining({y:expect.closeTo(Math.sin(.25),5)}));
       expect(applyForce).not.toHaveBeenCalled();
       // Return the fixtures to eye level for the shooting and throw tests.
       objectGroup.children[i].quaternion.identity();
-      objectGroup.children[i].position.y=1.6;
+      objectGroup.children[i].position.set(i?1:-1,1.6,-5);
       objectGroup.children[i].updateMatrixWorld(true);
       await Promise.resolve();
     }

@@ -109,7 +109,7 @@ it("burns every material after contact and cancels pending damage on repair",()=
     for (const id of ids) {
       const hit=world.applyForce(id,{kind:"torch",force:24,point:{x:2,y:4,z:3}});
       expect(hit.body.burning).toBe(true);
-      expect(hit.body.hp).toBeCloseTo(hit.body.maxHp*.75);
+      expect(hit.body.hp).toBe(Math.max(1,hit.body.maxHp-1));
       expect(world.applyForce(id,{kind:"burnout",force:20}).destroyed).toBe(false);
     }
     clock.mockReturnValue(14001);

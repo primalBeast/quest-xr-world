@@ -71,7 +71,7 @@ it("moves both grips with their identities, edits and damage intact, including o
   const world=openWorld(db),library=new WorldLibrary(db,world);
   library.migrate();
   const from=library.activeId;
-  const a=world.addObject({templateId:"crate",name:"Old chest",position:{x:0,y:6,z:4},scale:{x:2,y:1,z:1},props:{hp:9}});
+  const a=world.addObject({templateId:"crate",name:"Old chest",position:{x:0,y:6,z:4},scale:{x:2,y:1,z:1},props:{hp:1,maxHp:2}});
   const b=world.addObject({templateId:"custom_composite",position:{x:3,y:7,z:8},props:{parts:[{shape:"box",color:"#abcd01"}]}});
   const grip=(id:string,x:number)=>({id,rotation:{x:0,y:1,z:0,w:0},offset:{x,y:2,z:4}});
   const pair=[grip(a.id,-1),grip(b.id,1)];
@@ -83,7 +83,7 @@ it("moves both grips with their identities, edits and damage intact, including o
   }
   const mall=library.travel("object-mall",from,pair);
   expect(library.preview(from).objects.some(o=>o.id===a.id||o.id===b.id)).toBe(false);
-  expect(world.objects.get(a.id)).toMatchObject({position:{x:-1,y:7,z:12},rotation:pair[0].rotation,scale:a.scale,props:{hp:9}});
+  expect(world.objects.get(a.id)).toMatchObject({position:{x:-1,y:7,z:12},rotation:pair[0].rotation,scale:a.scale,props:{hp:1,maxHp:2}});
   expect(world.objects.get(b.id)?.props.parts).toEqual(b.props.parts);
   world.moveObject(a.id,{x:18,y:5,z:20},pair[0].rotation);
   library.saveActive();

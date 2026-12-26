@@ -131,6 +131,7 @@ export class WorldEngine {
     this.objects.clear();
     for (const row of this.db.prepare("select payload from world_objects").all() as Array<{ payload: string }>) {
       const object = JSON.parse(row.payload) as WorldObject;
+      writePhysics(object,readPhysics(object));
       this.objects.set(object.id, object);
     }
     this.landmarks.clear();
@@ -614,6 +615,7 @@ export class WorldEngine {
     this.biomeRules = state.biomeRules ?? defaultBiomeRules();
     this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
     this.objects = new Map((state.objects ?? []).map((item) => [item.id, item]));
+    for(const o of this.objects.values()) writePhysics(o,readPhysics(o));
     this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
     this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
     this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
@@ -734,6 +736,7 @@ export class WorldEngine {
       object.props = input.templateId === "custom_composite"
         ? { parts: validateCompositeParts(input.props?.parts), pop: true, ...defaultPhysics(input.templateId, object.name) }
         : { ...defaultPhysics(input.templateId, object.name), ...(input.props ?? {}) };
+      writePhysics(object,readPhysics(object));
       this.rememberRecipe(object);
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
@@ -759,6 +762,7 @@ export class WorldEngine {
         updatedAt: nowIso(),
       };
       if (patch.props?.parts) this.rememberRecipe(next);
+      writePhysics(next,readPhysics(next));
       this.objects.set(id, next);
       return next;
     });
@@ -832,11 +836,13 @@ export class WorldEngine {
     }
     if (id.startsWith("veg:") && !this.objects.has(id) && input.kind!=="burnout" && input.kind!=="torch") {
       return this.mutate(() => {
-        this.destroyedVeg.add(id);
-        const body = defaultPhysics("pine-tree", "Forest Tree");
-        const fake = this.makeObject("pine-tree", "Forest Tree", input.point ?? { x: 0, y: 0, z: 0 });
+        const kind=instance?.[1]??"pine";
+        const template=kind==="oak" || kind==="pine" ? kind+"-tree" : kind==="rock"?"granite-rock":kind;
+        const fake = this.makeObject(template,kind, input.point ?? { x: 0, y: 0, z: 0 });
         fake.id = id;
-        const result = applyPhysicalForce(fake, { ...input, force: Math.max(input.force, body.maxHp * 3) });
+        fake.props.hp=fake.props.maxHp=1;
+        const result = applyPhysicalForce(fake,input);
+        if(result.destroyed)this.destroyedVeg.add(id);
         return { ...result, objectId: id, chained: [] };
       });
     }
@@ -889,7 +895,8 @@ export class WorldEngine {
         const position=this.livePosition(o);
         const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
         const distance = Math.hypot(x,y,z);
-        if (distance >= BLAST_RADIUS && !(o.id===direct && distance<14)) continue;
+        // A roaming alien's saved anchor can be on the far side of the island.
+        if (distance >= BLAST_RADIUS && !(o.id===direct && (distance<14 || o.templateId==="village-grey"))) continue;
         const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);
         applyPhysicalForce(o,{kind:"blast",force,point,area:true,direction:{x,y,z}});
         hit.push(o.id);

@@ -1,3 +1,4 @@
+import {defaultPhysics} from "../shared/physics.ts";
 import { paintAt, sculptAt } from "../shared/terrain.ts";
 import { PAINT_INDEX, type BiomeRules, type PaintKind, type TerrainChunkDelta, type Vec3, type WaterSource, type WorldObject, type WorldState } from "../shared/schema.ts";
 import { chunkKey } from "../shared/terrain.ts";
@@ -132,7 +133,7 @@ export function localObject(templateId: string, name: string, position: Vec3): W
     position,
     rotation: { x: 0, y: 0, z: 0, w: 1 },
     scale: { x: 1, y: 1, z: 1 },
-    props: {},
+    props: {...defaultPhysics(templateId,name)},
     createdAt: now,
     updatedAt: now,
   };

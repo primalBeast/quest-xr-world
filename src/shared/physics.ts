@@ -67,6 +67,7 @@ const RESIST: Record<MaterialKind, number> = {
 
 export function materialFor(templateId: string, name = ""): MaterialKind {
   const key = `${templateId} ${name}`.toLowerCase();
+  if (templateId==="village-grey") return "organic";
   if (key.includes("glass") || key.includes("window")) return "glass";
   if (key.includes("snow")) return "snow";
   if (key.includes("rock") || key.includes("stone") || key.includes("granite")) return "stone";
@@ -79,7 +80,8 @@ export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const material = materialFor(templateId, name);
   const tree = templateId.includes("tree") || name.toLowerCase().includes("tree");
   const building = /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
-  const maxHp = building ? 86 : tree ? 42 : material === "stone" ? 64 : material === "metal" ? 36 : 22;
+  const maxHp = building ? 5 : material==="stone" ? 4 : tree || material==="metal" ? 3
+    : material==="glass" || material==="snow" || ["tuft","flower","pebble"].includes(templateId) ? 1 : 2;
   const mass = building ? 48 : tree ? 28 : material === "stone" ? 22 : 8;
   return {
     destructible: true,
@@ -98,10 +100,15 @@ export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
 export function readPhysics(object: WorldObject): PhysicsBody {
   const base = defaultPhysics(object.templateId, object.name);
   const props = object.props ?? {};
+  // Preserve the remaining proportion of legacy health without reviving a
+  // destroyed object. Newly spawned objects can lack stored physics entirely.
+  const previous=Number(props.maxHp);
+  const maxHp=Number.isInteger(previous) && previous>=1 && previous<=5 ? previous : base.maxHp;
+  const raw=typeof props.hp==="number" && Number.isFinite(props.hp) ? props.hp : previous || maxHp;
+  const hp=props.destroyed===true ? 0 : Math.max(1,Math.min(maxHp,Math.ceil(previous>5 ? raw*maxHp/previous : raw)));
   return {
     ...base,
-    hp: typeof props.hp === "number" ? props.hp : base.hp,
-    maxHp: typeof props.maxHp === "number" ? props.maxHp : base.maxHp,
+    hp,maxHp,
     mass: typeof props.mass === "number" ? props.mass : base.mass,
     material: typeof props.material === "string" ? (props.material as MaterialKind) : base.material,
     flammable: typeof props.flammable === "boolean" ? props.flammable : base.flammable,
@@ -171,10 +178,15 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
   let scale = KIND_SCALE[kind] ?? 1;
   if (kind === "heat" && !body.flammable) scale *= 0.12;
   if (kind === "slash" && (body.material === "wood" || body.material === "organic")) scale *= 1.25;
-  let damage = body.destroyed ? 0 : (force * scale) / RESIST[body.material];
+  // Structural supports react to impulse, independent of discrete hit points.
+  const energy=(force*scale)/RESIST[body.material];
+  let damage=0;
+  if(!body.destroyed && force>0 && scale>0){
+    damage=input.area ? Math.ceil(force/16) : force>=140 ? 5 : 1;
+  }
   if (kind==="torch" && !body.destroyed && !object.props.torchUntil && force>0) {
     // Even glass and snow should visibly catch before they disintegrate.
-    damage=body.hp*.25;
+    damage=Math.min(1,body.hp-1);
     body.burning=true;
     object.props.torchUntil=Date.now()+4000;
     if (input.point) object.props.torchOffset={
@@ -183,15 +195,14 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
   }
   if (kind==="burnout" && body.burning && Number(object.props.torchUntil)<=Date.now()) damage=body.hp;
   if (kind!=="torch" && kind!=="burnout" && input.point && framed(object) && damage > 0) {
-    const frame = strikeFrame(object,input.point,damage,!!input.area);
+    const frame = strikeFrame(object,input.point,energy,!!input.area);
     if (frame.collapse) damage = Math.max(damage,body.hp);
-    else if (frame.hit) damage = Math.min(damage,body.maxHp*.18);
   }
-  body.hp = Math.max(0, body.hp - damage);
+  damage=Math.min(body.hp,damage);
+  body.hp -= damage;
   if (kind!=="torch") body.lean = Math.min(1.2, body.lean + damage / Math.max(8, body.maxHp));
   if (kind === "heat" && body.flammable && damage > 0) body.burning = true;
-  const massive = kind!=="torch" && kind!=="burnout" && force > body.mass * 18;
-  const destroyed = body.hp <= 0 || massive;
+  const destroyed = body.hp <= 0;
   body.destroyed = destroyed;
   if (destroyed) body.hp = 0;
   const dir = unit(input.direction);

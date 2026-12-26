@@ -1,6 +1,6 @@
 import { onChristmasIsland } from "../shared/islandRepair.ts";
 import { livePosition } from "../shared/runner.ts";
-import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
+import { applyPhysicalForce, defaultPhysics,readPhysics,writePhysics, type ForceInput } from "../shared/physics.ts";
 import type { Quat, Vec3, WorldObject, WorldState } from "../shared/schema.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 
@@ -73,7 +73,9 @@ export class LocalPhysics {
     const objects = world.objects.map(o => {
       const change = this.changes.get(o.id);
       if (!change) return o;
-      return {...o, rotation:change.rotation ?? o.rotation, position:change.position ?? o.position, props:{...o.props,...change.damage}};
+      const copy={...o,rotation:change.rotation ?? o.rotation,position:change.position ?? o.position,props:{...o.props,...change.damage}};
+      writePhysics(copy,readPhysics(copy));
+      return copy;
     });
     const ids = new Set(objects.map(o => o.id));
     const destroyedVeg = new Set(world.destroyedVeg);
@@ -86,7 +88,7 @@ export class LocalPhysics {
       } else {
         const kind = id.split(":")[1];
         const templateId = kind === "oak" || kind === "pine" ? kind+"-tree" : "granite-rock";
-        objects.push({id, name:kind, templateId, position:change.position, props:{...change.damage},
+        objects.push({id, name:kind, templateId, position:change.position, props:{...defaultPhysics(templateId,kind),...change.damage},
           rotation:change.rotation ?? {x:0,y:0,z:0,w:1}, scale:{x:1,y:1,z:1}, createdAt:"", updatedAt:""});
       }
     }
@@ -111,8 +113,7 @@ export class LocalPhysics {
   private damage(o: WorldObject, input: ForceInput) {
     const copy = {...o, props:{...o.props}};
     const result = applyPhysicalForce(copy, input);
-    const {hp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset} = copy.props;
-    this.changes.set(o.id, {...this.changes.get(o.id), damage:{hp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset}});
+    this.changes.set(o.id, {...this.changes.get(o.id), damage:damageFrom(copy)});
     return result;
   }
 

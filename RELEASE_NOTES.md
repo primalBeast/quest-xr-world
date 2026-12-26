@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.70 — 2026-12-26
+
+- Capped world-object health at 5 HP and converted legacy health proportionally. Fixed visitor damage on newly placed objects and direct rocket hits on roaming aliens.
+- Replaced generic cube debris with model parts and surface fragments that tumble, bounce, settle and fade away by eight seconds.
+- Added object support for drops and swept collision checks for throws. A release inside a solid resolves upward. The carried object keeps its health.
+- Doubled Gravity pickup and carrying range to 28 m on both controllers. Other weapon ranges are unchanged.
+
 ## v0.5.69 — 2026-12-26
 
 - Reduced daytime fill and ground bounce. The sky reflection now dims at dusk and follows cloud cover and moonlight in the world and portal views.

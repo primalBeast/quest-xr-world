@@ -55,7 +55,7 @@ it("repairs the original Christmas village once with the mall active and keeps l
   const home=library.travel("starter-island",library.activeId);
   const restored=home.objects.find(o=>o.id===house.id)!;
   expect(restored.position).toEqual(house.position);
-  expect(restored.props).toMatchObject({hp:444,destroyed:false,lean:0,burning:false});
+  expect(restored.props).toMatchObject({hp:5,destroyed:false,lean:0,burning:false});
   expect(restored.props.brokenPosts).toBeUndefined();
   expect(restored.props.torchUntil).toBeUndefined();
   expect(home.destroyedVeg).toEqual(["veg:pine:0.0,55.0"]);
