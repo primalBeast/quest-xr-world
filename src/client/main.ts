@@ -844,16 +844,21 @@ function alienObstacles(selfId: string) {
 }
 
 let obstacleFrame=-1;
+function elevationAboveWater(x:number,z:number){
+  if(!state)return 0;
+  return sampleHeight(x,z,state.biomeRules,deltas)-state.biomeRules.waterLevel;
+}
+
 function driveAlien(mesh: THREE.Object3D, object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number, dt: number) {
   if(obstacleFrame!==seconds){refreshStaticObstacles();obstacleFrame=seconds;}
-  const body=patrolAlien(object,dt,alienObstacles(object.id));
+  const body=patrolAlien(object,dt,alienObstacles(object.id),elevationAboveWater);
   if(body.pause>0){
-    mesh.position.set(body.x-origin.x,object.position.y,body.z-origin.z);
+    mesh.position.set(body.x-origin.x,body.goal?groundY(body.x,body.z):object.position.y,body.z-origin.z);
     mesh.updateMatrix();
     return;
   }
   const ahead = { x: body.x + Math.sin(body.heading) * 0.2, z: body.z + Math.cos(body.heading) * 0.2 };
-  runGrey(mesh, seconds, origin.x, origin.z, groundY, { x: body.x, z: body.z }, ahead);
+  runGrey(mesh, body.exploration?.stride ?? seconds, origin.x, origin.z, groundY, { x: body.x, z: body.z }, ahead);
 }
 
 function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:number;z:number},

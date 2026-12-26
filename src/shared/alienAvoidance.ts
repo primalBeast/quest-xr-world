@@ -22,7 +22,12 @@ export type AlienBody = {
   homeZ: number;
   route: Point[];
   goal?: Point;
-  patrolTime?: number;
+  exploration?: {
+    recent: Point[];
+    cruise: number;
+    elapsed: number;
+    stride: number;
+  };
   pause: number;
   retry: number;
 };
@@ -248,7 +253,7 @@ function separate(body: AlienBody, obstacles: Obstacle[]) {
   return hits;
 }
 
-export function stepAlien(body:AlienBody,dt:number,desiredHeading:number,cruise:number,obstacles:Obstacle[],target?:Point){
+export function stepAlien(body:AlienBody,dt:number,desiredHeading:number,cruise:number,obstacles:Obstacle[],target?:Point,canStep?:(x:number,z:number)=>boolean){
   const step=Math.min(.05,Math.max(0,dt));
   const near=obstacles.filter(o=>o.id!==body.id && Math.abs(body.x-o.x)<12+o.radius && Math.abs(body.z-o.z)<12+o.radius);
   if(separate(body,near)){
@@ -279,7 +284,21 @@ export function stepAlien(body:AlienBody,dt:number,desiredHeading:number,cruise:
   body.heading+=Math.max(-6*step,Math.min(6*step,turn));
   body.speed=cruise*Math.max(0,Math.cos(turn));
   const travel=Math.min(distance(next),body.speed*step);
-  const x=body.x+Math.sin(angle)*travel,z=body.z+Math.cos(angle)*travel;
+  // On open ground follow the turning body through a curve. Keep the
+  // planner's exact line for tight corners and short final approaches.
+  let x=body.x+Math.sin(angle)*travel,z=body.z+Math.cos(angle)*travel;
+  if(body.exploration && body.route.length===1 && distance(next)>1 && Math.abs(turn)>.01){
+    const arc={x:body.x+Math.sin(body.heading)*travel,z:body.z+Math.cos(body.heading)*travel};
+    if(!overlapsObstacle(arc.x,arc.z,near,body.id,PASSAGE_MARGIN) &&
+       clearLine(arc,next,near,PASSAGE_MARGIN)){
+      x=arc.x;z=arc.z;
+    }
+  }
+  if(canStep && !canStep(x,z)){
+    body.speed=0;
+    body.stuck=.5;
+    return body;
+  }
   // Reject an unsafe step even if an object has moved since the last search.
   if(near.some(o=>clearance(x,z,o)<ALIEN_RADIUS+.006)){
     body.retry=0;

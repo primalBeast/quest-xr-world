@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.68 — 2026-12-26
+
+- The Christmas Island runner and newly placed aliens explore from their current positions. They remember recent destinations, vary their heading and pace and choose fresh routes when blocked.
+- Runners follow curves in open areas, adjust their stride to distance travelled, slow on slopes and check for water along planned legs and detours.
+- Added simulations for village, mountain and café exploration, varied routes from the same placement and channel avoidance.
+
 ## v0.5.67 — 2026-12-26
 
 - Loading a save slot restores the world to the moment of that save. Destroyed built-in objects such as the Christmas tree come back intact, later spawned objects are removed, moved objects return, and terrain edits roll back.

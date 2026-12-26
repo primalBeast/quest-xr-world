@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.67**
+Current version: **0.5.68**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -24,7 +24,7 @@ The buildings, trees, fence sections and lamps are movable and destructible. Loo
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
 - Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
-- Watch for a grey alien wearing only a Santa hat running between the market and the cottages. If you pick it up with Gravity and put it down, it returns to its patrol and starts running again.
+- Watch for a grey alien wearing only a Santa hat exploring Christmas Island. If you pick up the original village runner with Gravity and put it down, it resumes exploring from the market.
 - Listen for the four fire pits crackling as you approach. The sound follows each pit and stops when the pit is destroyed. **Mute** silences the fires and handheld torches.
 - Christmas market on the far side of the fire pits. Walk toward increasing Z from the tree to find Cocoa, Toys, Baubles and Candles. The stalls are movable, destructible display booths. Each stall, its merchandise and its elf move together.
 - Watch Cinnamon stir cocoa, Tinker present a gift, Opal polish an ornament and Wick light a candle. Approach from the front and the elves occasionally look up at you.
@@ -150,7 +150,9 @@ Use **Share visitor link** for a read-only session. Add `?role=cobuilder` for a 
 
 ## Island highlights
 
-Wireframe: Off / On sits beside Headlamp on the VR menu and desktop top bar. New grey aliens pause at the placement point for 1.4 seconds before setting off. Runners can pass under roof overhangs and through angled gaps between houses. They check walls, steps and support posts separately and detour around openings too narrow for their bodies.
+Wireframe: Off / On sits beside Headlamp on the VR menu and desktop top bar. New grey aliens pause at the placement point for 1.4 seconds before setting off. Each alien chooses its own route across the island, favouring places it hasn’t visited recently. Watch for gradual turns, slower climbs and changes of direction near the shoreline. Routes are local to each player and the saved placement stays unchanged.
+
+Runners can pass under roof overhangs and through angled gaps between houses. They check walls, steps and support posts separately and detour around openings too narrow for their bodies.
 
 Starter Island keeps the upgraded Santa Claus figure. Reload to see the sculpted Santa in place of the earlier block figure. Santa is also in the Object Mall and can be spawned by template `santa_claus`.
 
