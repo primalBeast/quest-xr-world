@@ -90,11 +90,13 @@ class Batch {
       const warmth=[];
       for(let i=0;i<this.positions.length;i+=3){
         const x=this.positions[i],y=this.positions[i+1],z=this.positions[i+2];
-        let light=.035;
-        if(kind==="shop" && Math.abs(z)<3.65 && y<3.14)light+=.93;
-        if(kind==="maple" || kind==="elm")light+=(kind==="maple"?.69:.21)*(.65+.35*Math.sin(x*8+y*6+z*3));
+        let light=.006;
+        // Confine the café glow to the shopfront and interior furniture.
+        if(kind==="shop" && y<3.14 && Math.abs(x)<3.45 && z<3.35)
+          light+=.68/(1+.12*(z+2.6)**2);
+        if(kind==="maple" || kind==="elm")light+=(kind==="maple"?.36:.12)*(.65+.35*Math.sin(x*8+y*6+z*3));
         if(kind==="fence") light+=.84/(1+6*(y*y+(Math.abs(z)-1)**2));
-        if(kind==="spruce")light+=.42;
+        if(kind==="spruce")light+=.24;
         if(kind==="lamp")light+=.54/(1+(y-3)**2);
         if(["shop","porch","inn","chapel"].includes(kind)) {
           light+=.69/(1+2*((y-2.7)**2+(z+3.7)**2));

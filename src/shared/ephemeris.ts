@@ -150,18 +150,22 @@ export function shadowDirection(altitude: number, azimuth: number): { x: number;
   return { x: -toward.x / length, z: -toward.z / length };
 }
 
-export function sceneLuminance(sunAltitude: number, moonAltitude: number, moonIllumination: number, cover: number): {
-  day: number;
-  moon: number;
-  ambient: number;
-  exposure: number;
-  directional: number;
-} {
-  const day = Math.max(0, Math.min(1, (sunAltitude + 4) / 14));
-  const moonHeight = Math.max(0, Math.sin(Math.max(moonAltitude, 0) * DEG));
-  const moon = (1 - day) * moonHeight * moonIllumination * (1 - cover * 0.65);
-  const ambient = 0.035 + day * 0.9 + moon * 0.14;
-  const exposure = 0.62 + day * 0.42 + moon * 0.08;
-  const directional = day * (1 - cover * 0.72) * 2.5 + moon * 0.42;
-  return { day, moon, ambient, exposure, directional };
+function fade(low:number,high:number,value:number){
+  const t=Math.max(0,Math.min(1,(value-low)/(high-low)));
+  return t*t*(3-2*t);
+}
+
+export function sceneLuminance(sunAltitude:number,moonAltitude:number,moonIllumination:number,cover:number){
+  // Scattered skylight persists through twilight. The environment map is a
+  // daytime capture, so fade its indirect contribution alongside the sky.
+  const day=fade(-10,12,sunAltitude);
+  const moon=fade(0,7,-sunAltitude)*Math.max(0,sinD(moonAltitude))*moonIllumination*(1-.75*cover);
+  const ambient=.055+day*(.405+.075*cover)+moon*.085;
+  const environment=.012+day*(.168-.055*cover)+moon*.016;
+  const exposure=.64+day*.36+moon*.045;
+  // Diffuse overcast light softens contrast while the direct key recedes.
+  // Fade both light sources to zero at the sun/moon direction handoff.
+  const solar=fade(0,6,sunAltitude)*(.52+1.96*Math.max(0,sinD(sunAltitude)));
+  const directional=solar*(1-.82*cover)+moon*.29;
+  return {day,moon,ambient,environment,exposure,directional};
 }

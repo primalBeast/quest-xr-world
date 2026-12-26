@@ -138,7 +138,7 @@ const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, vie
 xrRig.add(camera);
 camera.position.set(0, 12, 28);
 
-const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
+const hemi = new THREE.HemisphereLight(0xc9dcff, 0x79695b, .46);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
 const headlamp = new THREE.SpotLight(0xfff4dc, 0, 48, Math.PI / 7.2, 0.42, 1.15);
@@ -186,6 +186,7 @@ const streamMaterial = new THREE.MeshStandardMaterial({
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envRT = pmrem.fromScene(scene, 0.04);
 scene.environment = envRT.texture;
+scene.environmentIntensity = .18;
 
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
@@ -581,6 +582,10 @@ function applyXrPresentation(presenting: boolean) {
 }
 
 const flashTint=new THREE.Color("#c5deff");
+const skyFill=new THREE.Color(0xc9dcff);
+const cloudFill=new THREE.Color(0xe1e5ef);
+const earthBounce=new THREE.Color(0x79695b);
+const middaySun=new THREE.Color(0xfff2dc);
 function applyEnvironment(lightning = 0) {
   const snap = atmosphereSnapshot(atmosphere);
   const weather = normalizeWeather(snap.weather);
@@ -594,25 +599,23 @@ function applyEnvironment(lightning = 0) {
   sun.target.position.set(sx, 0, sz);
   sun.position.set(sx + toward.x * 140, toward.y * 140, sz + toward.z * 140);
   sun.shadow.camera.updateProjectionMatrix();
-  const night = snap.sunAltitude <= 0;
-  const weatherDim = 1 - snap.cloudCover * 0.72;
   sun.castShadow = snap.directional > 0.05 || lightning > 0;
-  sun.intensity = (useMoon ? snap.moonIllumination * Math.max(0, snap.moonAltitude) / 90 : Math.max(0, snap.sunAltitude) / 55) * 2.4 * weatherDim + lightning * 1.4;
-  if (!useMoon && snap.sunAltitude <= 0) sun.intensity = lightning * 1.4;
-  sun.color.set(useMoon ? "#c5d4ea" : snap.sunAltitude < 8 ? "#ff9a4a" : "#fff1d2");
-  const fogDensity = weather === "misty_fog" ? 0.03 : weather === "rainstorm" ? 0.016 : weather === "light_rain" ? 0.012 : weather === "snow_flurry" ? 0.011 : night ? 0.004 : 0.0065;
-  (scene.fog as THREE.FogExp2).density = fogDensity;
+  sun.intensity = snap.directional + lightning * 1.4;
+  if(useMoon) sun.color.set(0xb8cef7);
+  else sun.color.set(0xff924c).lerp(middaySun,THREE.MathUtils.smoothstep(snap.sunAltitude,1,22));
+
   renderer.toneMappingExposure = snap.exposure + lightning * 0.35;
+  scene.environmentIntensity = snap.environment;
   hemi.intensity = snap.ambient;
-  hemi.color.set(night ? "#1c2740" : "#ffe6c8");
-  hemi.groundColor.set(night ? "#0c1016" : "#4d5c3a");
+  hemi.color.set(0x819cd4).lerp(skyFill,snap.daylight).lerp(cloudFill,snap.cloudCover*.6*snap.daylight);
+  hemi.groundColor.set(0x282c40).lerp(earthBounce,snap.daylight);
   applyMallQuality();
-  if(state?.biomeRules.preset==="starter-island" && Math.hypot(player.x-cafe.x,player.z-cafe.z)<42 && night){
-    hemi.color.set(0xabbbe2);
-    hemi.groundColor.set(0xffc694);
-    hemi.intensity=1.08;
-    (scene.fog as THREE.FogExp2).density=.018;
-  }
+
+  const fogDensity = weather === "misty_fog" ? .03 : weather === "rainstorm" ? .016
+    : weather === "light_rain" ? .012 : weather === "snow_flurry" ? .011 : .004+.0025*snap.daylight;
+  const village = state?.biomeRules.preset==="starter-island"
+    ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-cafe.x,player.z-cafe.z),30,46) : 0;
+  (scene.fog as THREE.FogExp2).density=THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);

@@ -30,13 +30,39 @@ describe("day night cycle", () => {
     expect(moon.illumination).toBeGreaterThanOrEqual(0);
     expect(moon.illumination).toBeLessThanOrEqual(1);
     expect(sceneLuminance(-40, -40, 0, 0).ambient).toBeLessThan(0.08);
-    expect(sceneLuminance(40, 0, 0, 0).ambient).toBeGreaterThan(0.7);
+    expect(sceneLuminance(40, 0, 0, 0).ambient).toBeCloseTo(.46);
     expect(sceneLuminance(-30, 50, 1, 0).ambient).toBeGreaterThan(sceneLuminance(-30, -20, 0, 0).ambient);
     const eastShadow = shadowDirection(30, 90);
     expect(eastShadow.x).toBeLessThan(-0.9);
     expect(Math.abs(eastShadow.z)).toBeLessThan(0.1);
     expect(starVisibility(23, 0.1, winter)).toBeGreaterThan(0.7);
     expect(starVisibility(12.4, 0.1, winter)).toBe(0);
+  });
+
+  it("keeps indirect light below the key and softens contrast in cloud",()=>{
+    const sun=sceneLuminance(40,0,0,0);
+    const cloud=sceneLuminance(40,0,0,1);
+    expect(sun.directional).toBeGreaterThan(3*sun.ambient);
+    expect(cloud.directional).toBeLessThan(sun.directional*.25);
+    expect(cloud.ambient).toBeGreaterThan(sun.ambient);
+    expect(cloud.environment).toBeLessThan(sun.environment);
+    expect(cloud.exposure).toBe(sun.exposure);
+  });
+
+  it("fades indirect daylight through blue hour without a bright moon handoff",()=>{
+    const dusk=sceneLuminance(-4,60,1,.5);
+    const dark=sceneLuminance(-20,0,0,0);
+    const moon=sceneLuminance(-20,90,1,0);
+    expect(dusk.ambient).toBeLessThan(.2);
+    expect(dark.environment).toBeLessThan(.02);
+    expect(moon.directional).toBeLessThan(.3);
+    expect(moon.environment).toBeGreaterThan(dark.environment);
+    expect(sceneLuminance(-20,90,1,1).directional).toBeLessThan(moon.directional);
+    for(const h of [-.01,.01]){
+      const light=sceneLuminance(h,70,1,0);
+      expect(light.directional).toBeLessThan(.001);
+      expect(light.ambient).toBeCloseTo(sceneLuminance(0,70,1,0).ambient,2);
+    }
   });
 
   it("starts at a random time and weather, then blends weather gradually", () => {

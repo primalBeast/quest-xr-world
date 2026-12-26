@@ -179,6 +179,8 @@ function buildAtmosphereSnapshot(state: AtmosphereState, date: Date) {
     moonWaxing: frame.moon.waxing,
     starVisibility: starVisibility(quantizeHour(state.timeOfDay), cover, date),
     cloudCover: cover,
+    daylight: light.day,
+    environment: light.environment,
     ambient: light.ambient,
     exposure: light.exposure,
     directional: light.directional,

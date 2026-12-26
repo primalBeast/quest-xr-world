@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.68**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.69**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.68`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.69`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -163,7 +163,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.68"
+APP_VERSION = "0.5.69"
 SCHEMA_VERSION = 1
 ```
 
@@ -415,6 +415,12 @@ timeZone America/Toronto
 ```
 
 Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.005 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.007 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Directional light follows the sun. Desktop shadows use `PCFSoftShadowMap`.
+
+### Island lighting
+
+Use one hemisphere light for cool sky fill and subdued ground bounce. Blend daylight smoothly across solar elevations −10° to +12°. For daylight factor D, cloud cover C and cloud-attenuated lunar light M, set hemisphere intensity to 0.055 + D × (0.405 + 0.075 C) + 0.085 M. Scale the existing environment map by 0.012 + D × (0.168 − 0.055 C) + 0.016 M, including in portal views. Keep ACES exposure at 0.64 + 0.36 D + 0.045 M before lightning.
+
+Use warm low sunlight fading toward neutral daylight, with softer direct light under clouds. Fade the directional light to zero at the Sun/Moon handoff and cap direct moonlight at 0.29. Keep Holly Lane’s amber glow local to the storefront, windows and decorations. Feather its night fog between 30 and 46 m without a village-wide light override. Check shadows in clear daylight, overcast, blue hour and moonlight, including the approach to the café.
 
 ### Night, stars, clouds, weather
 
@@ -1073,4 +1079,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.68`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.69`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

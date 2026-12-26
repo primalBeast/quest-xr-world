@@ -99,6 +99,7 @@ export class PortalView {
     this.sky.position.copy(this.camera.position);
     this.scene.fog=world.fog;
     this.scene.environment=world.environment;
+    this.scene.environmentIntensity=world.environmentIntensity;
     const {sun,hemi}=this.assets;
     this.ambient.copy(hemi,false);
     this.light.position.subVectors(sun.position,sun.target.position);

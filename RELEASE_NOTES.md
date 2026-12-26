@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.69 — 2026-12-26
+
+- Reduced daytime fill and ground bounce. The sky reflection now dims at dusk and follows cloud cover and moonlight in the world and portal views.
+- Smoothed transitions between warm low sunlight and softer moonlight. Overcast weather reduces direct light more than fill.
+- Removed Christmas Café Island’s bright night fill override, softened the baked glow and blended fog at the village edge. No additional lights or rendering passes are required.
+
 ## v0.5.68 — 2026-12-26
 
 - The Christmas Island runner and newly placed aliens explore from their current positions. They remember recent destinations, vary their heading and pace and choose fresh routes when blocked.
