@@ -1,5 +1,5 @@
 import type { Vec3 } from "./schema.ts";
-import { alienPose, ensureAlienBody, overlapsObstacle, stepAlien, type Obstacle } from "./alienAvoidance.ts";
+import { PASSAGE_MARGIN, alienPose, ensureAlienBody, overlapsObstacle, stepAlien, type Obstacle } from "./alienAvoidance.ts";
 
 export const runnerId="xmas-grey";
 export const home={x:6,z:166.4};
@@ -91,7 +91,7 @@ export function patrolAlien(object:{id:string;templateId?:string;position:Vec3},
     for(let i=0;i<7;i++){
       body.patrolTime+=village?1.28:1.72;
       goal=alienAt(object,body.patrolTime);
-      if(!overlapsObstacle(goal.x,goal.z,obstacles,body.id,.28))break;
+      if(!overlapsObstacle(goal.x,goal.z,obstacles,body.id,PASSAGE_MARGIN))break;
     }
     if(!goal)return body;
     if(!body.goal)body.heading=Math.atan2(goal.x-body.x,goal.z-body.z);

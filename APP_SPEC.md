@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.65**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.66**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.65`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.66`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -163,7 +163,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.65"
+APP_VERSION = "0.5.66"
 SCHEMA_VERSION = 1
 ```
 
@@ -575,7 +575,7 @@ Selection:
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons.
 - Wireframe toggles `Wireframe: Off` and `Wireframe: On` on the VR menu and desktop top bar. When on, terrain, buildings, props, trees and characters render as wireframe with texture maps detached. The VR menu and tool hint stay textured and readable. Newly rebuilt chunks and spawned objects follow the current wireframe state. Turning it off restores the saved materials and maps.
 - Every `village-grey` alien uses its own opaque materials. A newly spawned, Mall-cloned or dropped copy holds its exact anchor for 1.4 seconds before running from there. Keep the anchor separate from the live pose. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
-- Follow waypoints on the village circuit or a local patrol around the placed copy. Skip occupied goals. Test direct travel first, then search an eight-connected 55 × 55 grid at 0.4 m spacing as needed, disallow diagonal corner cuts and shorten routes with clear sight lines. Use rotated, scaled boxes for buildings, stalls and fences and circles for other props, vegetation and live runners. Reserve 0.38 m for the runner plus planning clearance. Check each step and replan on obstruction. Separate overlaps caused by moved objects.
+- Follow waypoints on the village circuit or a local patrol around the placed copy. Skip occupied goals. Test direct travel first. If blocked, search a corridor with 1.2 m of padding on an eight-connected 0.12 m grid. Expand to the shared 181 × 181 grid for wider detours. Check diagonal clearance along the actual diagonal and shorten routes with clear sight lines. Use rotated, scaled boxes for buildings, stalls and fences and circles for other props, vegetation and live runners. Use a 0.31 m runner radius and 0.025 m planning margin for both waypoint selection and pathfinding. Use ground-level walls and foundations, with separate chalet steps and support posts. Ignore roof overhangs and broken posts. Check each step and replan on obstruction. Separate overlaps caused by moved objects.
 - Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
 - Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
 - In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
@@ -1063,7 +1063,7 @@ The rebuild is complete only when all of the following are true:
 13. Visit Christmas Café Island through both menus. Verify the entrance faces the café, the snowy route stays dry, the older island remains separate, all nine designs appear in the mall and edits survive revisits. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
-16. Verify that the village runner passes all four sides of the village without collisions, stays put after builder relocation and survives save migration. Place an alien at fractional coordinates, check its initial pose, then block its route and verify a detour. Check clear-night meteors, the Milky Way and the ocean at sunset and after dark. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
+16. Verify that the village runner passes all four sides of the village without collisions, stays put after builder relocation and survives save migration. Place an alien at fractional coordinates, check its initial pose, then block its route and verify a detour. Check that the runner takes a 0.9 m angled lane between chalet foundations without contact and goes around a 0.5 m gap. Check clear-night meteors, the Milky Way and the ocean at sunset and after dark. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
 17. Verify Torch strokes with either hand, contact at short range and under an overhang, retraction, idle safety, continued burning after release and cancellation on restoration. Check the live menu header after changing islands, time and weather. Confirm buttons, including Exit VR, still align with their hit regions.
 18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional lightning that stops when the weather clears.
 19. Typecheck, tests, and production build pass.
@@ -1072,4 +1072,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.65`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.66`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

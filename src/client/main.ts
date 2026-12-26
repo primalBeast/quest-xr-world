@@ -15,7 +15,7 @@ import { arcade, syncArcade } from "./mall.ts";
 import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
 import { patrolAlien, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
-import { alienPose, clearAlienBodies, collectObstacles, dropAlienBody, type Obstacle } from "../shared/alienAvoidance.ts";
+import { ALIEN_RADIUS, alienPose, clearAlienBodies, collectObstacles, dropAlienBody, type Obstacle } from "../shared/alienAvoidance.ts";
 import { applyWireframe, setWireframe, wireframeOn } from "./wireframe.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
 import { listLocalSaves, readLocalSave, writeLocalSave } from "./localSaves.ts";
@@ -823,6 +823,7 @@ function refreshStaticObstacles() {
     mix(object.rotation.y);mix(object.rotation.w);
     mix(object.scale.x);mix(object.scale.z);
     mix(object.props.destroyed===true?1:0);
+    mix(Number(object.props.brokenPosts ?? 0));
     for(let i=0;i<object.id.length;i++)mix(object.id.charCodeAt(i));
   }
   if (signature === obstacleSignature && staticObstacles.length) return;
@@ -837,7 +838,7 @@ function alienObstacles(selfId: string) {
   for (const object of state.objects) {
     if (object.id === selfId || !alienRuns(object) || object.props.destroyed === true) continue;
     const live = alienPose(object.id) ?? object.position;
-    alienScratch.push({ id: object.id, x: live.x, z: live.z, radius: 0.4 });
+    alienScratch.push({ id: object.id, x: live.x, z: live.z, radius: ALIEN_RADIUS });
   }
   return alienScratch;
 }

@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.66 — 2026-12-26
+
+- Fixed grey aliens getting blocked in open lanes between houses. The planner uses the running model’s width and ground-level building features. Roof overhangs no longer close off the lane.
+- Refined the path grid and diagonal checks for angled gaps. The planner checks a direct path and a small corridor before searching for a wider detour.
+- Added regression tests for open, angled and impassable lanes between chalets.
+
 ## v0.5.65 — 2026-12-26
 
 - The ocean reflects the live sky with moving ripples, sunset colours, cloud cover and Sun and Moon highlights. It uses the same sky calculation without a second scene render.
