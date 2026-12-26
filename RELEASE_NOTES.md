@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.63 — 2026-12-26
+
+- Running aliens, including the Christmas Island runner and any newly spawned or Mall-cloned alien, steer around nearby buildings, trees, rocks, props, characters, and other aliens.
+- If an alien still touches an object, the contact is pushed apart immediately and the alien bounces off along the collision normal, then keeps running. A short escape nudge frees an alien wedged between objects.
+- Obstacle footprints are cached and refresh when objects move, spawn, or disappear, so the check stays light on Quest 3.
+
 ## v0.5.62 — 2026-12-26
 
 - Santa Claus is now a sculpted character with a velvet suit, fur trim, leather belt and boots, spectacles, a layered beard, and a toy sack. He breathes, looks around, and waves, and he uses the same grab and destruction physics as the other figures.

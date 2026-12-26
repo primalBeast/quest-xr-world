@@ -13,7 +13,8 @@ import { tickFir } from "./christmasTree.ts";
 import { arcade, syncArcade } from "./mall.ts";
 import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
-import { alienAt, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
+import { alienAt, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerAt, runnerId } from "../shared/runner.ts";
+import { alienPose, clearAlienBodies, collectObstacles, dropAlienBody, ensureAlienBody, stepAlien, type Obstacle } from "../shared/alienAvoidance.ts";
 import { applyWireframe, setWireframe, wireframeOn } from "./wireframe.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
 import { listLocalSaves, readLocalSave, writeLocalSave } from "./localSaves.ts";
@@ -469,7 +470,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     next = localBuild.merge(localPhysics.merge(next));
   }
   const previous = state;
-  if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) {powder.reset();cafePowder.reset();}
+  if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) {powder.reset();cafePowder.reset();clearAlienBodies();}
   if (previous && previous.worldId === next.worldId) {
     const old = new Map(previous.objects.map(o=>[o.id,o]));
     for (const o of next.objects) {
@@ -796,11 +797,76 @@ function rebuildVegetation() {
   }
   if (state.biomeRules.preset === "object-mall") {
     rebuildChristmas();
+    cacheVegObstacles();
     return;
   }
   const excluded=plantTrees(state,vegGroup,player,origin,deltas,gate);
   rebuildGroundDetail(excluded);
   rebuildChristmas();
+  cacheVegObstacles();
+}
+
+const vegObstacles: Obstacle[] = [];
+let staticObstacles: Obstacle[] = [];
+let obstacleSignature = 0;
+const alienScratch: Obstacle[] = [];
+
+function cacheVegObstacles() {
+  vegObstacles.length = 0;
+  for (const child of vegGroup.children) {
+    const ids = child.userData.ids as string[] | undefined;
+    if (!ids?.length) continue;
+    const kind = ids[0].startsWith("veg:rock:") ? "rock" : ids[0].startsWith("veg:oak:") || ids[0].startsWith("veg:pine:") ? "tree" : "";
+    if (!kind) continue;
+    for (const id of ids) {
+      if (vegObstacles.some((obstacle) => obstacle.id === id)) continue;
+      const match = /^veg:(?:oak|pine|rock):(-?[\d.]+),(-?[\d.]+)$/.exec(id);
+      if (!match) continue;
+      vegObstacles.push({ id, x: Number(match[1]), z: Number(match[2]), radius: kind === "rock" ? 0.42 : 0.64 });
+    }
+  }
+  obstacleSignature = 0;
+}
+
+function refreshStaticObstacles() {
+  if (!state) return;
+  let signature = state.objects.length + vegObstacles.length * 17;
+  for (const object of state.objects) {
+    signature = (signature * 33 + Math.round(object.position.x * 10) + Math.round(object.position.z * 10) * 7 + (object.props.destroyed === true ? 1 : 0)) | 0;
+  }
+  if (signature === obstacleSignature && staticObstacles.length) return;
+  obstacleSignature = signature;
+  staticObstacles = collectObstacles(state.objects.filter((object) => !alienRuns(object)), vegObstacles);
+}
+
+function alienObstacles(selfId: string) {
+  alienScratch.length = 0;
+  for (const obstacle of staticObstacles) alienScratch.push(obstacle);
+  if (!state) return alienScratch;
+  for (const object of state.objects) {
+    if (object.id === selfId || !alienRuns(object) || object.props.destroyed === true) continue;
+    const pose = alienPose(object.id);
+    const live = pose ?? (object.id === runnerId ? runnerAt(Date.now() / 1000) : alienAt(object, Date.now() / 1000));
+    alienScratch.push({ id: object.id, x: live.x, z: live.z, radius: 0.4 });
+  }
+  return alienScratch;
+}
+
+function pathHeading(object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number) {
+  const here = object.id === runnerId ? runnerAt(seconds) : alienAt(object, seconds);
+  const next = object.id === runnerId ? runnerAt(seconds + 0.08) : alienAt(object, seconds + 0.08);
+  return { heading: Math.atan2(next.x - here.x, next.z - here.z), speed: Math.hypot(next.x - here.x, next.z - here.z) / 0.08, x: here.x, z: here.z };
+}
+
+function driveAlien(mesh: THREE.Object3D, object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number, dt: number) {
+  refreshStaticObstacles();
+  const path = pathHeading(object, seconds);
+  const body = ensureAlienBody(object.id, path.x, path.z, path.heading, object.position.x, object.position.z);
+  const pull = Math.hypot(path.x - body.x, path.z - body.z);
+  const desired = pull > 2.4 ? Math.atan2(path.x - body.x, path.z - body.z) : path.heading;
+  stepAlien(body, dt, desired, path.speed, alienObstacles(object.id));
+  const ahead = { x: body.x + Math.sin(body.heading) * 0.2, z: body.z + Math.cos(body.heading) * 0.2 };
+  runGrey(mesh, seconds, origin.x, origin.z, groundY, { x: body.x, z: body.z }, ahead);
 }
 
 function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:number;z:number},
@@ -2610,13 +2676,9 @@ const xrSystem = createXrSystem({
         runner.userData.patrol = true;
         runner.userData.patrolHome = { x: drop.x, y: drop.y, z: drop.z };
         runner.quaternion.identity();
+        dropAlienBody(id);
         const seconds=Date.now()/1000;
-        if (id===runnerId) runGrey(runner, seconds, origin.x, origin.z, groundY);
-        else {
-          const path=alienAt({id,templateId:"village-grey",position:drop},seconds);
-          const next=alienAt({id,templateId:"village-grey",position:drop},seconds+.06);
-          runGrey(runner, seconds, origin.x, origin.z, groundY, path, next);
-        }
+        driveAlien(runner, { id, templateId: id===runnerId ? "village-grey" : "village-grey", position: drop }, seconds, 0.016);
       }
     }
   },
@@ -3085,8 +3147,9 @@ renderer.setAnimationLoop((time) => {
     const runner=objectGroup.children.find(o=>o.userData.objectId===runnerId);
     if (runner?.userData.patrol && !xrSystem.manipulating(runnerId)) {
       runner.visible=winterDistance<75;
-      if (runner.visible) runGrey(runner,Date.now()/1000,origin.x,origin.z,groundY);
-    }
+      const saved=state.objects.find((object)=>object.id===runnerId);
+      if (runner.visible && saved) driveAlien(runner, saved, Date.now()/1000, dt);
+    } else if (xrSystem.manipulating(runnerId)) dropAlienBody(runnerId);
     const flurry=atmosphere.weather==="snow_flurry" || atmosphere.weather==="rainstorm";
     if (winterDistance<70) powder.advance(dt,flurry);
     const onSnow=!glide && winterDistance<27 &&
@@ -3106,13 +3169,12 @@ renderer.setAnimationLoop((time) => {
     const seconds=Date.now()/1000;
     for (const child of objectGroup.children) {
       const id=String(child.userData.objectId ?? "");
-      if (!child.userData.patrol || id===runnerId || xrSystem.manipulating(id)) continue;
-      const homeAt=child.userData.patrolHome as {x:number;z:number} | undefined;
+      if (!child.userData.patrol || id===runnerId) continue;
+      if (xrSystem.manipulating(id)) { dropAlienBody(id); continue; }
+      const homeAt=child.userData.patrolHome as {x:number;y?:number;z:number} | undefined;
       if (!homeAt) continue;
-      const path=alienAt({id,templateId:"village-grey",position:{x:homeAt.x,y:0,z:homeAt.z}},seconds);
-      const next=alienAt({id,templateId:"village-grey",position:{x:homeAt.x,y:0,z:homeAt.z}},seconds+.06);
       child.visible=true;
-      runGrey(child,seconds,origin.x,origin.z,groundY,path,next);
+      driveAlien(child, {id, templateId:"village-grey", position:{x:homeAt.x, y:homeAt.y ?? 0, z:homeAt.z}}, seconds, dt);
     }
   }
   if (heldId) {

@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.62**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.63**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.62`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.63`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -120,6 +120,7 @@ src/client/hearth.ts
 src/client/torch.ts
 src/client/greyAlien.ts
 src/shared/runner.ts
+src/shared/alienAvoidance.ts
 src/client/composite.ts
 src/client/transporter.ts
 src/client/debris.ts
@@ -157,7 +158,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.62"
+APP_VERSION = "0.5.63"
 SCHEMA_VERSION = 1
 ```
 
@@ -569,6 +570,7 @@ Selection:
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons.
 - Wireframe toggles `Wireframe: Off` and `Wireframe: On` on the VR menu and desktop top bar. When on, terrain, buildings, props, trees and characters render as wireframe with texture maps detached. The VR menu and tool hint stay textured and readable. Newly rebuilt chunks and spawned objects follow the current wireframe state. Turning it off restores the saved materials and maps.
 - Every `village-grey` alien uses its own opaque materials. A newly spawned or Mall-cloned alien starts running immediately and resumes running as soon as the Gravity Gun puts it down. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
+- Every running alien looks ahead and steers around nearby buildings, trees, rocks, props, characters, and other aliens using cached collision footprints. Contact pushes the alien outside the obstacle and reflects its heading with a short bounce. If the alien is wedged, an escape nudge frees it and the run continues. Footprints refresh when objects move, spawn, or disappear.
 - Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
 - Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
 - In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
@@ -1065,4 +1067,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.62`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.63`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

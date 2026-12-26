@@ -1,4 +1,5 @@
 import type { Vec3 } from "./schema.ts";
+import { alienPose } from "./alienAvoidance.ts";
 
 export const runnerId="xmas-grey";
 export const home={x:6,z:166.4};
@@ -64,6 +65,7 @@ export function alienAt(object:{id:string;templateId?:string;position:Vec3},seco
 
 export function livePosition(object:{id:string;templateId?:string;position:Vec3},ground:(x:number,z:number)=>number) {
   if (!alienRuns(object)) return object.position;
-  const p=alienAt(object,Date.now()/1000);
+  const pose=alienPose(object.id);
+  const p=pose ?? alienAt(object,Date.now()/1000);
   return {...p,y:ground(p.x,p.z)};
 }
