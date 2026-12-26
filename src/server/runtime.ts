@@ -1,8 +1,10 @@
+import { destinations, type PortalGrip } from "../shared/portal.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import type { ForceKind } from "../shared/physics.ts";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
-import { openWorld, type WorldEngine } from "./world.ts";
+import { openWorld, WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
 import { createMemoryStore, type WorldStore } from "./store.ts";
 import { callTool, MCP_TOOLS, mcpInitialize } from "./mcp.ts";
@@ -369,10 +371,11 @@ async function hydrateFromPostgres(): Promise<void> {
   }
   const catalog = await sql<{ payload: string }>("select payload from world_blob where id = $1", ["catalog"]);
   const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
+  let upgradedIsland = false;
   let restored = false;
   if (imported?.worlds?.length) {
     try {
-      library.importCatalog(imported);
+      upgradedIsland = library.importCatalog(imported);
       restored = true;
     } catch (error) {
       console.error("[hydrate] catalog import failed", error);
@@ -381,7 +384,7 @@ async function hydrateFromPostgres(): Promise<void> {
   if (!restored && main) {
     try {
       const recoveredId = typeof main.worldId === "string" && main.worldId ? main.worldId : "starter-island";
-      library.importCatalog({
+      upgradedIsland = library.importCatalog({
         activeId: recoveredId,
         worlds: [{
           id: recoveredId,
@@ -413,14 +416,16 @@ async function hydrateFromPostgres(): Promise<void> {
   } catch (error) {
     console.error("[hydrate] controller config load failed", error);
   }
-  if (!main) await persistPostgres();
+  if (!main || upgradedIsland) await persistPostgres();
   lastBlobStamp = await blobStamp();
   lastHydrateAt = Date.now();
 }
 
 async function persistPostgres(): Promise<void> {
   if (!usingPostgres()) return;
-  const payload = JSON.stringify(world.getState());
+  const active=world.getState();
+  if (active.worldId==="starter-island") active.christmasRepair50=true;
+  const payload = JSON.stringify(active);
   await sql(
     "insert into world_blob(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()",
     ["main", payload],
@@ -714,7 +719,34 @@ async function sessionCanWrite(req: IncomingMessage): Promise<boolean> {
   return Boolean(session && session.role !== "visitor");
 }
 
+// Public travel never opens a saved world or changes the live library.
+const playScenes = new Map<string, ReturnType<WorldEngine["getState"]>>();
+
+const NESTED_API_ALIASES: Record<string, string> = {
+  "/api/play-preset": "/api/play/preset",
+  "/api/worlds-travel": "/api/worlds/travel",
+  "/api/worlds-open": "/api/worlds/open",
+  "/api/worlds-close": "/api/worlds/close",
+  "/api/worlds-rename": "/api/worlds/rename",
+  "/api/worlds-duplicate": "/api/worlds/duplicate",
+  "/api/worlds-delete": "/api/worlds/delete",
+  "/api/worlds-preview": "/api/worlds/preview",
+  "/api/worlds-thumbnail": "/api/worlds/thumbnail",
+  "/api/worlds-updates": "/api/worlds/updates",
+  "/api/objects-update": "/api/objects/update",
+  "/api/objects-move": "/api/objects/move",
+  "/api/objects-delete": "/api/objects/delete",
+  "/api/objects-clone-exhibit": "/api/objects/clone-exhibit",
+  "/api/terrain-sculpt": "/api/terrain/sculpt",
+  "/api/terrain-paint": "/api/terrain/paint",
+  "/api/physics-force": "/api/physics/force",
+  "/api/physics-explode": "/api/physics/explode",
+  "/api/physics-restore": "/api/physics/restore",
+  "/api/snapshots-restore": "/api/snapshots/restore",
+};
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  url.pathname = NESTED_API_ALIASES[url.pathname] ?? url.pathname;
   if (url.pathname === "/api/version" && req.method === "GET") {
     json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
     return true;
@@ -723,6 +755,32 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     await ensureVrControllerConfig(worldDb);
     if (usingPostgres()) await loadVrControllerConfig(worldDb);
     json(res, 200, getVrControllerConfig());
+    return true;
+  }
+  if (url.pathname === "/api/play/preset" && req.method === "GET") {
+    const preset = url.searchParams.get("destination");
+    if (preset !== "starter-island" && preset !== "object-mall") {
+      json(res, 400, { error: "Unknown destination" });
+      return true;
+    }
+    if (url.searchParams.get("saved")==="1") {
+      if (!(await requireOwner(req,res))) return true;
+      await refreshWorldIfStale();
+      const card=library.destinationCard(preset);
+      if (card) {
+        json(res,200,publicWorldState(library.preview(card.id),false));
+        return true;
+      }
+    }
+    if (!playScenes.has(preset)) {
+      const scene = new WorldEngine(createMemoryStore());
+      scene.resetToPreset(preset);
+      scene.worldId = "play-" + preset;
+      scene.worldName = destinations[preset];
+      scene.shareDesigns([]);
+      playScenes.set(preset, scene.getState());
+    }
+    json(res, 200, playScenes.get(preset));
     return true;
   }
   if (url.pathname === "/api/world" && req.method === "GET") {
@@ -751,6 +809,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     return true;
   }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
+    await refreshWorldIfStale();
     const writer = await requireWriter(req, res, json);
     if (!writer) return true;
     json(res, 200, { activeId: library.activeId, worlds: library.list() });
@@ -827,7 +886,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { ok: true });
     return true;
   }
-  if (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates") && req.method === "GET") {
+  if ((url.pathname === "/api/worlds/updates" || (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates"))) && req.method === "GET") {
     await refreshWorldIfStale();
     const since = Number(url.searchParams.get("since") ?? "0");
     const writer = await sessionCanWrite(req);
@@ -927,6 +986,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       return true;
     }
     const libraryMutation = url.pathname === "/api/worlds"
+      || url.pathname === "/api/worlds/travel"
       || url.pathname === "/api/worlds/open"
       || url.pathname === "/api/worlds/close"
       || url.pathname === "/api/worlds/rename"
@@ -937,28 +997,45 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     try {
       let result: unknown;
       if (url.pathname === "/api/objects") result = world.addObject(body as never);
+      else if (url.pathname === "/api/objects/clone-exhibit") result = world.cloneMallExhibit(String(body.id ?? ""));
       else if (url.pathname === "/api/objects/update") result = world.updateObject(String(body.id), (body.patch ?? {}) as never);
-      else if (url.pathname === "/api/objects/move") result = world.moveObject(String(body.id), body.position as Vec3, body.rotation as never);
+      else if (url.pathname === "/api/objects/move") {
+        if (body.worldId && body.worldId!==world.worldId) throw new Error("World changed during movement");
+        result = world.moveObject(String(body.id), body.position as Vec3, body.rotation as never);
+      }
       else if (url.pathname === "/api/objects/delete") result = world.deleteObject(String(body.id));
       else if (url.pathname === "/api/environment") result = world.setEnvironment(body);
-      else if (url.pathname === "/api/terrain/sculpt") result = world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
+      else if (url.pathname === "/api/terrain/sculpt") result = body.mode === "carve" || body.mode === "fill"
+        ? world.carveTerrain({ x: Number(body.x), y: Number(body.y), z: Number(body.z), dx: Number(body.dx), dy: Number(body.dy), dz: Number(body.dz), amount: Number(body.amount ?? 1.1), fill: body.mode === "fill" })
+        : world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
       else if (url.pathname === "/api/terrain/paint") result = world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never);
       else if (url.pathname === "/api/water") result = world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1));
       else if (url.pathname === "/api/build-requests") result = world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3);
-      else if (url.pathname === "/api/snapshots") result = world.createSnapshot(sanitizeText(body.name ?? "snapshot", 80) || "snapshot");
+      else if (url.pathname === "/api/snapshots") {
+        const stamp = new Date().toISOString().replace("T", " ").slice(0, 16);
+        const name = sanitizeText(body.name ?? "", 80) || `Save ${stamp}`;
+        result = world.createSnapshot(name, body.replace === true);
+      }
       else if (url.pathname === "/api/snapshots/restore") result = world.restoreSnapshot(String(body.id));
       else if (url.pathname === "/api/undo") result = world.undo();
       else if (url.pathname === "/api/redo") result = world.redo();
       else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
       else if (url.pathname === "/api/landmarks") result = world.addLandmark(sanitizeText(body.name ?? "Landmark", 80), body.position as Vec3);
-      else if (url.pathname === "/api/physics/force") result = world.applyForce(String(body.objectId ?? ""), {
-        force: Number(body.force ?? 12),
-        kind: (body.kind as "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush") ?? "impact",
-        direction: body.direction as Vec3 | undefined,
-        point: body.point as Vec3 | undefined,
-      });
+      else if (url.pathname === "/api/physics/force") {
+        if (body.worldId && body.worldId!==world.worldId) throw new Error("World changed during interaction");
+        result = world.applyForce(String(body.objectId ?? ""), {
+          force: Number(body.force ?? 12),
+          kind: (body.kind as ForceKind) ?? "impact",
+          direction: body.direction as Vec3 | undefined,
+          point: body.point as Vec3 | undefined,
+        });
+      } else if (url.pathname === "/api/physics/explode") {
+        if (body.worldId !== world.worldId) throw new Error("World changed during rocket flight");
+        result = world.explode(body.point as Vec3,body.instances,String(body.direct ?? ""));
+      }
       else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
+      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as "starter-island"|"object-mall",String(body.from ?? ""),body.carry as PortalGrip[]|undefined);
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
       else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
       else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));
@@ -977,7 +1054,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     }
   }
   if (url.pathname === "/api/snapshots" && req.method === "GET") {
-    if (!(await requireSignedIn(req, res))) return true;
+    const writer = await sessionCanWrite(req);
+    if (!writer) {
+      json(res, 200, { snapshots: [] });
+      return true;
+    }
     json(res, 200, { snapshots: world.listSnapshots() });
     return true;
   }

@@ -1,3 +1,33 @@
+import { cafe, cafeName } from "../shared/cafe.ts";
+import { sunElevation } from "../shared/atmosphere.ts";
+import { laneDetail, tickLane } from "./hollyLane.ts";
+import { snowfall } from "./winter.ts";
+import { PortalView } from "./portalView.ts";
+import { PlayTravel } from "./playTravel.ts";
+import { buildDoor } from "./portal.ts";
+import { enteredDoor, inApproach, portalId, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
+import { shelves } from "../shared/catalog.ts";
+import { catalogModel, modelTicks } from "./catalogModels.ts";
+import { animateSanta, isSantaObject, santaFigure } from "./santa.ts";
+import { tickFir } from "./christmasTree.ts";
+import { arcade, syncArcade } from "./mall.ts";
+import { combustion } from "./hearth.ts";
+import { runGrey, restGrey } from "./greyAlien.ts";
+import { alienAt, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerAt, runnerId } from "../shared/runner.ts";
+import { alienPose, clearAlienBodies, collectObstacles, dropAlienBody, ensureAlienBody, stepAlien, type Obstacle } from "../shared/alienAvoidance.ts";
+import { applyWireframe, setWireframe, wireframeOn } from "./wireframe.ts";
+import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
+import { listLocalSaves, readLocalSave, writeLocalSave } from "./localSaves.ts";
+import { isMallDisplay } from "../shared/mallGrab.ts";
+import { toolHint } from "./toolHints.ts";
+import { LocalBuild, localObject, terrainSignature } from "./localBuild.ts";
+import type { PaintKind } from "../shared/schema.ts";
+import { LocalPhysics } from "./localPhysics.ts";
+import { Powder } from "./winter.ts";
+import { market } from "../shared/market.ts";
+import { collapseField, syncPosts } from "./collapse.ts";
+import { cottageYaw, framed, BLAST_RADIUS } from "../shared/structure.ts";
+import { targetId } from "./gravity.ts";
 import { animateFigure } from "./festiveFigures.ts";
 import * as THREE from "three";
 import { APP_VERSION } from "../shared/version.ts";
@@ -10,25 +40,26 @@ import {
   type WorldObject,
   type WorldState,
 } from "../shared/schema.ts";
-import { biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
 import { animateCharacter } from "./avatar.ts";
 import { setTreeWind, treePrototype } from "./trees.ts";
-import { buildChunkGeometry, buildWaterRibbon, lodResolution } from "./terrainMesh.ts";
+import { buildChunkGeometry, buildWaterRibbon, lodResolution, patchChunkMesh } from "./terrainMesh.ts";
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
 import { beginTransporter, tickTransporters } from "./transporter.ts";
+import { playArrival } from "./arrivals.ts";
 import { defaultVrControllerConfig, normalizeVrControllerConfig, type VrControllerConfig } from "../shared/vrControllerConfig.ts";
 import { WorldPreview } from "./worldPreview.ts";
 import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import { DebrisField } from "./debris.ts";
 import type { DebrisBody, ForceKind } from "../shared/physics.ts";
-import { atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
+import { randomizeSky, atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
 import { bodyDirection } from "../shared/ephemeris.ts";
 import { headsetWorldForward } from "../shared/xrControls.ts";
 import { createSkyRig, skyPalette } from "./sky.ts";
@@ -43,13 +74,20 @@ import {
 
 type Mode = "building" | "playing";
 type MapView = "satellite" | "terrain" | "street";
-type Tool = "select" | "place" | "raise" | "lower" | "smooth" | "paint" | "water" | "speak";
+type Tool = "select" | "place" | "raise" | "lower" | "carve" | "paint" | "water" | "speak";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 const params = new URLSearchParams(location.search);
 const invite = params.get("invite") ?? "";
 let role = "builder";
 let owner = false;
+let switching=false;
+let travelEpoch=0;
+let gate:Vec3|undefined;
+const doors=new Map<Destination,ReturnType<typeof buildDoor>>();
+let door:ReturnType<typeof buildDoor>|undefined;
+let armed=false;
+let arrivalTime=0;
 const mobile = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
 
 const renderer = new THREE.WebGLRenderer({
@@ -92,6 +130,7 @@ renderer.xr.addEventListener("sessionend", () => {
 const xrRig = new THREE.Group();
 let xrLocalFloor = true;
 const scene = new THREE.Scene();
+const collapse = collapseField(scene);
 scene.add(xrRig);
 scene.fog = new THREE.FogExp2(0xd7c4ae, 0.0032);
 const camera = new THREE.PerspectiveCamera(68, viewportWidth() / Math.max(1, viewportHeight()), 0.12, 1200);
@@ -101,6 +140,11 @@ camera.position.set(0, 12, 28);
 const hemi = new THREE.HemisphereLight(0xffe2c4, 0x4d5c3a, 1.12);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
+const headlamp = new THREE.SpotLight(0xfff4dc, 0, 48, Math.PI / 7.2, 0.42, 1.15);
+headlamp.castShadow = false;
+const headlampFill = new THREE.PointLight(0xffe6c2, 0, 10, 1.6);
+scene.add(headlamp, headlamp.target, headlampFill);
+let headlampOn = false;
 sun.castShadow = true;
 let shadowSpan = 65;
 let shadowMapSize = 2048;
@@ -139,7 +183,12 @@ sky.frustumCulled = false;
 scene.add(sky);
 
 const maps = makeSurfaceMaps();
-const terrainMaterial = makeTerrainMaterial(maps);
+const powder=new Powder();
+const cafeSnow=snowfall();
+cafeSnow.visible=false;
+scene.add(cafeSnow);
+const cafePowder=new Powder(cafe);
+const terrainMaterial = makeTerrainMaterial(maps,powder,cafePowder);
 const waterMaterial = makeOceanMaterial();
 const streamMaterial = new THREE.MeshStandardMaterial({
   color: "#3aa7b8",
@@ -164,7 +213,7 @@ ocean.receiveShadow = false;
 ocean.castShadow = false;
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
-scene.add(terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+scene.add(arcade, terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
 const debrisField = new DebrisField();
 scene.add(debrisField.group);
@@ -183,6 +232,14 @@ const pointer = new THREE.Vector2();
 const keys = new Set<string>();
 
 let state: WorldState | null = null;
+const play = new PlayTravel();
+let localPhysics = new LocalPhysics();
+let localBuild = new LocalBuild();
+let sharedSnapshot: WorldState | null = null;
+
+function renderLocalChanges() {
+  if (sharedSnapshot) applyState(sharedSnapshot, waterPaths, true);
+}
 let waterPaths: WaterPath[] = [];
 let deltas = new Map<string, TerrainChunkDelta>();
 let mode: Mode = "building";
@@ -238,13 +295,17 @@ function setStatus(text: string) {
 
 async function api(path: string, body?: unknown, method?: string) {
   const verb = method ?? (body ? "POST" : "GET");
+  if (play.active && verb!=="GET" && path!=="/api/prefs") throw new Error("Reload to edit the shared world");
   const res = await fetch(path, {
     method: verb,
     credentials: "include",
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const detail = await res.json().catch(()=>null);
+    throw Object.assign(new Error(detail?.error ?? "Request failed ("+res.status+")"),{status:res.status});
+  }
   return res.json();
 }
 
@@ -257,10 +318,20 @@ function sceneViews(): SceneObjectView[] {
   })).filter((item) => item.id);
 }
 
-function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
+function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
-  mesh.position.set(object.position.x - origin.x, object.position.y, object.position.z - origin.z);
+  mesh.userData.lane = object.templateId.startsWith("cafe-");
+  if (object.templateId==="village-grey") {
+    const patrol=alienRuns(object);
+    if (mesh.userData.patrol && !patrol) restGrey(mesh);
+    mesh.userData.patrol=patrol;
+    mesh.userData.patrolHome={...object.position};
+    mesh.visible=true;
+  }
+  mesh.position.set(object.position.x - base.x, object.position.y, object.position.z - base.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
+  if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
+  if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
   mesh.updateMatrix();
   if (object.props.open) {
@@ -269,35 +340,72 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D) {
   }
 }
 
+function villageOnly(o:WorldObject) {
+  return o.props.decor===true && state?.biomeRules.preset==="starter-island";
+}
+
+// Village scenery normally lives in a separate scene group. Reuse the
+// standalone catalogue models and authored orientation while away from home.
+function carriedDecor(id:string) {
+  const cottage=id.startsWith("xmas-cottage-");
+  const index=Number(id.split("-").at(-1));
+  const stall=market.find(s=>s.id===id);
+  const key=cottage ? "lodge-"+index : stall ? "booth-"+index : id==="xmas-tree" ? "festival-fir"
+    : id.startsWith("xmas-lamp-") ? "village-lamp" : "campfire";
+  const model=catalogModel(key)!;
+  const yaw=stall?.yaw ?? (cottage ? cottageYaw[index] : 0);
+  model.userData.restRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);
+  return model;
+}
+
+function sceneHasObject(id: string) {
+  if (objectGroup.children.some((child) => child.userData.objectId === id)) return true;
+  if (christmasWorld?.group.children.some((child) => child.userData.objectId === id)) return true;
+  return vegGroup.children.some((child) => Array.isArray(child.userData.ids) && child.userData.ids.includes(id));
+}
+
 function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   if (!state) return null;
   const template = state.templates.find((item) => item.id === object.templateId);
   if (!template && object.templateId !== "custom_composite") return null;
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
-  if (object.props.decor === true || object.props.destroyed === true) return null;
-  const mesh = object.templateId === "custom_composite"
-    ? createComposite((object.props.parts as CompositePart[]) ?? [])
-    : createProp(object, template!, maps, lod);
-  const lean = typeof object.props.lean === "number" ? object.props.lean : 0;
-  if (lean) mesh.rotation.z += lean * 0.35;
-  if (object.props.burning === true) {
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.25, 0.7, 6),
-      new THREE.MeshStandardMaterial({ color: "#ff9a3c", emissive: "#ff5a12", emissiveIntensity: 1.8 }),
-    );
-    flame.position.y = 1.2;
-    mesh.add(flame);
-  }
+  if (villageOnly(object) || object.props.destroyed === true) return null;
+  const mesh=propModel(object,template,lod);
   const isNew = !knownObjects.has(object.id);
+  const alreadyVisible = sceneHasObject(object.id) || quietArrivals.has(object.id);
   knownObjects.add(object.id);
+  quietArrivals.delete(object.id);
   placeMesh(object, mesh);
-  if (worldReady && isNew) beginTransporter(mesh, scene);
+  if (framed(object)) syncPosts(mesh,Number(object.props.brokenPosts ?? 0));
+  if (state.biomeRules.preset === "object-mall") {
+    mesh.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = false;
+      child.receiveShadow = !renderer.xr.isPresenting;
+    });
+  }
+  if (playArrival(worldReady, !isNew, alreadyVisible)) beginTransporter(mesh, scene);
+  if (wireframeOn()) applyWireframe(mesh);
+  return mesh;
+}
+
+function propModel(object:WorldObject,template:WorldState["templates"][number]|undefined,lod:number) {
+  const small = ["tuft","flower","pebble"].includes(object.templateId) ? details[object.templateId==="pebble" ? "rock" : object.templateId].clone() : null;
+  if (small) small.position.y=object.templateId==="tuft" ? .14 : .07;
+  const detail = details[object.id.split(":")[1]];
+  const mesh = object.props.decor ? carriedDecor(object.id) : object.id.startsWith("veg:") && detail instanceof THREE.Mesh ? detail.clone() : isSantaObject(object.templateId, object.name)
+    ? santaFigure()
+    : object.templateId === "custom_composite"
+    ? createComposite((object.props.parts as CompositePart[]) ?? [])
+    : template?.parts ? createComposite(template.parts)
+    : small ? new THREE.Group().add(small)
+    : catalogModel(object.templateId) ?? createProp(object, template!, maps, lod);
   return mesh;
 }
 
 function hotSyncObjects(next: WorldState) {
-  const diff = diffWorldObjects(sceneViews(), next.objects);
+  const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => !o.props.destroyed && !villageOnly(o)));
   for (const id of diff.removed) {
     const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
     if (mesh) objectGroup.remove(mesh);
@@ -305,7 +413,7 @@ function hotSyncObjects(next: WorldState) {
   }
   for (const object of [...diff.added, ...diff.updated]) {
     const existing = objectGroup.children.find((child) => child.userData.objectId === object.id);
-    if (existing && diff.updated.includes(object)) {
+    if (existing) {
       placeMesh(object, existing);
       continue;
     }
@@ -317,15 +425,87 @@ function hotSyncObjects(next: WorldState) {
   }
 }
 
-function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
+function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=false) {
+  if (play.active && !respawn && next!==sharedSnapshot) return;
+  const arriving=respawn || !state || state.worldId!==next.worldId;
+  if (arriving) {
+    // Build chunks at the destination, even when arriving by socket or polling.
+    travelEpoch++;
+    const spawn=next.landmarks.find(mark=>mark.id==="spawn") ?? next.landmarks[0];
+    player.x=spawn?.position.x ?? 0;
+    player.z=spawn?.position.z ?? 8;
+    player.yaw=Math.PI;
+    player.pitch=-.12;
+    glide=null;
+    dragging=false;
+    heldId=selectedId=null;
+    speakPoint=null;
+    if (state?.worldId!==next.worldId) {
+      seenDestroyed.clear();
+      debrisField.clear();
+      applyPeers([]);
+    }
+    keys.clear();
+    origin={x:Math.round(player.x/CHUNK_SIZE)*CHUNK_SIZE,z:Math.round(player.z/CHUNK_SIZE)*CHUNK_SIZE};
+    ocean.position.x=-origin.x;
+    ocean.position.z=-origin.z;
+    armed=false;
+    arrivalTime=state ? performance.now() : -Infinity;
+    portalView?.dispose();
+    portalView=undefined;
+    previewPending=false;
+    previewRetry=0;
+    if (door) scene.remove(door.root);
+    door=undefined;
+    gate=next.landmarks.find(mark=>mark.id===portalId)?.position;
+    const target=portalTarget(next.biomeRules.preset);
+    if (gate && target) {
+      door=doors.get(target) ?? buildDoor(target);
+      doors.set(target,door);
+      scene.add(door.root);
+    }
+  }
+  if (role === "visitor") {
+    sharedSnapshot = next;
+    next = localBuild.merge(localPhysics.merge(next));
+  }
   const previous = state;
-  state = next;
+  if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) {powder.reset();cafePowder.reset();clearAlienBodies();}
+  if (previous && previous.worldId === next.worldId) {
+    const old = new Map(previous.objects.map(o=>[o.id,o]));
+    for (const o of next.objects) {
+      const prior=old.get(o.id);
+      if (hot && prior && !o.props.destroyed && !villageOnly(o) && ((o.id===runnerId && onRoute(prior.position)!==onRoute(o.position)) ||
+          prior.props.lean !== o.props.lean ||
+          prior.rotation.x !== o.rotation.x || prior.rotation.y !== o.rotation.y ||
+          prior.rotation.z !== o.rotation.z || prior.rotation.w !== o.rotation.w)) {
+        const mesh = objectGroup.children.find(c => c.userData.objectId === o.id);
+        if (mesh) placeMesh(o, mesh);
+      }
+      if (!framed(o)) continue;
+      const root=(villageOnly(o) ? christmasWorld?.group : objectGroup)?.children.find(c=>c.userData.objectId===o.id);
+      if (!root || !prior) continue;
+      const mask=Number(o.props.brokenPosts ?? 0);
+      if ((mask & ~Number(prior.props.brokenPosts ?? 0)) && !o.props.destroyed) audio.effect("break", o.position);
+      if (o.props.destroyed && !prior.props.destroyed) collapse.drop(root,mask,origin);
+      else if (prior.props.destroyed && !o.props.destroyed) collapse.clear();
+      syncPosts(root,mask);
+    }
+  } else collapse.clear();
+  if (previous?.worldId !== next.worldId) {
+    selectedId = null;
+    $("mall-help").textContent = "Select an exhibit or its sign. Switch worlds and use Place to make a copy.";
+  }
+  state = { ...next, tunnels: [] };
+  terrainMaterial.userData.laneEnabled.value=next.biomeRules.preset==="starter-island";
+  syncArcade(next);
+  $("mall-help").hidden = next.biomeRules.preset !== "object-mall";
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
   ocean.updateMatrix();
-  const terrainChanged = !hot || !previous || previous.terrainChunks.length !== next.terrainChunks.length || previous.biomeRules.seed !== next.biomeRules.seed;
-  if (hot && previous && previous.worldId === next.worldId) hotSyncObjects(next);
+  const terrainChanged = arriving || !hot || !previous || previous.worldId !== next.worldId || previous.biomeRules.seed !== next.biomeRules.seed || terrainSignature(previous.terrainChunks) !== terrainSignature(next.terrainChunks);
+  if (hot && !arriving && previous) hotSyncObjects(next);
   else {
     worldReady = false;
     knownObjects.clear();
@@ -333,19 +513,40 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false) {
   }
   worldReady = true;
   syncDestruction(previous, next);
+  if (!terrainChanged && previous) {
+    const vegetation = (w: WorldState) => JSON.stringify([w.portalAway,w.destroyedVeg,w.objects.filter(o=>o.id.startsWith("veg:")).map(o=>o.id)]);
+    if (vegetation(previous) !== vegetation(next)) rebuildVegetation();
+    else syncVillage();
+  }
   if (!hot || terrainChanged) {
     rebuildWater();
     refreshChunks(true);
   } else if (previous && previous.waterSources.length !== next.waterSources.length) {
     rebuildWater();
   }
+  if (arriving) {
+    standOnGround();
+    xrSystem.arrive();
+    resetMapView();
+  }
+  syncBurns(next);
   adoptServerAtmosphere();
   applyEnvironment();
+  applyMallQuality();
   fillTemplates();
+  if (wireframeOn()) {
+    applyWireframe(terrainGroup);
+    applyWireframe(objectGroup);
+    applyWireframe(vegGroup);
+    applyWireframe(christmasGroup);
+    applyWireframe(waterGroup);
+    applyWireframe(arcade);
+  }
   if (!renderer.xr.isPresenting) drawMap();
 }
 
 function freezeStatic(root: THREE.Object3D) {
+  if (modelTicks.has(root)) return;
   root.traverse((child) => {
     if (child.userData.anim || child.name === "rowboat" || child.name === "door-leaf") return;
     child.matrixAutoUpdate = false;
@@ -357,6 +558,17 @@ function applyShadowQuality(presenting: boolean) {
   for (const child of vegGroup.children) {
     if (!(child instanceof THREE.InstancedMesh)) continue;
     child.castShadow = shouldCastShadow(child.userData.foliage === true ? "foliage" : child.userData.structure === true ? "structure" : "decor", presenting);
+  }
+}
+
+function applyMallQuality() {
+  const mall = state?.biomeRules.preset === "object-mall";
+  const presenting = renderer.xr.isPresenting;
+  if (mall && presenting) {
+    renderer.shadowMap.enabled = false;
+    sun.castShadow = false;
+  } else {
+    renderer.shadowMap.enabled = true;
   }
 }
 
@@ -378,9 +590,11 @@ function applyXrPresentation(presenting: boolean) {
   sun.shadow.camera.bottom = -shadowSpan;
   sun.shadow.camera.updateProjectionMatrix();
   applyShadowQuality(presenting);
+  applyMallQuality();
   applyEnvironment();
 }
 
+const flashTint=new THREE.Color("#c5deff");
 function applyEnvironment(lightning = 0) {
   const snap = atmosphereSnapshot(atmosphere);
   const weather = normalizeWeather(snap.weather);
@@ -406,21 +620,35 @@ function applyEnvironment(lightning = 0) {
   hemi.intensity = snap.ambient;
   hemi.color.set(night ? "#1c2740" : "#ffe6c8");
   hemi.groundColor.set(night ? "#0c1016" : "#4d5c3a");
+  applyMallQuality();
+  if(state?.biomeRules.preset==="starter-island" && Math.hypot(player.x-cafe.x,player.z-cafe.z)<42 && night){
+    hemi.color.set(0xabbbe2);
+    hemi.groundColor.set(0xffc694);
+    hemi.intensity=1.08;
+    (scene.fog as THREE.FogExp2).density=.018;
+  }
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
   top.uniforms.bottom.value.set(palette.bottom);
   top.uniforms.horizon.value.set(palette.horizon);
   top.uniforms.horizonStrength.value = palette.horizonStrength;
+  if (lightning>0) {
+    sun.color.lerp(flashTint,lightning);
+    top.uniforms.top.value.lerp(flashTint,lightning*.16);
+    top.uniforms.horizon.value.lerp(flashTint,lightning*.24);
+  }
   (scene.fog as THREE.FogExp2).color.set(palette.horizon);
   if (!renderer.xr.isPresenting) {
-    const badge = document.getElementById("sky-badge");
-    if (badge) {
-      const icon = night ? "🌙" : snap.sunElevation < 16 ? "🌅" : "☀️";
-      const text = `${icon} ${formatClock(atmosphere.timeOfDay)} · ${weatherLabel(weather)}`;
-      if (badge.textContent !== text) badge.textContent = text;
-    }
+    const time=formatClock(atmosphere.timeOfDay), label=weatherLabel(weather);
+    if ($("sky-time").textContent!==time) $("sky-time").textContent=time;
+    if ($("sky-weather").textContent!==label) $("sky-weather").textContent=label;
   }
+}
+
+function changeSky(field:"time"|"weather") {
+  atmosphere=randomizeSky(atmosphere,field);
+  applyEnvironment();
 }
 
 function adoptServerAtmosphere() {
@@ -448,13 +676,28 @@ function fillTemplates() {
   const select = $("template-select") as HTMLSelectElement;
   const current = select.value;
   select.replaceChildren();
-  for (const item of state.templates) {
-    const option = document.createElement("option");
-    option.value = item.id;
-    option.textContent = item.name;
-    select.append(option);
+  for (const {name,items} of shelves(state.templates)) {
+    const group = document.createElement("optgroup");
+    group.label = name;
+    for (const item of items) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.name;
+      group.append(option);
+    }
+    select.append(group);
   }
-  if (current) select.value = current;
+  if (current && state.templates.some(t=>t.id===current)) select.value = current;
+}
+
+function selectObject(id: string | null) {
+  selectedId = id;
+  if (!id?.startsWith("exhibit-") || state?.biomeRules.preset !== "object-mall") return;
+  const exhibit = state.objects.find(o=>o.id===id);
+  if (exhibit) {
+    ($("template-select") as HTMLSelectElement).value = exhibit.templateId;
+    $("mall-help").textContent = exhibit.name+" selected. Switch worlds and use Place to make a copy.";
+  }
 }
 
 function rebuildObjects() {
@@ -492,6 +735,16 @@ function rebuildWater() {
 
 function refreshChunks(force = false) {
   if (!state) return;
+  if (state.biomeRules.preset === "object-mall") {
+    for (const mesh of chunks.values()) {
+      terrainGroup.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    chunks.clear();
+    rebuildVegetation();
+    if (wireframeOn()) applyWireframe(arcade);
+    return;
+  }
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const needed = new Set<string>();
   for (let z = chunkZ - 4; z <= chunkZ + 4; z++) {
@@ -513,8 +766,10 @@ function refreshChunks(force = false) {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
+      mesh.frustumCulled = false;
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
+      if (wireframeOn()) applyWireframe(mesh);
     }
   }
   for (const [key, mesh] of chunks) {
@@ -525,18 +780,107 @@ function refreshChunks(force = false) {
     }
   }
   rebuildVegetation();
+  if (wireframeOn()) {
+    applyWireframe(terrainGroup);
+    applyWireframe(vegGroup);
+    applyWireframe(arcade);
+  }
 }
 
 function rebuildVegetation() {
   if (!state) return;
   vegGroup.clear();
-  const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
+  arcade.position.set(-origin.x,5,-origin.z);
+  if (gate && door) {
+    gate={...gate,y:groundY(gate.x,gate.z)};
+    door.root.position.set(gate.x-origin.x,gate.y,gate.z-origin.z);
+  }
+  if (state.biomeRules.preset === "object-mall") {
+    rebuildChristmas();
+    cacheVegObstacles();
+    return;
+  }
+  const excluded=plantTrees(state,vegGroup,player,origin,deltas,gate);
+  rebuildGroundDetail(excluded);
+  rebuildChristmas();
+  cacheVegObstacles();
+}
+
+const vegObstacles: Obstacle[] = [];
+let staticObstacles: Obstacle[] = [];
+let obstacleSignature = 0;
+const alienScratch: Obstacle[] = [];
+
+function cacheVegObstacles() {
+  vegObstacles.length = 0;
+  for (const child of vegGroup.children) {
+    const ids = child.userData.ids as string[] | undefined;
+    if (!ids?.length) continue;
+    const kind = ids[0].startsWith("veg:rock:") ? "rock" : ids[0].startsWith("veg:oak:") || ids[0].startsWith("veg:pine:") ? "tree" : "";
+    if (!kind) continue;
+    for (const id of ids) {
+      if (vegObstacles.some((obstacle) => obstacle.id === id)) continue;
+      const match = /^veg:(?:oak|pine|rock):(-?[\d.]+),(-?[\d.]+)$/.exec(id);
+      if (!match) continue;
+      vegObstacles.push({ id, x: Number(match[1]), z: Number(match[2]), radius: kind === "rock" ? 0.42 : 0.64 });
+    }
+  }
+  obstacleSignature = 0;
+}
+
+function refreshStaticObstacles() {
+  if (!state) return;
+  let signature = state.objects.length + vegObstacles.length * 17;
+  for (const object of state.objects) {
+    signature = (signature * 33 + Math.round(object.position.x * 10) + Math.round(object.position.z * 10) * 7 + (object.props.destroyed === true ? 1 : 0)) | 0;
+  }
+  if (signature === obstacleSignature && staticObstacles.length) return;
+  obstacleSignature = signature;
+  staticObstacles = collectObstacles(state.objects.filter((object) => !alienRuns(object)), vegObstacles);
+}
+
+function alienObstacles(selfId: string) {
+  alienScratch.length = 0;
+  for (const obstacle of staticObstacles) alienScratch.push(obstacle);
+  if (!state) return alienScratch;
+  for (const object of state.objects) {
+    if (object.id === selfId || !alienRuns(object) || object.props.destroyed === true) continue;
+    const pose = alienPose(object.id);
+    const live = pose ?? (object.id === runnerId ? runnerAt(Date.now() / 1000) : alienAt(object, Date.now() / 1000));
+    alienScratch.push({ id: object.id, x: live.x, z: live.z, radius: 0.4 });
+  }
+  return alienScratch;
+}
+
+function pathHeading(object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number) {
+  const here = object.id === runnerId ? runnerAt(seconds) : alienAt(object, seconds);
+  const next = object.id === runnerId ? runnerAt(seconds + 0.08) : alienAt(object, seconds + 0.08);
+  return { heading: Math.atan2(next.x - here.x, next.z - here.z), speed: Math.hypot(next.x - here.x, next.z - here.z) / 0.08, x: here.x, z: here.z };
+}
+
+function driveAlien(mesh: THREE.Object3D, object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number, dt: number) {
+  refreshStaticObstacles();
+  const path = pathHeading(object, seconds);
+  const body = ensureAlienBody(object.id, path.x, path.z, path.heading, object.position.x, object.position.z);
+  const pull = Math.hypot(path.x - body.x, path.z - body.z);
+  const desired = pull > 2.4 ? Math.atan2(path.x - body.x, path.z - body.z) : path.heading;
+  stepAlien(body, dt, desired, path.speed, alienObstacles(object.id));
+  const ahead = { x: body.x + Math.sin(body.heading) * 0.2, z: body.z + Math.cos(body.heading) * 0.2 };
+  runGrey(mesh, seconds, origin.x, origin.z, groundY, { x: body.x, z: body.z }, ahead);
+}
+
+function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:number;z:number},
+                    deltas:Map<string,TerrainChunkDelta>,gate?:Vec3) {
+  const { chunkX, chunkZ } = worldToChunk(center.x, center.z);
+  const excluded = new Set([...state.portalAway ?? [], ...state.destroyedVeg ?? [], ...state.objects.map(o=>o.id)]);
   const placements: Array<{ x: number; y: number; z: number; s: number; oak: boolean; seed: number }> = [];
   for (let z = chunkZ - 3; z <= chunkZ + 3; z++) {
     for (let x = chunkX - 3; x <= chunkX + 3; x++) {
       for (let i = 0; i < 10; i++) {
         const wx = x * CHUNK_SIZE + hash2(x * 17 + i, z * 9, state.biomeRules.seed) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 5, z * 13 + i, state.biomeRules.seed + 4) * CHUNK_SIZE;
+        if (state.biomeRules.preset==="starter-island" && Math.hypot(wx-cafe.x,wz-cafe.z)<25) continue;
+        if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         if (state.destroyedVeg?.includes(`veg:${wx.toFixed(1)},${wz.toFixed(1)}`)) continue;
         if (!canGrowTrees(height, state.biomeRules)) continue;
@@ -544,6 +888,8 @@ function rebuildVegetation() {
         const snowy = christmasMask(wx, wz) > 0.25;
         if (!snowy && biome.biome !== "forest" && biome.biome !== "grass") continue;
         if (snowy && biome.biome !== "snow") continue;
+        if (snowy && state.biomeRules.preset==="starter-island" &&
+            (market.some(s=>Math.hypot(wx-s.x,wz-s.z)<2.7) || nearRunnerPath(wx,wz))) continue;
         placements.push({
           x: wx,
           y: height,
@@ -556,7 +902,9 @@ function rebuildVegetation() {
     }
   }
   for (const oak of [false, true]) {
-    const subset = placements.filter((item) => item.oak === oak);
+    const key = (item: typeof placements[number]) => `veg:${oak?"oak":"pine"}:${item.x.toFixed(1)},${item.z.toFixed(1)}`;
+    const subset = placements.filter((item) => item.oak === oak && !excluded.has(key(item)));
+    const ids = subset.map(key);
     if (!subset.length) continue;
     const proto = treePrototype(oak ? "oak" : "pine", 1);
     proto.updateMatrixWorld(true);
@@ -570,9 +918,11 @@ function rebuildVegetation() {
         dummy.scale.setScalar(item.s);
         dummy.updateMatrix();
         const local = child.matrixWorld.clone().premultiply(dummy.matrix);
+        (mesh.userData.offsets ??= [])[index] = new THREE.Vector3().setFromMatrixPosition(local).sub(dummy.position);
         mesh.setMatrixAt(index, local);
       });
       const foliage = child.name === "foliage";
+      mesh.userData.ids = ids;
       mesh.userData.foliage = foliage;
       mesh.userData.structure = !foliage;
       mesh.castShadow = shouldCastShadow(foliage ? "foliage" : "structure", renderer.xr.isPresenting);
@@ -580,11 +930,10 @@ function rebuildVegetation() {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       mesh.instanceMatrix.needsUpdate = true;
-      vegGroup.add(mesh);
+      group.add(mesh);
     });
   }
-  rebuildGroundDetail();
-  rebuildChristmas();
+  return excluded;
 }
 
 function rebuildChristmas() {
@@ -595,12 +944,25 @@ function rebuildChristmas() {
     return;
   }
   christmasWorld = buildChristmasVillage(state.biomeRules, deltas, origin.x, origin.z);
-  const destroyed = new Set(state.objects.filter((object) => object.props.destroyed === true).map((object) => object.id));
-  christmasWorld.group.traverse((child) => {
-    const id = child.userData.objectId as string | undefined;
-    if (id && destroyed.has(id)) child.visible = false;
-  });
   christmasGroup.add(christmasWorld.group);
+  syncVillage();
+}
+
+function syncVillage() {
+  for (const child of christmasWorld?.group.children ?? []) {
+    const id = child.userData.objectId;
+    if (!id) continue;
+    const saved = state?.objects.find(o=>o.id===id);
+    child.visible = !!saved && !saved.props.destroyed;
+    if (saved) syncPosts(child,Number(saved.props.brokenPosts ?? 0));
+    if (saved) {
+      child.position.set(saved.position.x-origin.x, saved.position.y, saved.position.z-origin.z);
+      child.userData.restRotation ??= child.quaternion.clone();
+      const q = saved.rotation;
+      child.quaternion.set(q.x,q.y,q.z,q.w).multiply(child.userData.restRotation);
+      child.updateMatrix();
+    }
+  }
 }
 
 function objectIdFromHit(object: THREE.Object3D | null): string | null {
@@ -616,8 +978,10 @@ function syncDestruction(previous: WorldState | null, next: WorldState) {
   for (const object of next.objects) {
     if (object.props.destroyed !== true || seenDestroyed.has(object.id)) continue;
     seenDestroyed.add(object.id);
-    if (previous) {
-      debrisField.spawn(localDebris(object), origin.x, origin.z, performance.now());
+    if (previous && previous.worldId === next.worldId) {
+      const position=livePosition(object,groundY);
+      audio.effect("break", position);
+      debrisField.spawn(localDebris({...object,position}), origin.x, origin.z, performance.now());
     }
   }
   for (const id of [...seenDestroyed]) {
@@ -639,17 +1003,85 @@ function localDebris(object: WorldObject): DebrisBody[] {
   }));
 }
 
-async function applyInteract(objectId: string, kind: ForceKind, force: number) {
-  if (role === "visitor") return;
+// Keep fire outside the raycast roots so it cannot shield a burning object.
+const burns=new Map<string,{flame:ReturnType<typeof combustion>; offset:THREE.Vector3;
+  until:number; retry:number; slot:number}>();
+let burnSlot=6;
+function syncBurns(next:WorldState) {
+  const active=new Set<string>();
+  for (const o of next.objects) {
+    if (!o.props.burning || o.props.destroyed) continue;
+    active.add(o.id);
+    const until=Number(o.props.torchUntil ?? 0);
+    let burn=burns.get(o.id);
+    if (!burn) {
+      const flame=combustion();
+      flame.visible=false;
+      scene.add(flame);
+      burn={flame,offset:new THREE.Vector3(),until,retry:0,slot:burnSlot++};
+      burns.set(o.id,burn);
+    }
+    burn.until=until;
+    const offset=o.props.torchOffset as Vec3|undefined;
+    if (offset && Number.isFinite(offset.x+offset.y+offset.z)) burn.offset.copy(offset);
+    else burn.offset.set(0,.5,0);
+  }
+  for (const [id,burn] of burns) {
+    if (active.has(id)) continue;
+    scene.remove(burn.flame);
+    burn.flame.geometry.dispose();
+    burn.flame.material.dispose();
+    audio.fire(burn.slot,null,0);
+    burns.delete(id);
+  }
+}
+
+function animateBurns(clock:number) {
+  if (!burns.size) return;
+  const now=Date.now();
+  for (const [id,burn] of burns) {
+    const root=objectGroup.children.find(o=>o.userData.objectId===id) ??
+      christmasWorld?.group.children.find(o=>o.userData.objectId===id);
+    const {flame,until}=burn;
+    flame.visible=!!root?.visible;
+    if (root && flame.visible) {
+      flame.position.copy(root.position).add(burn.offset);
+      flame.position.y-=.055;
+      flame.material.uniforms.seconds.value=clock+burn.slot;
+      flame.scale.setScalar(until ? .55+.95*THREE.MathUtils.clamp(1-(until-now)/4000,0,1) : .68);
+    }
+    if (until && now>=until && now>=burn.retry && (role!=="visitor" || localPhysics.ownsBurn(id))) {
+      burn.retry=now+3000;
+      void applyInteract(id,"burnout",20).catch(console.warn);
+    }
+  }
+}
+
+async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3) {
+  const worldId=state?.worldId;
+  if (kind==="torch" && burns.get(objectId)?.until) return;
+  if (role === "visitor") {
+    if (!state) return;
+    const hit = localPhysics.hit(state, objectId, {kind, force, direction, point:impact},groundY);
+    if (hit && !hit.destroyed) debrisField.spawn(hit.debris, origin.x, origin.z, performance.now());
+    if (!hit && impact && objectId.startsWith("veg:")) audio.effect("break", impact);
+    renderLocalChanges();
+    return;
+  }
+  const source = /^veg:[a-z]+:(-?[\d.]+),(-?[\d.]+)$/.exec(objectId);
+  const x = Number(source?.[1]), z = Number(source?.[2]);
+  const point = kind!=="torch" && source && !state?.objects.some(o=>o.id===objectId) ? {x,y:groundY(x,z),z} : impact;
   const result = await api("/api/physics/force", {
+    worldId, point,
     objectId,
     force,
     kind,
-    direction: { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
+    direction: direction ?? { x: -Math.sin(player.yaw), y: 0.25, z: -Math.cos(player.yaw) },
   });
+  if (worldId!==state?.worldId) return;
   if (Array.isArray(result.debris)) debrisField.spawn(result.debris as DebrisBody[], origin.x, origin.z, performance.now());
   const world = await api("/api/world");
-  applyState(world, world.waterPaths, true);
+  if (state && world.worldId===worldId && state.worldId===worldId && world.revision>=state.revision) applyState(world, world.waterPaths, true);
 }
 
 function bindInteractBar() {
@@ -695,7 +1127,7 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...debrisField.group.children], true);
   const hit = hits[0];
   if (!hit) return false;
-  let id = objectIdFromHit(hit.object);
+  let id = targetId(hit) ?? objectIdFromHit(hit.object);
   const vegHit = hit.object.parent === vegGroup || hit.object.parent?.parent === vegGroup;
   if (!id && vegHit) {
     const wx = hit.point.x + origin.x;
@@ -703,7 +1135,7 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
     id = `veg:${wx.toFixed(1)},${wz.toFixed(1)}`;
   }
   if (interact === "grab") {
-    if (id) heldId = id;
+    if (id) heldId = await takeMallCopy(id);
     return true;
   }
   if (interact === "throw") {
@@ -720,7 +1152,12 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   return true;
 }
 
-function rebuildGroundDetail() {
+const details: Record<string, THREE.Mesh> = {
+  tuft: new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 })),
+  rock: new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: "#7a756e", roughness: 0.92 })),
+  flower: new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshStandardMaterial({ color: "#e7d36a", roughness: 0.7 })),
+};
+function rebuildGroundDetail(excluded: Set<string>) {
   if (!state) return;
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const tufts: THREE.Matrix4[] = [];
@@ -732,7 +1169,8 @@ function rebuildGroundDetail() {
       for (let i = 0; i < 16; i++) {
         const wx = x * CHUNK_SIZE + hash2(x * 11 + i, z * 7, state.biomeRules.seed + 5) * CHUNK_SIZE;
         const wz = z * CHUNK_SIZE + hash2(x * 3, z * 19 + i, state.biomeRules.seed + 8) * CHUNK_SIZE;
-        if (christmasMask(wx, wz) > 0.1) continue;
+        if (christmasMask(wx, wz) > 0.1 || (state.biomeRules.preset==="starter-island" && Math.hypot(wx-cafe.x,wz-cafe.z)<42)) continue;
+        if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         const biome = biomeAt(wx, wz, state.biomeRules, deltas).biome;
         if (biome !== "grass" && biome !== "forest") continue;
@@ -746,9 +1184,19 @@ function rebuildGroundDetail() {
       }
     }
   }
-  const addInstances = (matrices: THREE.Matrix4[], geometry: THREE.BufferGeometry, material: THREE.Material) => {
+  const addInstances = (input: THREE.Matrix4[], kind: string) => {
+    const {geometry,material} = details[kind];
+    const ids: string[] = [];
+    const matrices = input.filter(m=>{
+      const id = `veg:${kind}:${(m.elements[12]+origin.x).toFixed(1)},${(m.elements[14]+origin.z).toFixed(1)}`;
+      if (excluded.has(id)) return false;
+      ids.push(id);
+      return true;
+    });
     if (!matrices.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    mesh.userData.ids = ids;
+    mesh.userData.offsets = matrices.map(()=>new THREE.Vector3());
     matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
     mesh.castShadow = false;
     mesh.receiveShadow = true;
@@ -758,9 +1206,9 @@ function rebuildGroundDetail() {
     mesh.updateMatrix();
     vegGroup.add(mesh);
   };
-  addInstances(tufts, new THREE.ConeGeometry(0.08, 0.28, 4), new THREE.MeshStandardMaterial({ color: "#3f7a34", roughness: 0.9 }));
-  addInstances(rocks, new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: "#7a756e", roughness: 0.92 }));
-  addInstances(flowers, new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshStandardMaterial({ color: "#e7d36a", roughness: 0.7 }));
+  addInstances(tufts,"tuft");
+  addInstances(rocks,"rock");
+  addInstances(flowers,"flower");
 }
 
 function maybeShiftOrigin() {
@@ -797,13 +1245,13 @@ function meshHeightAt(x: number, z: number) {
   return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
 }
 
-function groundY(x: number, z: number) {
+function groundY(x: number, z: number, _currentY = player.y) {
   if (!state) return 0;
   return Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
 }
 
 function standOnGround() {
-  player.y = groundY(player.x, player.z);
+  player.y = groundY(player.x, player.z, player.y);
 }
 
 function resetMapView() {
@@ -965,7 +1413,8 @@ function pick(event: PointerEvent) {
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects([...objectGroup.children, ...terrainGroup.children], true);
+  const signs = tool === "select" ? arcade.children.filter(c=>c.userData.objectId) : [];
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...signs, ...terrainGroup.children], true);
   return hits[0] ?? null;
 }
 
@@ -973,35 +1422,140 @@ function worldFromHit(hit: THREE.Intersection): Vec3 {
   return { x: hit.point.x + origin.x, y: hit.point.y, z: hit.point.z + origin.z };
 }
 
+function showToolHint() {
+  const text = mode === "building" ? toolHint(tool, "desktop") : "Playing: click doors, lanterns, and the shore.";
+  if ($("tool-hint")) $("tool-hint").textContent = text;
+  if ($("tool-hint-bar")) $("tool-hint-bar").textContent = text;
+}
+
+async function refreshWorld() {
+  const world = await api("/api/world");
+  if (!state || world.worldId === state.worldId) applyState(world, world.waterPaths, true);
+}
+
+function noteLocalEdit() {
+  if (role === "visitor") setStatus("Local edit on this device");
+}
+
+let carveAim = { y: 0, dx: 0, dy: -0.2, dz: 1, fill: false };
+let strokeLive = false;
+const pendingStroke: Array<{ x: number; y: number; z: number; amount: number; mode: string; dx: number; dy: number; dz: number }> = [];
+
+function patchSculpt(x: number, z: number) {
+  if (!state) return;
+  const brush = { x, z, radius: 8 };
+  for (const mesh of chunks.values()) {
+    const cx = Number(mesh.userData.chunkX) * CHUNK_SIZE;
+    const cz = Number(mesh.userData.chunkZ) * CHUNK_SIZE;
+    if (x + brush.radius < cx || x - brush.radius > cx + CHUNK_SIZE || z + brush.radius < cz || z - brush.radius > cz + CHUNK_SIZE) continue;
+    if (!patchChunkMesh(mesh, state.biomeRules, deltas, origin.x, origin.z, brush)) {
+      refreshChunks(true);
+      break;
+    }
+  }
+  for (const object of state.objects) {
+    if (Math.hypot(object.position.x - x, object.position.z - z) > 8) continue;
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id);
+    if (!mesh) continue;
+    object.position.y = groundY(object.position.x, object.position.z);
+    mesh.position.y = object.position.y;
+  }
+}
+
+async function flushSculpt() {
+  strokeLive = false;
+  const samples = pendingStroke.splice(0);
+  if (role === "visitor" || !samples.length) return;
+  for (const sample of samples) {
+    if (sample.mode === "carve" || sample.mode === "fill") {
+      await api("/api/terrain/sculpt", { x: sample.x, y: sample.y, z: sample.z, dx: sample.dx, dy: sample.dy, dz: sample.dz, amount: sample.amount, mode: sample.mode });
+    } else {
+      await api("/api/terrain/sculpt", { x: sample.x, z: sample.z, radius: 6, amount: sample.amount, mode: sample.mode });
+    }
+  }
+  await refreshWorld();
+}
+
+function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
+  if (!state) return;
+  if (modeName === "carve" || modeName === "fill") {
+    localBuild.carve(state, { x, y: carveAim.y || groundY(x, z), z }, { x: carveAim.dx, y: carveAim.dy, z: carveAim.dz }, amount, modeName === "fill" || carveAim.fill);
+  } else if (modeName === "place") {
+    const templateId = ($("template-select") as HTMLSelectElement).value;
+    const px = snapGrid ? Math.round(x) : x;
+    const pz = snapGrid ? Math.round(z) : z;
+    localBuild.place(localObject(templateId, templateId, { x: px, y: groundY(px, pz), z: pz }));
+  } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
+    localBuild.sculpt(state, x, z, modeName, state.biomeRules, amount);
+  } else if (modeName === "paint") {
+    localBuild.paint(state, x, z, ($("paint-select") as HTMLSelectElement).value as PaintKind);
+  } else if (modeName === "water") {
+    localBuild.addWater({ id: `local-water-${Date.now()}`, x, z, flow: 1 });
+  }
+  const merged = localBuild.merge(state);
+  state = merged;
+  deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
+  if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z);
+  else {
+    refreshChunks(true);
+  }
+  if (modeName === "place") hotSyncObjects(merged);
+  if (modeName === "water") {
+    waterPaths = computeAllFlows(merged.waterSources, merged.biomeRules, deltas);
+    rebuildWater();
+  }
+}
+
+async function persistTool(x: number, z: number, modeName: string, amount = 1.3) {
+  if (modeName === "place") {
+    const templateId = ($("template-select") as HTMLSelectElement).value;
+    const px = snapGrid ? Math.round(x) : x;
+    const pz = snapGrid ? Math.round(z) : z;
+    await api("/api/objects", { templateId, position: { x: px, y: groundY(px, pz), z: pz } });
+  } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
+    await api("/api/terrain/sculpt", { x, z, radius: 6, amount, mode: modeName });
+  } else if (modeName === "carve" || modeName === "fill") {
+    await api("/api/terrain/sculpt", { x, y: carveAim.y, z, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz, amount, mode: modeName });
+  } else if (modeName === "paint") {
+    await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
+  } else if (modeName === "water") {
+    await api("/api/water", { x, z, flow: 1 });
+  }
+  await refreshWorld();
+}
+
 async function handleBuildClick(event: PointerEvent) {
-  if (!state || role === "visitor" || mode !== "building") return;
+  if (!state) return;
+  if (mode !== "building") {
+    setStatus("Switch to Building to use this tool");
+    return;
+  }
   const hit = pick(event);
-  if (!hit) return;
+  if (!hit) {
+    setStatus("Aim at the ground");
+    return;
+  }
   const point = worldFromHit(hit);
   if (tool === "select") {
     let obj: THREE.Object3D | null = hit.object;
     while (obj && !obj.userData.objectId) obj = obj.parent;
-    selectedId = obj?.userData.objectId ?? null;
+    selectObject(obj?.userData.objectId ?? null);
+    if (obj?.parent === arcade) dragging = false;
     return;
   }
-  if (tool === "place") {
-    const templateId = ($("template-select") as HTMLSelectElement).value;
-    const y = groundY(point.x, point.z);
-    const x = snapGrid ? Math.round(point.x) : point.x;
-    const z = snapGrid ? Math.round(point.z) : point.z;
-    await api("/api/objects", { templateId, position: { x, y, z } });
+  if (tool === "carve") {
+    carveAim = { y: point.y, dx: -Math.sin(player.yaw), dy: -0.15, dz: -Math.cos(player.yaw), fill: event.shiftKey };
+    applyLocalTool(point.x, point.z, event.shiftKey ? "fill" : "carve");
+    noteLocalEdit();
+    if (role !== "visitor") await persistTool(point.x, point.z, event.shiftKey ? "fill" : "carve");
+    setStatus(event.shiftKey ? "Filled cut" : "Carved");
     return;
   }
-  if (tool === "raise" || tool === "lower" || tool === "smooth") {
-    await api("/api/terrain/sculpt", { x: point.x, z: point.z, radius: 6, amount: 1.3, mode: tool });
-    return;
-  }
-  if (tool === "paint") {
-    await api("/api/terrain/paint", { x: point.x, z: point.z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
-    return;
-  }
-  if (tool === "water") {
-    await api("/api/water", { x: point.x, z: point.z, flow: 1 });
+  if (tool === "place" || tool === "raise" || tool === "lower" || tool === "paint" || tool === "water") {
+    applyLocalTool(point.x, point.z, tool);
+    noteLocalEdit();
+    if (role !== "visitor") await persistTool(point.x, point.z, tool);
+    setStatus(tool === "place" ? "Placed" : tool === "water" ? "Water source added" : `${tool} applied`);
     return;
   }
   if (tool === "speak") {
@@ -1014,13 +1568,23 @@ async function handleBuildClick(event: PointerEvent) {
 function startSpeech() {
   const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void }; SpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).SpeechRecognition
     ?? (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null; start: () => void } }).webkitSpeechRecognition;
-  if (!Speech) return;
+  if (!Speech) {
+    $("speak-status").textContent = "Speech is unavailable. Type what to build, then Queue build request.";
+    return;
+  }
   const rec = new Speech();
   rec.lang = "en-US";
   rec.onresult = (event) => {
-    ($("speak-text") as HTMLTextAreaElement).value = event.results[0][0].transcript;
+    const text = event.results[0][0].transcript;
+    ($("speak-text") as HTMLTextAreaElement).value = text;
+    const position = speakPoint ?? { x: player.x, y: player.y, z: player.z };
+    void api("/api/build-requests", { text, position }).then(() => {
+      $("speak-status").textContent = "Build request queued for Grok.";
+      setStatus("Build request queued");
+    }).catch((error: Error) => setStatus(error.message));
   };
   rec.start();
+  $("speak-status").textContent = "Listening… say what to build here.";
 }
 
 async function interactPlay(event: PointerEvent) {
@@ -1049,6 +1613,7 @@ async function interactPlay(event: PointerEvent) {
 }
 
 function connectSocket() {
+  if (play.active) return;
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
@@ -1058,6 +1623,7 @@ function connectSocket() {
     sendPose(true);
   };
   socket.onclose = () => {
+    if (play.active) return;
     setStatus("Polling");
     window.clearTimeout(socketRetryTimer);
     socketRetryTimer = window.setTimeout(connectSocket, socketRetryMs);
@@ -1067,11 +1633,11 @@ function connectSocket() {
     setStatus("Polling");
   };
   socket.onmessage = (event) => {
+    if (play.active) return;
     const message = JSON.parse(event.data);
-    if (message.type === "hello" || message.state) {
+    if (!switching && message.state && (!state || message.state.revision>=state.revision)) {
       applyState(message.state, message.waterPaths);
     }
-    if (message.type === "world" && message.state) applyState(message.state);
     if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
     if (message.vrControllerConfig) applyVrControllerConfig(message.vrControllerConfig);
     if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
@@ -1133,33 +1699,350 @@ async function renderGrants() {
   }
 }
 
-async function enterActiveWorld() {
-  const world = await api("/api/world");
-  applyState(world, world.waterPaths);
-  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
-  if (spawn) {
-    player.x = spawn.position.x;
-    player.z = spawn.position.z;
+async function switchWorld(request:()=>Promise<WorldState>) {
+  if (switching) return;
+  switching=true;
+  travelEpoch++;
+  setStatus("Travelling…");
+  try {
+    const next=await request();
+    applyState(next,undefined,false,true);
+    sendPose(true);
+    setStatus((next.worldName ?? "World opened") + (play.active ? " • Solo" : ""));
+    ($("world-manager") as HTMLDialogElement).close();
+  } catch (error) {
+    $("world-preview-label").textContent=String(error);
+    setStatus("Travel failed • "+String(error));
+    throw error;
+  } finally {
+    switching=false;
+    travelEpoch++;
   }
+}
+
+async function visitCafe(){
+  if (switching || !state) return;
+  if (state.biomeRules.preset!=="starter-island") await visit("starter-island");
+  if (state.biomeRules.preset!=="starter-island") return;
+  glide=null;
+  keys.clear();
+  player.yaw=Math.PI;
+  player.pitch=.045;
+  teleportTo(cafe.x,cafe.entryZ);
   standOnGround();
-  player.yaw = Math.PI;
-  player.pitch = -0.12;
-  resetMapView();
+  xrSystem.arrive();
+  if(!renderer.xr.isPresenting){
+    rig.mode="first";
+    document.body.classList.remove("third");
+    $("camera-toggle").textContent="1st Person";
+  }
+  // Find blue hour for the actual date, including the long summer evenings.
+  let lo=15,hi=23.99;
+  for(let i=0;i<10;i++){
+    const h=(lo+hi)/2;
+    if(sunElevation(h)>-4)lo=h;else hi=h;
+  }
+  atmosphere={...atmosphere,timeOfDay:hi,weather:"snow_flurry",targetWeather:"snow_flurry",blend:1,untilChange:180};
+  applyEnvironment();
+  ($("world-manager") as HTMLDialogElement).close();
+  setStatus(cafeName);
   sendPose(true);
 }
 
+function visit(destination:Destination,carry:PortalGrip[]=[]) {
+  return switchWorld(async()=>{
+    if (!state) throw new Error("World still loading");
+    if (owner) {
+      try {
+        return await api("/api/worlds/travel",{destination,from:state.worldId,carry});
+      } catch (error) {
+        // A hosted browser may not have retained its owner session cookie.
+        if (![401,403].includes((error as {status:number}).status)) throw error;
+      }
+    }
+    const next = await play.visit(state,destination,carry,
+      preset=>api("/api/play/preset?destination="+preset));
+    if (play.active) {
+      socket?.close();
+      owner=false;
+      role="visitor";
+      document.body.classList.add("visitor");
+      $("btn-close-world").hidden=$("new-world-form").hidden=true;
+      $("world-gallery").replaceChildren();
+      // The cached scene already includes all local damage and placements.
+      localPhysics=new LocalPhysics(false);
+    }
+    return next;
+  });
+}
+
+let portalView:PortalView|undefined;
+let previewPending=false,previewRetry=0;
+const portalEye=new THREE.Vector3(),portalLook=new THREE.Vector3(),toDoor=new THREE.Vector3();
+
+async function preparePreview(entry:ReturnType<typeof buildDoor>) {
+  const epoch=travelEpoch;
+  previewPending=true;
+  try {
+    const url="/api/play/preset?destination="+entry.target;
+    const destination=play.preview(entry.target) ?? await (owner
+      ? api(url+"&saved=1").catch(()=>api(url))
+      : api(url));
+    if (epoch!==travelEpoch || door!==entry) return;
+    portalView=new PortalView(entry,destination,{
+      sky,sun,hemi,terrain:terrainMaterial,water:waterMaterial,trees:plantTrees,
+      model:(world,o)=>{
+        const template=world.templates.find(t=>t.id===o.templateId);
+        if (!template && o.templateId!=="custom_composite") return null;
+        const mesh=propModel(o,template,2);
+        placeMesh(o,mesh,{x:0,z:0});
+        if (framed(o)) syncPosts(mesh,Number(o.props.brokenPosts ?? 0));
+        return mesh;
+      }
+    });
+  } catch (error) {
+    previewRetry=performance.now()+10000;
+    console.warn("Portal preview unavailable",error);
+  } finally {
+    if (entry===door) previewPending=false;
+  }
+}
+
+function drawPortal(clock:number) {
+  if (!door || !gate || switching || Math.hypot(player.x-gate.x,player.z-gate.z)>18) return;
+  camera.getWorldPosition(portalEye);
+  camera.getWorldDirection(portalLook);
+  toDoor.copy(door.root.position).sub(portalEye);
+  toDoor.y+=1.6;
+  if (toDoor.dot(portalLook)<-1.5) return;
+  if (!portalView) {
+    if (!previewPending && performance.now()>=previewRetry) void preparePreview(door);
+    return;
+  }
+  door.root.worldToLocal(portalEye);
+  try {
+    portalView.draw(renderer,portalEye,clock,scene);
+  } catch (error) {
+    portalView.dispose();
+    portalView=undefined;
+    previewRetry=performance.now()+30000;
+    console.warn("Portal rendering paused",error);
+  }
+}
+
+function checkDoor(time:number) {
+  if (!door || !gate || !state) return;
+  door.time.value=time*.001;
+  if (switching || ($("world-manager") as HTMLDialogElement).open) return;
+  if (!enteredDoor(player,gate)) {
+    if (time-arrivalTime>300) armed=true;
+    return;
+  }
+  const destination=portalTarget(state.biomeRules.preset);
+  if (!armed || !destination) return;
+  armed=false;
+  const carry=xrSystem.beginPortal();
+  void visit(destination,carry).catch(xrSystem.travelError).finally(xrSystem.endPortal);
+}
+
+async function takeMallCopy(id: string): Promise<string> {
+  if (!isMallDisplay(id, state?.biomeRules.preset) || !state) return id;
+  const source = state.objects.find((object) => object.id === id);
+  if (!source || source.props.destroyed) return id;
+  if (role === "visitor") {
+    const now = new Date().toISOString();
+    const copy = {
+      ...structuredClone(source),
+      id: `local-mall-${Math.random().toString(36).slice(2, 10)}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    localBuild.place(copy);
+    const merged = localBuild.merge(state);
+    state = merged;
+    hotSyncObjects(merged);
+    noteLocalEdit();
+    return copy.id;
+  }
+  const copy = await api("/api/objects/clone-exhibit", { id }) as WorldObject;
+  const world = await api("/api/world");
+  if (state?.worldId === world.worldId) applyState(world, world.waterPaths, true);
+  return copy.id;
+}
+
+function setWireframeView(on: boolean) {
+  setWireframe(scene, on);
+  const button = document.getElementById("btn-wireframe");
+  if (button) button.textContent = on ? "Wireframe: On" : "Wireframe: Off";
+}
+
+function setHeadlamp(on: boolean) {
+  headlampOn = on;
+  headlamp.intensity = on ? 9.2 : 0;
+  headlampFill.intensity = on ? 1.15 : 0;
+  const button = document.getElementById("btn-headlamp");
+  if (button) button.textContent = on ? "Headlamp: On" : "Headlamp: Off";
+}
+
+function updateHeadlamp() {
+  if (!headlampOn) return;
+  const position = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  if (renderer.xr.isPresenting) {
+    const head = renderer.xr.getCamera();
+    position.copy(head.position).applyQuaternion(xrRig.quaternion).add(xrRig.position);
+    direction.set(0, 0, -1).applyQuaternion(head.quaternion).applyQuaternion(xrRig.quaternion).normalize();
+  } else {
+    camera.getWorldPosition(position);
+    camera.getWorldDirection(direction);
+  }
+  headlamp.position.copy(position);
+  headlampFill.position.copy(position);
+  headlamp.target.position.copy(position).addScaledVector(direction, 10);
+  headlamp.target.updateMatrixWorld();
+}
+
+function saveLabel(name: string) {
+  const trimmed = name.trim();
+  return trimmed || `Save ${new Date().toLocaleString()}`;
+}
+
+function showSaveToast(message: string) {
+  const dialog = $("save-dialog") as HTMLDialogElement;
+  const toast = $("save-toast");
+  if (!dialog.open && "showPopover" in toast) {
+    toast.textContent = message;
+    toast.showPopover();
+    window.setTimeout(() => { if (toast.matches(":popover-open")) toast.hidePopover(); }, 2200);
+  }
+  audio.ping(player.x, player.y + 1.4, player.z, 660);
+}
+
+async function collectSaves(): Promise<SaveMeta[]> {
+  if (role !== "visitor") {
+    try {
+      const data = await api("/api/snapshots", undefined, "GET");
+      return (data.snapshots ?? []) as SaveMeta[];
+    } catch {
+      // Fall through to the on-device save list.
+    }
+  }
+  return listLocalSaves();
+}
+
+async function refreshSaveSlots() {
+  const saves = await collectSaves().catch(() => [] as SaveMeta[]);
+  document.querySelectorAll("[data-save-slot]").forEach((button) => {
+    const slot = (button as HTMLElement).dataset.saveSlot ?? "Slot 1";
+    const save = slotSave(saves, slot);
+    button.textContent = slotLabel(slot, save);
+    button.classList.toggle("used", Boolean(save));
+    button.classList.toggle("empty", !save);
+  });
+  return saves;
+}
+
+async function saveLocally(label: string, replace: boolean) {
+  if (!state) throw new Error("World still loading");
+  await writeLocalSave(label, state, replace);
+}
+
+async function saveProgress(name: string, replace = false) {
+  const label = saveLabel(name);
+  if (role !== "visitor") {
+    try {
+      await api("/api/snapshots", { name: label, replace });
+    } catch {
+      await saveLocally(label, replace);
+    }
+  } else {
+    await saveLocally(label, replace);
+  }
+  const status = $("save-status");
+  const message = replace ? `Saved to ${label}` : "Game saved";
+  if (status) status.textContent = message;
+  showSaveToast(replace ? `Saved to ${label}` : `Game saved · ${label}`);
+  await refreshSaveSlots();
+}
+
+async function loadProgress(id: string) {
+  let world: WorldState & { waterPaths?: WaterPath[] };
+  if (role !== "visitor" && !id.startsWith("local-snap-")) {
+    try {
+      world = await api("/api/snapshots/restore", { id });
+    } catch {
+      world = await readLocalSave(id);
+    }
+  } else {
+    world = await readLocalSave(id);
+  }
+  localBuild = new LocalBuild();
+  localPhysics = new LocalPhysics(role === "visitor");
+  applyState(world, world.waterPaths, false, true);
+  const status = $("load-status");
+  if (status) status.textContent = "Save restored";
+}
+
+function openSaveDialog() {
+  ($("save-status") as HTMLElement).textContent = "";
+  ($("save-dialog") as HTMLDialogElement).showModal();
+  void refreshSaveSlots().catch(() => undefined);
+}
+
+async function openLoadDialog() {
+  const list = $("save-list");
+  const status = $("load-status");
+  list.replaceChildren();
+  status.textContent = "Loading saves…";
+  ($("load-dialog") as HTMLDialogElement).showModal();
+  try {
+    const saves = await collectSaves();
+    if (!saves.length) status.textContent = "No saves yet";
+    else status.textContent = "";
+    for (const save of saves) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${save.name} · ${new Date(save.createdAt).toLocaleString()}`;
+      button.onclick = () => void loadProgress(save.id).then(() => {
+        status.textContent = `Restored ${save.name}`;
+      }).catch((error: Error) => {
+        status.textContent = error.message;
+      });
+      list.append(button);
+    }
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "Could not list saves";
+  }
+}
+
 async function openWorldManager() {
-  const data = await api("/api/worlds");
-  selectedWorldId = data.activeId;
-  renderWorldGallery(data.worlds, data.activeId);
   const manager = $("world-manager") as HTMLDialogElement;
   if (!manager.open) manager.showModal();
-  if (!worldPreview) worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement);
+  $("world-preview").hidden=true;
+  if (role==="visitor") {
+    $("world-preview-label").textContent="Travel in this tab. Reload to rejoin the shared world.";
+    return;
+  }
+  $("world-preview-label").textContent="Loading saved worlds…";
+  const data = await api("/api/worlds").catch(()=>null);
+  if (!manager.open || play.active) return;
+  if (!data) {
+    $("world-preview-label").textContent="Saved worlds unavailable. Choose a destination to travel.";
+    return;
+  }
+  selectedWorldId = data.activeId;
+  renderWorldGallery(data.worlds, data.activeId);
+  $("world-preview").hidden=false;
+  if (!worldPreview) {
+    try { worldPreview = new WorldPreview($("world-preview") as HTMLCanvasElement); }
+    catch { $("world-preview").hidden=true; }
+  }
   await showWorldPreview(selectedWorldId);
 }
 
 async function showWorldPreview(id: string) {
   const state = await api(`/api/worlds/preview?id=${encodeURIComponent(id)}`);
+  if (id!==selectedWorldId || !($("world-manager") as HTMLDialogElement).open) return;
   worldPreview?.show(state);
   $("world-preview-label").textContent = `${state.worldName ?? "World"} · ${state.objects?.length ?? 0} objects`;
 }
@@ -1191,13 +2074,12 @@ function renderWorldGallery(worlds: Array<{ id: string; name: string; preset: st
     if (owner) {
       const open = document.createElement("button");
       open.type = "button";
-      open.textContent = "Open";
+      open.textContent = world.id===activeId ? "Return to spawn" : "Open";
       open.onclick = async (event) => {
         event.stopPropagation();
-        await api("/api/worlds/open", { id: world.id });
-        await enterActiveWorld();
-        ($("world-manager") as HTMLDialogElement).close();
+        await switchWorld(()=>api("/api/worlds/open",{id:world.id})).catch(console.error);
       };
+      title.onclick = event => { event.stopPropagation(); open.click(); };
       const rename = document.createElement("button");
       rename.type = "button";
       rename.textContent = "Rename";
@@ -1254,7 +2136,6 @@ async function boot() {
   role = session.role;
   owner = session.owner === true;
   document.body.classList.toggle("visitor", role === "visitor" || session.canWrite === false);
-  ($("btn-worlds") as HTMLButtonElement).hidden = role === "visitor";
   ($("btn-close-world") as HTMLButtonElement).hidden = !owner;
   ($("new-world-form") as HTMLFormElement).hidden = !owner;
   const version = await api("/api/version");
@@ -1266,14 +2147,6 @@ async function boot() {
   } catch {
     applyVrControllerConfig(defaultVrControllerConfig());
   }
-  const spawn = world.landmarks?.find((mark: { id: string }) => mark.id === "spawn") ?? world.landmarks?.[0];
-  if (spawn) {
-    player.x = spawn.position.x;
-    player.z = spawn.position.z;
-  }
-  standOnGround();
-  player.yaw = Math.PI;
-  player.pitch = -0.12;
   rig.azimuth = 0.18;
   rig.distance = mobile ? 5.6 : 4.6;
   resetMapView();
@@ -1294,6 +2167,8 @@ async function boot() {
   bindMoveRing();
   bindInteractBar();
   const pollWorld = async () => {
+    if (switching || play.active) return;
+    const epoch=travelEpoch;
     try {
       let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
       try {
@@ -1301,10 +2176,12 @@ async function boot() {
       } catch {
         revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}`);
       }
+      if (epoch!==travelEpoch) return;
       const changed = !state || revision?.revision !== state.revision || revision?.updatedAt !== lastWorldStamp || revision?.activeWorldId !== state.worldId;
       lastWorldStamp = revision?.updatedAt ?? lastWorldStamp;
       if (changed) {
         const world = await api("/api/world");
+        if (epoch!==travelEpoch || (state && world.revision<state.revision)) return;
         applyState(world, world.waterPaths, true);
       }
       applyPeers((revision?.peers ?? []) as never[]);
@@ -1312,6 +2189,7 @@ async function boot() {
     } catch {
       try {
         const world = await api("/api/world");
+        if (epoch!==travelEpoch || (state && world.revision<state.revision)) return;
         if (!state || world.revision !== state.revision || world.worldId !== state.worldId) {
           applyState(world, world.waterPaths, true);
         }
@@ -1347,6 +2225,13 @@ function syncRigInputs() {
 }
 
 function bindUi() {
+  // Accommodate the toolbar wrapping after fonts load or the viewport changes.
+  const topbar=$("topbar");
+  new ResizeObserver(()=>{
+    $("sky-badge").style.top=(topbar.getBoundingClientRect().bottom+6)+"px";
+  }).observe(topbar);
+  $("random-time").onclick=()=>changeSky("time");
+  $("random-weather").onclick=()=>changeSky("weather");
   $("mode-toggle").onclick = () => {
     mode = mode === "building" ? "playing" : "building";
     document.body.classList.toggle("playing", mode === "playing");
@@ -1380,6 +2265,7 @@ function bindUi() {
   }
   $("btn-vr").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    void audio.unlock().catch(console.warn);
     const session = await navigator.xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"] });
     xrLocalFloor = true;
     renderer.xr.setReferenceSpaceType("local-floor");
@@ -1393,6 +2279,7 @@ function bindUi() {
   };
   $("btn-ar").onclick = async () => {
     if (!navigator.xr) return alert("WebXR is not available in this browser.");
+    void audio.unlock().catch(console.warn);
     const session = await navigator.xr.requestSession("immersive-ar", { optionalFeatures: ["local-floor", "anchors"] });
     scene.background = null;
     renderer.setClearColor(0x000000, 0);
@@ -1408,6 +2295,9 @@ function bindUi() {
     audio.setMuted(!audio.muted);
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
   };
+  $("open-mall").onclick = () => visit("object-mall").catch(console.error);
+  $("open-cafe").onclick = () => visitCafe().catch(error=>setStatus(String(error)));
+  $("open-island").onclick = () => visit("starter-island").catch(console.error);
   $("btn-worlds").onclick = () => openWorldManager();
   $("btn-worlds-close").onclick = () => {
     ($("world-manager") as HTMLDialogElement).close();
@@ -1418,9 +2308,10 @@ function bindUi() {
     if (!owner) return;
     const name = ($("new-world-name") as HTMLInputElement).value;
     const preset = ($("new-world-preset") as HTMLSelectElement).value;
-    await api("/api/worlds", { name, preset });
-    await enterActiveWorld();
-    ($("world-manager") as HTMLDialogElement).close();
+    await switchWorld(async()=>{
+      await api("/api/worlds", { name, preset });
+      return api("/api/world");
+    }).catch(console.error);
   });
   $("btn-map").onclick = () => {
     document.body.classList.toggle("map-open");
@@ -1430,6 +2321,9 @@ function bindUi() {
     }
   };
   $("btn-tools").onclick = () => document.body.classList.toggle("tools-open");
+  $("btn-headlamp").onclick = () => setHeadlamp(!headlampOn);
+  $("btn-wireframe").onclick = () => setWireframeView(!wireframeOn());
+  showToolHint();
   $("btn-notes").onclick = () => {
     const dialog = $("notes-dialog") as HTMLDialogElement;
     if (!dialog.open) dialog.showModal();
@@ -1450,7 +2344,13 @@ function bindUi() {
   document.querySelectorAll("[data-tool]").forEach((button) => {
     button.addEventListener("click", () => {
       tool = (button as HTMLElement).dataset.tool as Tool;
+      mode = "building";
+      document.body.classList.remove("playing");
+      $("mode-toggle").textContent = "Building";
+      $("status-mode").textContent = "Building";
+      document.body.classList.add("tools-open");
       document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", item === button));
+      showToolHint();
     });
   });
   $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
@@ -1459,12 +2359,31 @@ function bindUi() {
   $("btn-undo").onclick = () => api("/api/undo");
   $("btn-redo").onclick = () => api("/api/redo");
   $("btn-snapshot").onclick = () => api("/api/snapshots", { name: `Snapshot ${new Date().toLocaleTimeString()}` });
+  $("btn-save").onclick = () => openSaveDialog();
+  $("btn-load").onclick = () => void openLoadDialog();
+  $("btn-save-close").onclick = () => ($("save-dialog") as HTMLDialogElement).close();
+  $("btn-load-close").onclick = () => ($("load-dialog") as HTMLDialogElement).close();
+  $("btn-save-now").onclick = () => void saveProgress(($("save-name") as HTMLInputElement).value).catch((error: Error) => {
+    ($("save-status") as HTMLElement).textContent = error.message;
+  });
+  document.querySelectorAll("[data-save-slot]").forEach((button) => {
+    button.addEventListener("click", () => void saveProgress((button as HTMLElement).dataset.saveSlot ?? "Slot 1", true).catch((error: Error) => {
+      ($("save-status") as HTMLElement).textContent = error.message;
+    }));
+  });
   $("btn-dup").onclick = async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
     if (!object) return;
     await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
   };
-  $("btn-del").onclick = async () => { if (selectedId) await api("/api/objects/delete", { id: selectedId }); };
+  $("btn-del").onclick = async () => {
+    if (!selectedId || !state) return;
+    localBuild.remove(selectedId);
+    state = localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+    if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
+  };
   $("btn-snap").onclick = () => { snapGrid = !snapGrid; $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move"; };
   $("btn-ground").onclick = async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
@@ -1514,8 +2433,13 @@ function bindUi() {
     const physicsClick = mode === "playing" || interact === "blast" || interact === "slash" || interact === "heat" || interact === "grab" || interact === "throw";
     if (physicsClick && await handlePhysicsClick(event.clientX, event.clientY)) return;
     if (mode === "playing") await interactPlay(event);
-    else if (tool !== "select" || event.shiftKey) await handleBuildClick(event);
-    else await handleBuildClick(event);
+    else {
+      try {
+        await handleBuildClick(event);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Build failed");
+      }
+    }
   });
   canvas.addEventListener("dblclick", (event) => {
     event.preventDefault();
@@ -1603,6 +2527,12 @@ new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
 const xrSystem = createXrSystem({
+  changeSky,
+  menuStatus:()=>({
+    location:state ? locationName(player.x,player.z,state.biomeRules,meshHeightAt(player.x,player.z)) : "Loading…",
+    time:formatClock(atmosphere.timeOfDay),
+    weather:weatherLabel(normalizeWeather(atmosphere.blend<1 ? atmosphere.targetWeather : atmosphere.weather)),
+  }),
   renderer,
   scene,
   camera,
@@ -1620,6 +2550,7 @@ const xrSystem = createXrSystem({
   setTool: (next) => {
     tool = next;
     document.querySelectorAll("[data-tool]").forEach((item) => item.classList.toggle("active", (item as HTMLElement).dataset.tool === next));
+    showToolHint();
   },
   getPlayer: () => player,
   setPlayer: (patch) => {
@@ -1636,7 +2567,7 @@ const xrSystem = createXrSystem({
     $("vignette").hidden = !on;
   },
   canWrite: () => role !== "visitor",
-  templates: () => state?.templates.map((item) => ({ id: item.id, name: item.name })) ?? [],
+  templates: () => shelves(state?.templates ?? []).flatMap(group=>group.items.map(({id,name})=>({id,name,department:group.name}))),
   paints: () => ["grass", "rock", "snow", "sand", "asphalt"],
   getTemplateId: () => ($("template-select") as HTMLSelectElement).value,
   setTemplateId: (id) => {
@@ -1649,40 +2580,119 @@ const xrSystem = createXrSystem({
   snapGrid: () => snapGrid,
   toggleSnap: () => {
     snapGrid = !snapGrid;
+    $("btn-snap").textContent = snapGrid ? "Grid Snap" : "Free Move";
   },
   selectedId: () => selectedId,
-  setSelectedId: (id) => {
-    selectedId = id;
-  },
-  applyTool: async (point) => {
-    if (!state || role === "visitor") return;
+  setSelectedId: selectObject,
+  displaySigns: () => arcade.children.filter(c=>c.userData.objectId),
+  applyTool: async (point, _held, amount, aim) => {
+    if (!state) return;
     const originNow = origin;
     const x = point.x + originNow.x;
     const z = point.z + originNow.z;
-    if (tool === "place") {
-      const px = snapGrid ? Math.round(x) : x;
-      const pz = snapGrid ? Math.round(z) : z;
-      await api("/api/objects", { templateId: ($("template-select") as HTMLSelectElement).value, position: { x: px, y: groundY(px, pz), z: pz } });
-    } else if (tool === "raise" || tool === "lower" || tool === "smooth") {
-      await api("/api/terrain/sculpt", { x, z, radius: 6, amount: 1.3, mode: tool });
-    } else if (tool === "paint") {
-      await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
-    } else if (tool === "water") {
-      await api("/api/water", { x, z, flow: 1 });
+    const signed = typeof amount === "number" ? amount : 1.3;
+    if (tool === "carve") {
+      carveAim = { y: point.y, dx: aim?.dx ?? 0, dy: aim?.dy ?? 0, dz: aim?.dz ?? 1, fill: signed < 0 };
+      const modeName = signed < 0 ? "fill" : "carve";
+      strokeLive = _held;
+      applyLocalTool(x, z, modeName, Math.abs(signed));
+      noteLocalEdit();
+      if (_held) pendingStroke.push({ x, y: point.y, z, amount: Math.abs(signed), mode: modeName, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz });
+      else if (role !== "visitor") await persistTool(x, z, modeName, Math.abs(signed));
+      return;
+    }
+    const modeName = tool === "raise" && signed < 0 ? "lower" : tool;
+    const step = Math.abs(signed);
+    strokeLive = _held;
+    applyLocalTool(x, z, modeName, step);
+    noteLocalEdit();
+    if (_held) pendingStroke.push({ x, y: point.y, z, amount: step, mode: modeName, dx: 0, dy: 0, dz: 0 });
+    else if (role !== "visitor") await persistTool(x, z, modeName, step);
+  },
+  flushSculpt: () => flushSculpt(),
+  effect: (name, point) => audio.effect(name, point),
+  applyForce: applyInteract,
+  explode: async (point,direct) => {
+    if (!state) return;
+    const worldId=state.worldId;
+    const instances=new Set<string>();
+    for (const child of vegGroup.children) {
+      for (const id of child.userData.ids ?? []) {
+        const [x,z]=id.split(":")[2].split(",").map(Number);
+        if (Math.hypot(x-point.x,z-point.z)<=BLAST_RADIUS) instances.add(id);
+      }
+    }
+    if (role === "visitor") {
+      localPhysics.explode(state, point, direct, instances, groundY);
+      renderLocalChanges();
+      return;
+    }
+    await api("/api/physics/explode",{point,direct,worldId,instances:[...instances].slice(0,512)});
+    const world=await api("/api/world");
+    if (world.worldId===worldId && state?.worldId===worldId && world.revision >= state.revision) applyState(world,world.waterPaths,true);
+  },
+  worldId: () => state?.worldId,
+  unloadedInstance: (id,position) => {
+    // The source chunk can leave the streaming radius while the player carries a tree.
+    if (!state || state.destroyedVeg?.includes(id) || state.objects.some(o=>o.id===id)) return false;
+    const kind = id.split(":")[1];
+    const prototype = kind === "oak" || kind === "pine" ? treePrototype(kind,1) : details[kind];
+    if (!prototype) return false;
+    const mesh = prototype.clone();
+    mesh.userData.objectId = id;
+    mesh.position.copy(position);
+    mesh.updateMatrix();
+    vegGroup.add(mesh);
+    return true;
+  },
+  rotationFor: id => {
+    const q = state?.objects.find(o => o.id === id)?.rotation;
+    return q ? new THREE.Quaternion(q.x,q.y,q.z,q.w) : new THREE.Quaternion();
+  },
+  takeMallCopy,
+  headlampOn: () => headlampOn,
+  toggleHeadlamp: () => setHeadlamp(!headlampOn),
+  wireframeOn: () => wireframeOn(),
+  toggleWireframe: () => setWireframeView(!wireframeOn()),
+  commitMove: async (id,position,q) => {
+    quietArrivals.add(id);
+    const held=state?.objects.find(o=>o.id===id);
+    const resume = id === runnerId || held?.templateId==="village-grey";
+    const drop = id === runnerId ? resumeHome(groundY(home.x, home.z)) : { x: position.x, y: position.y, z: position.z };
+    const rotation = id === runnerId ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
+    if (role === "visitor") {
+      localPhysics.move(id, drop, rotation);
+      renderLocalChanges();
+    } else {
+      const worldId = state?.worldId;
+      await api("/api/objects/move",{id,position:drop,rotation,worldId});
+      const world = await api("/api/world");
+      if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
+        applyState(world, world.waterPaths, true);
+    }
+    if (resume) {
+      const runner = objectGroup.children.find((child) => child.userData.objectId === id);
+      if (runner) {
+        runner.userData.patrol = true;
+        runner.userData.patrolHome = { x: drop.x, y: drop.y, z: drop.z };
+        runner.quaternion.identity();
+        dropAlienBody(id);
+        const seconds=Date.now()/1000;
+        driveAlien(runner, { id, templateId: id===runnerId ? "village-grey" : "village-grey", position: drop }, seconds, 0.016);
+      }
     }
   },
-  applyForce: (id, kind, force) => applyInteract(id, kind, force),
+  refresh: async () => {
+    const world = await api("/api/world");
+    applyState(world, world.waterPaths, false);
+  },
   restoreWorld: async () => {
     if (role === "visitor") return;
     await api("/api/physics/restore", {});
     const world = await api("/api/world");
     applyState(world, world.waterPaths, true);
   },
-  isGrabbable: (id) => {
-    const object = state?.objects.find((item) => item.id === id);
-    return object?.props.grabbable === true || object?.templateId === "crate" || object?.templateId === "granite-rock";
-  },
-  interactRoots: () => [christmasGroup, vegGroup],
+  interactRoots: () => [christmasWorld?.group ?? christmasGroup, vegGroup],
   raycastGround: (ox, oy, oz, dx, dy, dz) => {
     for (let step = 1; step <= 48; step += 1) {
       const dist = step * 0.45;
@@ -1715,11 +2725,27 @@ const xrSystem = createXrSystem({
   },
   duplicateSelected: async () => {
     const object = state?.objects.find((item) => item.id === selectedId);
-    if (!object) return;
-    await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
+    if (!object || !state) throw new Error("Select a placed object first");
+    localBuild.place(localObject(object.templateId, `${object.name} copy`, { ...object.position, x: object.position.x + 1.5 }));
+    state = localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+    if (role !== "visitor") await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
   },
   deleteSelected: async () => {
-    if (selectedId) await api("/api/objects/delete", { id: selectedId });
+    if (!selectedId || !state) return;
+    localBuild.remove(selectedId);
+    state = localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+    if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
+  },
+  listSaves: async () => collectSaves(),
+  saveWorld: async (name, replace = false) => {
+    await saveProgress(name, replace);
+  },
+  loadSave: async (id) => {
+    await loadProgress(id);
   },
   undo: async () => {
     await api("/api/undo", {});
@@ -1727,15 +2753,19 @@ const xrSystem = createXrSystem({
   redo: async () => {
     await api("/api/redo", {});
   },
-  cycleWorld: async () => {
-    if (!owner) return;
+  visitMall: ()=>visit("object-mall"),
+  visitCafe,
+  visitIsland: ()=>visit("starter-island"),
+  cycleWorld: () => !owner ? visit(portalTarget(state?.biomeRules.preset) ?? "starter-island") : switchWorld(async () => {
     const data = await api("/api/worlds");
+    data.worlds.sort((a:{id:string},b:{id:string})=>a.id.localeCompare(b.id));
     const index = Math.max(0, data.worlds.findIndex((item: { id: string }) => item.id === data.activeId));
     const next = data.worlds[(index + 1) % data.worlds.length];
-    if (!next) return;
-    await api("/api/worlds/open", { id: next.id });
-    await enterActiveWorld();
-  },
+    if (!next || next.id === data.activeId) {
+      return api("/api/worlds/travel",{destination:portalTarget(state?.biomeRules.preset) ?? "starter-island",from:state?.worldId});
+    }
+    return api("/api/worlds/open", { id: next.id });
+  }),
   setSpeakPoint: (point) => {
     speakPoint = point;
     $("speak-status").textContent = `Target ${point.x.toFixed(1)}, ${point.y.toFixed(1)}, ${point.z.toFixed(1)}`;
@@ -1755,6 +2785,7 @@ let mapTimer = 0;
 let lastChunk = "";
 let poseTimer = 0;
 const knownObjects = new Set<string>();
+const quietArrivals = new Set<string>();
 
 const presenceId = sessionStorage.getItem("qxr-client") || crypto.randomUUID();
 sessionStorage.setItem("qxr-client", presenceId);
@@ -1855,7 +2886,7 @@ function applyPeers(list: PeerPose[]) {
     existing.to = pose;
     existing.receivedAt = performance.now();
   }
-  $("status-presence").textContent = `${peers.size + 1} here`;
+  $("status-presence").textContent = play.active ? "Solo" : `${peers.size + 1} here`;
 }
 
 function lerpAngle(from: number, to: number, t: number): number {
@@ -1888,6 +2919,7 @@ let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: numb
 const stick = { x: 0, y: 0 };
 
 function sendPose(force = false) {
+  if (play.active) return;
   if (!force && poseTimer < 0.35) return;
   let fx = -Math.sin(player.yaw);
   let fz = -Math.cos(player.yaw);
@@ -1925,7 +2957,7 @@ function sendPose(force = false) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     }).then(async (res) => {
-      if (res.status !== 401) return;
+      if (play.active || res.status !== 401) return;
       await fetch("/api/session", { credentials: "include" });
       await fetch("/api/pose", {
         method: "POST",
@@ -2024,11 +3056,48 @@ function bindMoveRing() {
   ring.addEventListener("pointerup", stop);
   ring.addEventListener("pointercancel", stop);
 }
+const firePosition=new THREE.Vector3();
+let nextFireUpdate=0;
+let catalogFireCount=0;
+function syncFireAudio(time:number) {
+  if (time<nextFireUpdate) return;
+  nextFireUpdate=time+50;
+  let count=0;
+  for (const root of objectGroup.children) {
+    if (!root.userData.hearth || !root.visible) continue;
+    const {x,y,z}=root.position;
+    const distance=Math.hypot(x+origin.x-player.x,z+origin.z-player.z);
+    if (distance<22 && count<6) audio.fire(-(++count),{x:x+origin.x,y:y+.5,z:z+origin.z},distance);
+  }
+  for (let i=count+1;i<=catalogFireCount;i++) audio.fire(-i,null,0);
+  catalogFireCount=count;
+  for (const {flame,slot} of burns.values()) {
+    firePosition.copy(flame.position);
+    firePosition.x+=origin.x;
+    firePosition.z+=origin.z;
+    audio.fire(slot,flame.visible ? firePosition : null,Math.hypot(firePosition.x-player.x,firePosition.y-player.y-1.6,firePosition.z-player.z));
+  }
+  for (let slot=0;slot<6;slot++) {
+    const torch=slot>=4 ? xrSystem.torches[slot-4] : null;
+    const pit=christmasWorld?.hearths[slot];
+    const emitter=torch?.light ?? pit?.light;
+    if (!emitter || !(torch?.visible ?? pit?.group.visible)) {
+      audio.fire(slot,null,0);
+      continue;
+    }
+    emitter.getWorldPosition(firePosition);
+    firePosition.x+=origin.x;
+    firePosition.z+=origin.z;
+    audio.fire(slot,firePosition,Math.hypot(firePosition.x-player.x,firePosition.y-player.y-1.6,firePosition.z-player.z),!!torch);
+  }
+}
+
 renderer.setAnimationLoop((time) => {
   const dt = Math.min(0.05, (time - last) / 1000);
   last = time;
   tickMove(dt);
   xrSystem.update(dt);
+  checkDoor(time);
   updateCamera();
   sky.position.copy(camera.getWorldPosition(sky.position));
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
@@ -2041,11 +3110,31 @@ renderer.setAnimationLoop((time) => {
     boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
   }
   const cam = camera;
-  audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  if (renderer.xr.isPresenting) {
+    const head = renderer.xr.getCamera();
+    const forward = headsetWorldForward(head.quaternion, xrRig.quaternion);
+    audio.setListener(player.x, xrRig.position.y + head.position.y, player.z, forward.x, 0, forward.z);
+  } else {
+    audio.setListener(player.x, player.y + 1.6, player.z, -Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  }
+
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
-  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z);
-  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02;
+  const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
+  const cafeDistance=state?.biomeRules.preset==="starter-island"?Math.hypot(player.x-cafe.x,player.z-cafe.z):Infinity;
+  tickLane(clock);
+  cafeSnow.visible=cafeDistance<42;
+  if(cafeSnow.visible){
+    cafeSnow.position.set(cafe.x-origin.x,(state?.biomeRules.waterLevel??1.15)+2.9,cafe.z-origin.z);
+    const uniforms=cafeSnow.material.uniforms;
+    uniforms.time.value=clock;
+    uniforms.drift.value=clock*.32;
+    uniforms.intensity.value=atmosphere.weather==="snow_flurry"?1:.58;
+    cafePowder.advance(dt,atmosphere.weather==="snow_flurry");
+  }
+  cafePowder.walk(player.x,player.z,cafeDistance<27 && !glide && Math.abs(player.y-groundY(player.x,player.z))<.09);
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30 || cafeSnow.visible);
+  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02 || (skyNow.lightning===0 && lastLightning>0);
   if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
     applyEnvironment(skyNow.lightning);
     lastAtmosphereAt = time;
@@ -2054,13 +3143,40 @@ renderer.setAnimationLoop((time) => {
     renderer.toneMappingExposure = atmosphereSnapshot(atmosphere).exposure + skyNow.lightning * 0.35;
   }
   setTreeWind(clock * skyNow.wind);
-  if (christmasWorld) updateChristmas(christmasWorld, clock, dt, player.x, player.z, renderer.xr.isPresenting);
+  if (christmasWorld && state) {
+    const runner=objectGroup.children.find(o=>o.userData.objectId===runnerId);
+    if (runner?.userData.patrol && !xrSystem.manipulating(runnerId)) {
+      runner.visible=winterDistance<75;
+      const saved=state.objects.find((object)=>object.id===runnerId);
+      if (runner.visible && saved) driveAlien(runner, saved, Date.now()/1000, dt);
+    } else if (xrSystem.manipulating(runnerId)) dropAlienBody(runnerId);
+    const flurry=atmosphere.weather==="snow_flurry" || atmosphere.weather==="rainstorm";
+    if (winterDistance<70) powder.advance(dt,flurry);
+    const onSnow=!glide && winterDistance<27 &&
+      Math.abs(player.y-groundY(player.x,player.z))<.09 &&
+      biomeAt(player.x,player.z,state.biomeRules,deltas).biome==="snow";
+    powder.walk(player.x,player.z,onSnow);
+    updateChristmas(christmasWorld,clock,dt,player.x,player.z,renderer.xr.isPresenting,powder.cover.value,skyNow.wind,flurry);
+  }
   if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
+  collapse.tick(dt,origin,groundY);
   debrisField.tick(dt, performance.now(), origin.x, origin.z, state?.biomeRules.waterLevel ?? 1.15, groundY, (x, z, speed) => {
     const target = state?.objects.find((object) => object.props.destroyed !== true && Math.hypot(object.position.x - x, object.position.z - z) < 1.6);
     if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));
   });
+  if (state) {
+    const seconds=Date.now()/1000;
+    for (const child of objectGroup.children) {
+      const id=String(child.userData.objectId ?? "");
+      if (!child.userData.patrol || id===runnerId) continue;
+      if (xrSystem.manipulating(id)) { dropAlienBody(id); continue; }
+      const homeAt=child.userData.patrolHome as {x:number;y?:number;z:number} | undefined;
+      if (!homeAt) continue;
+      child.visible=true;
+      driveAlien(child, {id, templateId:"village-grey", position:{x:homeAt.x, y:homeAt.y ?? 0, z:homeAt.z}}, seconds, dt);
+    }
+  }
   if (heldId) {
     const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
     if (held) {
@@ -2069,10 +3185,30 @@ renderer.setAnimationLoop((time) => {
     }
   }
   for (const child of objectGroup.children) {
-    if (child.userData.composite) animateComposite(child, clock);
-    if (child.userData.festive) animateFigure(child, clock, Math.hypot(child.position.x + origin.x - player.x, child.position.z + origin.z - player.z));
+    if (child.userData.lane) {
+      const distance=Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
+      child.visible=distance<52;
+      if(child.visible)laneDetail(child,distance);
+      if(!child.visible) continue;
+    }
+    const mallDistance = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
+    if (state?.biomeRules.preset==="object-mall") {
+      child.visible = mallDistance<36 || xrSystem.manipulating(String(child.userData.objectId ?? ""));
+      if (!child.visible) continue;
+    }
+    if (state?.biomeRules.preset!=="object-mall" || mallDistance<20 || xrSystem.manipulating(String(child.userData.objectId ?? ""))) {
+      modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
+      if (child.userData.composite) animateComposite(child, clock);
+      if (child.userData.festive) animateFigure(child, clock, mallDistance);
+      if (child.userData.santa) animateSanta(child, clock, mallDistance);
+    }
   }
+  tickFir(clock);
+  animateBurns(clock);
+  syncFireAudio(time);
   tickTransporters(performance.now(), scene);
+  updateHeadlamp();
+  drawPortal(clock);
   renderer.render(scene, cam);
   mapTimer += dt;
   poseTimer += dt;

@@ -2,6 +2,26 @@
   "rewrites": [
     { "source": "/mcp", "destination": "/api/mcp" },
     { "source": "/api/world/revision", "destination": "/api/revision" },
-    { "source": "/api/world/sync", "destination": "/api/revision" }
+    { "source": "/api/world/sync", "destination": "/api/revision" },
+    { "source": "/api/play/preset", "destination": "/api/play-preset" },
+    { "source": "/api/worlds/travel", "destination": "/api/worlds-travel" },
+    { "source": "/api/worlds/open", "destination": "/api/worlds-open" },
+    { "source": "/api/worlds/close", "destination": "/api/worlds-close" },
+    { "source": "/api/worlds/rename", "destination": "/api/worlds-rename" },
+    { "source": "/api/worlds/duplicate", "destination": "/api/worlds-duplicate" },
+    { "source": "/api/worlds/delete", "destination": "/api/worlds-delete" },
+    { "source": "/api/worlds/preview", "destination": "/api/worlds-preview" },
+    { "source": "/api/worlds/thumbnail", "destination": "/api/worlds-thumbnail" },
+    { "source": "/api/worlds/:id/updates", "destination": "/api/worlds-updates" },
+    { "source": "/api/objects/update", "destination": "/api/objects-update" },
+    { "source": "/api/objects/move", "destination": "/api/objects-move" },
+    { "source": "/api/objects/delete", "destination": "/api/objects-delete" },
+    { "source": "/api/objects/clone-exhibit", "destination": "/api/objects-clone-exhibit" },
+    { "source": "/api/terrain/sculpt", "destination": "/api/terrain-sculpt" },
+    { "source": "/api/terrain/paint", "destination": "/api/terrain-paint" },
+    { "source": "/api/physics/force", "destination": "/api/physics-force" },
+    { "source": "/api/physics/explode", "destination": "/api/physics-explode" },
+    { "source": "/api/physics/restore", "destination": "/api/physics-restore" },
+    { "source": "/api/snapshots/restore", "destination": "/api/snapshots-restore" }
   ]
 }

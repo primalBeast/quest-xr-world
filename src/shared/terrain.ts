@@ -1,3 +1,4 @@
+import { cafe, cafeName } from "./cafe.ts";
 import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type PaintKind, type TerrainChunkDelta } from "./schema.ts";
 
 export function hash2(ix: number, iz: number, seed: number): number {
@@ -77,6 +78,12 @@ function mountainRelief(x: number, z: number, seed: number, foothill: number) {
 }
 
 function islandHeight(x: number, z: number, rules: BiomeRules): number {
+  const distance = Math.hypot(x-cafe.x,z-cafe.z);
+  if (distance<cafe.radius) {
+    const shore=distance+smoothstep(26,38,distance)*(fbm(x/12,z/12,31,3)-.5)*6;
+    const snowfield=rules.waterLevel+3.9+smoothstep(23,33,shore)*fbm(x/9,z/9,45,3)*3;
+    return snowfield-(snowfield-rules.waterLevel+6)*smoothstep(33,cafe.radius,shore);
+  }
   const nx = x / 86;
   const nz = z / 86;
   const rolling = fbm(nx, nz, rules.seed, 5);
@@ -124,6 +131,7 @@ function localIsland(x: number, z: number, cx: number, cz: number, radius: numbe
 
 export function baseHeight(x: number, z: number, rules: BiomeRules): number {
   const preset = rules.preset ?? "starter-island";
+  if (preset === "object-mall") return 5;
   if (preset === "archipelago") {
     return Math.max(
       localIsland(x, z, 0, 0, 42, 8, rules),
@@ -277,6 +285,8 @@ export function biomeAt(
   if (paint === 4) return { height, biome: "sand", paint };
   if (paint === 5) return { height, biome: "asphalt", paint };
   if (height < rules.waterLevel) return { height, biome: "water", paint };
+  if ((rules.preset??"starter-island")==="starter-island" && Math.hypot(x-cafe.x,z-cafe.z)<cafe.radius)
+    return {height,biome:"snow",paint};
   if (christmasMask(x, z) > 0.18) {
     if (height < rules.waterLevel + 1.7) return { height, biome: "sand", paint };
     return { height, biome: "snow", paint };
@@ -419,4 +429,17 @@ export function biomeColor(biome: BiomeName, height: number, rules: BiomeRules):
       return [0.3 + t * 0.5, 0.45, 0.28];
     }
   }
+}
+
+// Use the same coastline as the rendered terrain, even while flying.
+export function locationName(x:number,z:number,rules:BiomeRules,height:number) {
+  if (rules.preset==="object-mall") return "Object Mall";
+  if (rules.preset==="calm-ocean") return "Calm Ocean";
+  if (height<=rules.waterLevel) return "Open Water";
+  if (rules.preset==="alpine-valley") return "Alpine Valley";
+  if (rules.preset==="archipelago") return "Archipelago";
+  if (Math.hypot(x-cafe.x,z-cafe.z)<cafe.radius) return cafeName;
+  if (christmasMask(x,z)>0) return "Christmas Island";
+  if (islandMask(x,z)>0) return "Starter Island";
+  return "Outer Islets";
 }

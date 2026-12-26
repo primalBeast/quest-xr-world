@@ -203,3 +203,15 @@ export function atmosphereSnapshot(state: AtmosphereState, date = new Date()) {
   snapshotCache = { key, value };
   return value;
 }
+
+// Manual choices are local like the live clock. Leave the other control alone.
+export function randomizeSky(state:AtmosphereState, field:"time"|"weather", random=Math.random):AtmosphereState {
+  if (field==="time") {
+    // Exclude the hour on either side of now so a click always visibly moves the sun.
+    return {...state,timeOfDay:wrapHour(state.timeOfDay+1+random()*22)};
+  }
+  const displayed=state.blend<1 ? state.targetWeather : state.weather;
+  const choices=WEATHER_STATES.filter(w=>w!==displayed);
+  const weather=choices[Math.floor(random()*choices.length)];
+  return {...state,weather,targetWeather:weather,blend:1,untilChange:180+random()*180};
+}

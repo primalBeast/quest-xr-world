@@ -1,7 +1,8 @@
+import { framed, strikeFrame } from "./structure.ts";
 import type { Vec3, WorldObject } from "./schema.ts";
 
 export type MaterialKind = "wood" | "stone" | "metal" | "glass" | "organic" | "snow";
-export type ForceKind = "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush";
+export type ForceKind = "impact" | "punch" | "kick" | "throw" | "blast" | "slash" | "heat" | "crush" | "torch" | "burnout";
 
 export interface PhysicsBody {
   destructible: true;
@@ -21,6 +22,7 @@ export interface ForceInput {
   point?: Vec3;
   direction?: Vec3;
   kind: ForceKind;
+  area?: boolean;
 }
 
 export interface DebrisBody {
@@ -50,6 +52,8 @@ const KIND_SCALE: Record<ForceKind, number> = {
   crush: 1.35,
   blast: 1.9,
   heat: 0.42,
+  torch: 0,
+  burnout: 0,
 };
 
 const RESIST: Record<MaterialKind, number> = {
@@ -67,14 +71,14 @@ export function materialFor(templateId: string, name = ""): MaterialKind {
   if (key.includes("snow")) return "snow";
   if (key.includes("rock") || key.includes("stone") || key.includes("granite")) return "stone";
   if (key.includes("lantern") || key.includes("switch") || key.includes("metal")) return "metal";
-  if (key.includes("tree") || key.includes("oak") || key.includes("pine") || key.includes("leaf")) return "organic";
+  if (key.includes("tree") || key.includes("oak") || key.includes("pine") || key.includes("leaf") || key.includes("santa")) return "organic";
   return "wood";
 }
 
 export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const material = materialFor(templateId, name);
   const tree = templateId.includes("tree") || name.toLowerCase().includes("tree");
-  const building = templateId === "cabin" || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
+  const building = /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
   const maxHp = building ? 86 : tree ? 42 : material === "stone" ? 64 : material === "metal" ? 36 : 22;
   const mass = building ? 48 : tree ? 28 : material === "stone" ? 22 : 8;
   return {
@@ -167,11 +171,26 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
   let scale = KIND_SCALE[kind] ?? 1;
   if (kind === "heat" && !body.flammable) scale *= 0.12;
   if (kind === "slash" && (body.material === "wood" || body.material === "organic")) scale *= 1.25;
-  const damage = body.destroyed ? 0 : (force * scale) / RESIST[body.material];
+  let damage = body.destroyed ? 0 : (force * scale) / RESIST[body.material];
+  if (kind==="torch" && !body.destroyed && !object.props.torchUntil && force>0) {
+    // Even glass and snow should visibly catch before they disintegrate.
+    damage=body.hp*.25;
+    body.burning=true;
+    object.props.torchUntil=Date.now()+4000;
+    if (input.point) object.props.torchOffset={
+      x:input.point.x-object.position.x,y:input.point.y-object.position.y,z:input.point.z-object.position.z,
+    };
+  }
+  if (kind==="burnout" && body.burning && Number(object.props.torchUntil)<=Date.now()) damage=body.hp;
+  if (kind!=="torch" && kind!=="burnout" && input.point && framed(object) && damage > 0) {
+    const frame = strikeFrame(object,input.point,damage,!!input.area);
+    if (frame.collapse) damage = Math.max(damage,body.hp);
+    else if (frame.hit) damage = Math.min(damage,body.maxHp*.18);
+  }
   body.hp = Math.max(0, body.hp - damage);
-  body.lean = Math.min(1.2, body.lean + damage / Math.max(8, body.maxHp));
+  if (kind!=="torch") body.lean = Math.min(1.2, body.lean + damage / Math.max(8, body.maxHp));
   if (kind === "heat" && body.flammable && damage > 0) body.burning = true;
-  const massive = force > body.mass * 18;
+  const massive = kind!=="torch" && kind!=="burnout" && force > body.mass * 18;
   const destroyed = body.hp <= 0 || massive;
   body.destroyed = destroyed;
   if (destroyed) body.hp = 0;

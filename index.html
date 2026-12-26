@@ -27,14 +27,24 @@
       <span class="chev e">▶</span>
       <div id="move-knob"></div>
     </div>
-    <div id="sky-badge" aria-live="polite">☀️ 10:30 · Clear</div>
+    <div id="sky-badge" role="group" aria-label="Local sky controls">
+      <button type="button" id="random-time" title="Randomize game time">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+        <span id="sky-time">10:30</span>
+      </button>
+      <button type="button" id="random-weather" title="Randomize weather">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a4.5 4.5 0 0 1-.6-9A6.5 6.5 0 0 1 18 11a4 4 0 0 1 0 8Z"/></svg>
+        <span id="sky-weather">Clear</span>
+      </button>
+    </div>
     <div id="vignette" hidden></div>
+    <div id="save-toast" popover="manual" role="status"></div>
 
     <header id="topbar">
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.30</span>
+        <span id="version-badge" class="badge">v0.5.63</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -46,6 +56,8 @@
         <button type="button" id="btn-close-world" title="Close world">Close World</button>
         <button type="button" id="btn-map" title="Jump map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8 V12 L15 14"/></svg>Map</button>
         <button type="button" id="btn-tools" title="Builder tools"><svg viewBox="0 0 24 24"><path d="M4 20 L14 10 L18 14 L8 24 Z"/><path d="M14 6 L18 10"/></svg>Tools</button>
+        <button type="button" id="btn-headlamp" title="Headlamp">Headlamp: Off</button>
+        <button type="button" id="btn-wireframe" title="Wireframe">Wireframe: Off</button>
         <button type="button" id="btn-vr">Enter VR</button>
         <button type="button" id="btn-ar">MR</button>
         <button type="button" id="btn-mute" title="Mute"><svg viewBox="0 0 24 24"><path d="M4 10 H8 L13 6 V18 L8 14 H4 Z"/></svg></button>
@@ -78,17 +90,19 @@
         <h2>Builder Tools</h2>
         <button type="button" class="collapse-btn" data-collapse="build-panel" aria-expanded="true">Collapse</button>
       </div>
+      <p id="tool-hint" class="hint">Select: click an object, then drag to move it. Delete, Duplicate, and Ground use the selection.</p>
       <div class="tool-grid">
         <button type="button" data-tool="select" class="active">Select</button>
         <button type="button" data-tool="place">Place</button>
-        <button type="button" data-tool="raise">Raise</button>
+        <button type="button" data-tool="raise">Raise/Lower</button>
         <button type="button" data-tool="lower">Lower</button>
-        <button type="button" data-tool="smooth">Smooth</button>
+        <button type="button" data-tool="carve">Carve</button>
         <button type="button" data-tool="paint">Paint</button>
         <button type="button" data-tool="water">Water</button>
         <button type="button" data-tool="speak">Speak</button>
       </div>
       <label>Template <select id="template-select"></select></label>
+      <p id="mall-help" class="hint" hidden>Select a display, then switch worlds and use Place. Equip devices through Weapons in VR.</p>
       <label>Paint
         <select id="paint-select">
           <option>grass</option><option>rock</option><option>snow</option><option>sand</option><option>asphalt</option>
@@ -102,6 +116,8 @@
         <button type="button" id="btn-undo">Undo</button>
         <button type="button" id="btn-redo">Redo</button>
         <button type="button" id="btn-snapshot">Snapshot</button>
+        <button type="button" id="btn-save">Save</button>
+        <button type="button" id="btn-load">Load</button>
       </div>
       <label>Point-and-speak
         <textarea id="speak-text" rows="2" placeholder="Describe what to build here"></textarea>
@@ -147,12 +163,31 @@
 
     <footer id="status-bar">
       <span id="status-mode">Building</span>
+      <span id="tool-hint-bar" class="hint"></span>
       <span id="status-pos">0, 0, 0</span>
       <span id="status-sync">Connecting…</span>
       <span id="status-presence">1 here</span>
       <button type="button" id="btn-share">Share visitor link</button>
     </footer>
 
+    <dialog id="save-dialog" aria-labelledby="save-dialog-title">
+      <h2 id="save-dialog-title">Save progress</h2>
+      <label>Name <input id="save-name" maxlength="60" placeholder="Optional name" /></label>
+      <div class="tool-grid">
+        <button type="button" id="btn-save-now">Save</button>
+        <button type="button" class="empty" data-save-slot="Slot 1">Slot 1 · Empty</button>
+        <button type="button" class="empty" data-save-slot="Slot 2">Slot 2 · Empty</button>
+        <button type="button" class="empty" data-save-slot="Slot 3">Slot 3 · Empty</button>
+      </div>
+      <p id="save-status" class="hint"></p>
+      <button type="button" id="btn-save-close">Close</button>
+    </dialog>
+    <dialog id="load-dialog" aria-labelledby="load-dialog-title">
+      <h2 id="load-dialog-title">Load a save</h2>
+      <div id="save-list" class="save-list"></div>
+      <p id="load-status" class="hint"></p>
+      <button type="button" id="btn-load-close">Close</button>
+    </dialog>
     <dialog id="world-manager" aria-labelledby="world-manager-title">
       <div class="panel-head">
         <h2 id="world-manager-title">World Manager</h2>
@@ -160,6 +195,9 @@
       </div>
       <div class="world-layout">
         <div>
+          <button id="open-mall">Visit Object Mall</button>
+          <button id="open-cafe">Christmas Café Island</button>
+          <button id="open-island">Visit Starter Island</button>
           <form id="new-world-form" class="world-form">
             <input id="new-world-name" name="name" placeholder="World name" maxlength="60" />
             <select id="new-world-preset">
@@ -167,6 +205,7 @@
               <option value="archipelago">Archipelago</option>
               <option value="alpine-valley">Alpine Valley</option>
               <option value="calm-ocean">Calm Ocean</option>
+              <option value="object-mall">Object Mall</option>
             </select>
             <button type="submit">New World</button>
           </form>

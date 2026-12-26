@@ -13,7 +13,7 @@ const sides = [-1, 1];
 
 // Bake the sculpted pieces into vertex-coloured meshes per moving part.
 // Local +Z is forward. Profiles run from bottom to top, or tail to nose.
-class Sculpt {
+export class Sculpt {
   constructor(readonly far = false) {}
   pieces: T.BufferGeometry[] = [];
   add(g: T.BufferGeometry, color: string, p: XYZ = [0, 0, 0], rot: XYZ = [0, 0, 0]) {
@@ -309,16 +309,22 @@ function coatCollar(m: Sculpt, c: string, y: number, z: number, h: number) {
   m.add(new T.CylinderGeometry(0.201, 0.215, h * 2, 24), c, [0, y, z], [0.38, 0, 0]);
 }
 
-function elf(gift: boolean, far: boolean) {
+export interface Uniform {
+  cloth: string;
+  trim: string;
+  hair: string;
+  light: string;
+}
+export function elf(gift: boolean, far: boolean, uniform?: Uniform) {
   const group = new T.Group(),
     suit = new Sculpt(far),
     head = new Sculpt(far);
-  const cloth = gift ? red : pine,
-    trim = gift ? pine : red;
+  const cloth = uniform?.cloth ?? (gift ? red : pine),
+    trim = uniform?.trim ?? (gift ? pine : red);
   const skin = gift ? "#b86d48" : "#f2b48a",
     blush = gift ? "#a24232" : "#ec806b";
-  const hair = gift ? "#37202a" : "#934025",
-    light = gift ? "#582e23" : "#cc6231";
+  const hair = uniform?.hair ?? (gift ? "#37202a" : "#934025"),
+    light = uniform?.light ?? (gift ? "#582e23" : "#cc6231");
   const boots = "#41222a";
   for (const s of sides) {
     const x = 0.087 * s;
@@ -359,7 +365,7 @@ function elf(gift: boolean, far: boolean) {
     const a = (2 * Math.PI * j) / 26;
     suit.oval(ivory, [0.199 * Math.sin(a), 0.39, 0.151 * Math.cos(a)], [0.009, 0.015, 0.009]);
   }
-  for (const s of sides) {
+  for (const s of uniform ? [] : sides) {
     const reach = gift || s === 1;
     const hand: XYZ = gift ? [s * 0.163, 0.59, 0.291] : reach ? [0.344, 0.72, 0.155] : [-0.197, 0.477, 0.099];
     const elbow: XYZ = gift ? [s * 0.239, 0.535, 0.125] : reach ? [0.256, 0.566, 0.057] : [-0.269, 0.56, -0.006];
@@ -386,7 +392,10 @@ function elf(gift: boolean, far: boolean) {
   );
   for (let i = 0; i < 6; i++) suit.box(gold, [-0.14 + i * 0.015, 0.503, 0.155], [0.007, 0.042, 0.012]);
   bell(suit, -0.107, 0.699, 0.146, 0.032);
-  if (gift) {
+  if (uniform) {
+    suit.box(ivory, [0,.49,.147], [.209,.224,.019]);
+    suit.box(trim, [0,.426,.16], [.165,.065,.012]);
+  } else if (gift) {
     suit.box("#06525a", [0, 0.602, 0.268], [0.288, 0.223, 0.218]);
     suit.box("#0b8882", [0, 0.704, 0.268], [0.301, 0.054, 0.233]);
     suit.box(gold, [0, 0.606, 0.268], [0.039, 0.259, 0.238]);

@@ -1,3 +1,4 @@
+import { Lightning } from "./lightning.ts";
 import * as THREE from "three";
 import {
   blendedCover,
@@ -10,7 +11,7 @@ import { quantizeHour } from "../shared/xrPerf.ts";
 
 export interface SkyRig {
   group: THREE.Group;
-  update: (state: AtmosphereState, dt: number, time: number, playerX: number, playerY: number, playerZ: number) => {
+  update: (state: AtmosphereState, dt: number, time: number, playerX: number, playerY: number, playerZ: number, localSnow?:boolean) => {
     lightning: number;
     wind: number;
     cover: number;
@@ -186,8 +187,9 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   group.add(snow);
   scene.add(group);
 
-  let nextFlash = 16;
-  let flash = 0;
+  const lightning=new Lightning();
+  const flashColor=new THREE.Color("#d5e6ff");
+  group.add(lightning.bolt);
   const sunPos = new THREE.Vector3();
   const moonPos = new THREE.Vector3();
   const moonSun = new THREE.Vector3();
@@ -196,7 +198,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
 
   return {
     group,
-    update(state, dt, time, playerX, playerY, playerZ) {
+    update(state, dt, time, playerX, playerY, playerZ, localSnow=false) {
       group.position.set(playerX, playerY, playerZ);
       const cover = blendedCover(state);
       const hour = quantizeHour(state.timeOfDay);
@@ -244,8 +246,8 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       else if (dusk) cloudMat.color.set("#f3d2c0");
       else cloudMat.color.set("#f7fbff");
 
-      const raining = weather === "light_rain" || weather === "rainstorm";
-      const snowing = weather === "snow_flurry";
+      const raining = !localSnow && (weather === "light_rain" || weather === "rainstorm");
+      const snowing = !localSnow && weather === "snow_flurry";
       rain.visible = raining;
       snow.visible = snowing;
       (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.38 : 0.22) * Math.max(state.blend, 0.35) : 0;
@@ -272,12 +274,8 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
         snowAttr.needsUpdate = true;
       }
 
-      nextFlash -= dt;
-      if (weather === "rainstorm" && nextFlash <= 0) {
-        flash = 1;
-        nextFlash = 12 + Math.random() * 13;
-      }
-      flash = Math.max(0, flash - dt * 3.2);
+      const flash=lightning.update(raining ? weather : "clear",dt,cloudState,active);
+      if (flash>0) cloudMat.color.lerp(flashColor,flash);
       const wind = weather === "rainstorm" ? 1.8 : weather === "light_rain" || weather === "snow_flurry" ? 1.35 : 1;
       return { lightning: flash, wind, cover };
     },

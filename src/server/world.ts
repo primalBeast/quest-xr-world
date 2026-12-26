@@ -1,3 +1,10 @@
+import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
+import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
+import { createHash } from "node:crypto";
+import { catalog, design, layout } from "../shared/catalog.ts";
+import { home, livePosition, runnerId } from "../shared/runner.ts";
+import {market} from "../shared/market.ts";
+import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
   CHUNK_SIZE,
   PAINT_INDEX,
@@ -15,6 +22,7 @@ import {
   type PaintKind,
   type SnapshotMeta,
   type TerrainChunkDelta,
+  type Tunnel,
   type Vec3,
   type WaterSource,
   type WorldObject,
@@ -24,7 +32,7 @@ import { SCHEMA_VERSION } from "../shared/version.ts";
 import { randomBytes } from "node:crypto";
 import { createId, nowIso } from "../shared/ids.ts";
 import { festivePlacements } from "./festivePlacement.ts";
-import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES } from "../shared/templates.ts";
+import { DEFAULT_TEMPLATES, FESTIVE_TEMPLATES, SANTA_TEMPLATE } from "../shared/templates.ts";
 import {
   biomeAt,
   canGrowTrees,
@@ -80,6 +88,7 @@ export class WorldEngine {
   landmarks = new Map<string, Landmark>();
   waterSources = new Map<string, WaterSource>();
   terrain = new Map<string, TerrainChunkDelta>();
+  tunnels: Tunnel[] = [];
   buildRequests = new Map<string, BuildRequest>();
   prefs = new Map<string, CameraRig>();
   invites = new Map<string, { role: "visitor" | "cobuilder"; expiresAt: number; uses: number; maxUses: number }>();
@@ -89,6 +98,7 @@ export class WorldEngine {
   worldName = "Starter Island";
   thumbnail = "";
   destroyedVeg = new Set<string>();
+  portalAway = new Set<string>();
   private listeners = new Set<Listener>();
   pendingCaptures = new Map<string, (value: ViewpointCapture) => void>();
 
@@ -109,7 +119,9 @@ export class WorldEngine {
     this.revision = Number(metaMap.get("revision") ?? "1");
     if (metaMap.get("environment")) this.environment = JSON.parse(metaMap.get("environment")!);
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
+    this.portalAway = new Set(JSON.parse(metaMap.get("portalAway") ?? "[]"));
     this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
+    this.tunnels = [];
 
     this.templates.clear();
     for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
@@ -150,16 +162,105 @@ export class WorldEngine {
     if (this.templates.size === 0) this.seed();
     else if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.ensureCompositeTemplate();
-    if (this.ensureFestiveFigures()) this.persistAll();
+    const addedFigures = this.ensureFestiveFigures();
+    const addedActors = this.ensureVillageActors();
+    const addedSanta = this.ensureSanta();
+    const leftoverTunnels = (metaMap.get("tunnels") ?? "[]") !== "[]";
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta || leftoverTunnels) this.persistAll();
     this.loadAccess();
+  }
+
+  private rememberRecipe(object: WorldObject) {
+    if (object.templateId !== "custom_composite" || this.templates.size >= MAX_TEMPLATES) return;
+    try {
+      const parts = validateCompositeParts(object.props?.parts);
+      const id = "recipe-" + createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 20);
+      if (!this.templates.has(id)) this.templates.set(id, { ...design(id,object.name), parts });
+    } catch {
+      // Legacy incomplete builds are still preserved in the source world.
+    }
+  }
+
+  private installDesigns() {
+    const before = this.templates.size;
+    for (const t of catalog) {
+      if (!this.templates.has(t.id) && this.templates.size < MAX_TEMPLATES) this.templates.set(t.id, structuredClone(t));
+    }
+    for (const object of this.objects.values()) this.rememberRecipe(object);
+    const installed=this.installCafe();
+    return installed || before !== this.templates.size;
+  }
+
+  private installCafe() {
+    if (this.biomeRules.preset!=="starter-island" || this.landmarks.has("holly-lane")) return false;
+    const height=(x:number,z:number)=>sampleHeight(x,z,this.biomeRules,this.terrain);
+    const missing=cafeLayout().filter(o=>!this.objects.has(o.id) && !this.portalAway.has(o.id));
+    if (missing.length+this.objects.size>MAX_OBJECTS || missing.some(o=>!this.templates.has(o.templateId))) return false;
+    for (const {id,templateId,x,z,yaw,scale} of missing) {
+      const o=this.makeObject(templateId,this.templates.get(templateId)!.name,{x,z,y:height(x,z)});
+      o.id=id;
+      o.rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+      o.scale={x:scale,y:scale,z:scale};
+      this.putObject(o);
+    }
+    this.landmarks.set("holly-lane",{id:"holly-lane",name:cafeName,
+      position:{x:cafe.x,y:height(cafe.x,cafe.entryZ),z:cafe.entryZ}});
+    return true;
+  }
+
+  shareDesigns(states: WorldState[]) {
+    this.installDesigns();
+    for (const state of states) {
+      for (const t of state.templates ?? []) {
+        if (this.templates.size >= MAX_TEMPLATES || this.templates.has(t.id)) continue;
+        this.templates.set(t.id, structuredClone(t));
+      }
+      for (const object of state.objects ?? []) this.rememberRecipe(object);
+    }
+    this.stockMall();
+    this.installPortal();
+    this.persistAll();
+  }
+
+  private installPortal() {
+    const destination=portalTarget(this.biomeRules.preset);
+    const spawn=this.landmarks.get("spawn")?.position;
+    if (!destination || !spawn) return;
+    const ground=(x:number,z:number)=>sampleHeight(x,z,this.biomeRules,this.terrain);
+    const x=spawn.x+3,z=spawn.z+3;
+    const prior=this.landmarks.get(portalId)?.position;
+    if (prior && prior.x===x && prior.z===z) return;
+    const position={x,y:ground(x,z),z};
+    clearApproach([...this.objects.values()],position,ground,this.biomeRules.waterLevel);
+    this.landmarks.set(portalId,{id:portalId,name:"Portal to "+destinations[destination],position});
+  }
+
+  private stockMall() {
+    if (this.biomeRules.preset === "object-mall") {
+      for (const {name,start,bays} of layout([...this.templates.values()])) {
+        const id = "aisle-"+start;
+        if (!this.landmarks.has(id)) this.landmarks.set(id,{id,name,position:{x:0,y:5,z:start-3}});
+        for (const {item,x,z,yaw} of bays) {
+          const exhibitId = "exhibit-"+item.id;
+          if (this.portalAway.has(exhibitId) || this.objects.has(exhibitId) || this.objects.size >= MAX_OBJECTS) continue;
+          const exhibit = this.makeObject(item.id,item.name,{x,y:5,z});
+          exhibit.id = exhibitId;
+          exhibit.rotation = {x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+          this.putObject(exhibit);
+        }
+      }
+    }
   }
 
   private seed(includeFigures = true): void {
     this.templates.clear();
+    this.portalAway.clear();
+    this.destroyedVeg.clear();
     this.objects.clear();
     this.landmarks.clear();
     this.waterSources.clear();
     this.terrain.clear();
+    this.tunnels = [];
     this.buildRequests.clear();
     const preset = this.biomeRules.preset ?? "starter-island";
     this.biomeRules = { ...defaultBiomeRules(), preset, seed: preset === "starter-island" ? 1337 : 2000 + preset.length * 17 };
@@ -290,8 +391,10 @@ export class WorldEngine {
       landmarks: [...this.landmarks.values()],
       waterSources: [...this.waterSources.values()],
       terrainChunks: [...this.terrain.values()],
+      tunnels: [],
       buildRequests: [...this.buildRequests.values()],
       destroyedVeg: [...this.destroyedVeg],
+      portalAway: [...this.portalAway],
     };
   }
 
@@ -302,7 +405,9 @@ export class WorldEngine {
   resetToPreset(preset: WorldPresetId): void {
     this.biomeRules = { ...defaultBiomeRules(), preset };
     this.terrain.clear();
+    this.tunnels = [];
     this.seed();
+    this.installDesigns();
   }
 
   restoreFromState(state: WorldState): void {
@@ -311,10 +416,12 @@ export class WorldEngine {
     this.revision = Number.isFinite(state.revision) ? state.revision : this.revision;
     this.worldId = state.worldId ?? this.worldId;
     this.worldName = state.worldName ?? this.worldName;
-    this.thumbnail = state.thumbnail ?? this.thumbnail;
-    this.destroyedVeg = new Set(state.destroyedVeg ?? []);
+    this.thumbnail = state.thumbnail ?? "";
     if (!this.biomeRules.preset) this.biomeRules.preset = state.startPreset ?? "starter-island";
-    if (this.ensureFestiveFigures()) this.persistAll();
+    const addedFigures = this.ensureFestiveFigures();
+    const addedActors = this.ensureVillageActors();
+    const addedSanta = this.ensureSanta();
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta) this.persistAll();
     if (state.worldPreset) {
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "worldPreset",
@@ -327,12 +434,14 @@ export class WorldEngine {
 
   ensureIslandPreset(): void {
     const preset = (this.db.prepare("select value from world_meta where key = ?").get("worldPreset") as { value: string } | undefined)?.value;
+    if (this.biomeRules.preset === "object-mall") return;
     if (preset !== WORLD_PRESET) this.migrateToIsland();
     this.repairStarterIsland();
   }
 
   repairStarterIsland(): void {
     const preset = this.biomeRules.preset;
+    if (preset === "object-mall") return;
     if (this.worldName && this.worldName !== "Starter Island") return;
     if (this.worldName !== "Starter Island" && preset && preset !== "starter-island") return;
     const seed = Number.isFinite(this.biomeRules.seed) ? this.biomeRules.seed : 1337;
@@ -353,6 +462,7 @@ export class WorldEngine {
     if (dry < 3 || !Number.isFinite(center) || center < this.biomeRules.waterLevel + 2) {
       this.biomeRules = { ...defaultBiomeRules(), seed: 1337, preset: "starter-island", waterLevel: 1.15 };
       this.terrain.clear();
+    this.tunnels = [];
     }
     const spawn = this.landmarks.get("spawn");
     const spawnHeight = spawn ? sampleHeight(spawn.position.x, spawn.position.z, this.biomeRules, this.terrain) : Number.NaN;
@@ -368,6 +478,8 @@ export class WorldEngine {
     }
     this.ensureChristmasDecor();
     this.ensureFestiveFigures();
+    this.ensureSanta();
+    this.installPortal();
     for (const object of this.objects.values()) {
       if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
@@ -399,7 +511,51 @@ export class WorldEngine {
     return changed;
   }
 
+  private ensureSanta(): boolean {
+    let changed = false;
+    if (!this.templates.has(SANTA_TEMPLATE.id) && this.templates.size < MAX_TEMPLATES) {
+      this.templates.set(SANTA_TEMPLATE.id, structuredClone(SANTA_TEMPLATE));
+      changed = true;
+    }
+    for (const object of this.objects.values()) {
+      if (object.templateId !== "custom_composite" || !/^santa claus$/i.test(object.name.trim())) continue;
+      object.templateId = "santa_claus";
+      if (object.props) delete object.props.parts;
+      object.updatedAt = nowIso();
+      changed = true;
+    }
+    return changed;
+  }
+
+  private ensureVillageActors(): boolean {
+    if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return false;
+    let changed=false;
+    const templateId="village-grey";
+    if (!this.templates.has(templateId) && this.templates.size<MAX_TEMPLATES && this.objects.size<MAX_OBJECTS) {
+      this.templates.set(templateId,{id:templateId,name:"Grey Alien",version:1,category:"prop",
+        lod:[{level:0,maxDistance:80,primitive:"box"}],color:"#989e99",roughness:.54,metalness:0,interactive:false,movable:true});
+      if (!this.objects.has(runnerId)) {
+        const actor=this.makeObject(templateId,"Christmas Island Grey",{...home,y:sampleHeight(home.x,home.z,this.biomeRules,this.terrain)});
+        actor.id=runnerId;
+        actor.props.material="organic";
+        this.putObject(actor);
+      }
+      changed=true;
+    }
+    for (const {id,name,x,z} of market) {
+      if (this.portalAway.has(id) || this.objects.has(id) || this.objects.size>=MAX_OBJECTS) continue;
+      const y=sampleHeight(x,z,this.biomeRules,this.terrain);
+      const stall=this.makeObject("cabin",name+" Stall",{x,y,z});
+      stall.id=id;
+      stall.props.decor=true;
+      this.putObject(stall);
+      changed=true;
+    }
+    return changed;
+  }
+
   private ensureChristmasDecor(): void {
+    this.ensureVillageActors();
     if ((this.biomeRules.preset ?? "starter-island") !== "starter-island") return;
     const pieces: Array<{ id: string; name: string; templateId: string; x: number; z: number }> = [
       { id: "xmas-tree", name: "Village Christmas Tree", templateId: "pine-tree", x: 6, z: 158 },
@@ -413,8 +569,14 @@ export class WorldEngine {
       { id: "xmas-fire-2", name: "Village Fire Pit", templateId: "granite-rock", x: 6.2, z: 162.6 },
       { id: "xmas-fire-3", name: "Village Fire Pit", templateId: "granite-rock", x: 1.5, z: 155.8 },
     ];
+    for (let i=0; i<10; i++) {
+      const angle = i * Math.PI / 5;
+      const x = 6 + 16*Math.cos(angle), z = 158 + 16*Math.sin(angle);
+      if (sampleHeight(x,z,this.biomeRules,this.terrain) >= this.biomeRules.waterLevel + 1.6)
+        pieces.push({ id: "xmas-lamp-"+i, name: "Village Lamp", templateId: "lantern", x, z });
+    }
     for (const piece of pieces) {
-      if (this.objects.has(piece.id)) continue;
+      if (this.portalAway.has(piece.id) || this.objects.has(piece.id)) continue;
       const y = sampleHeight(piece.x, piece.z, this.biomeRules, this.terrain);
       const object = this.makeObject(piece.templateId, piece.name, { x: piece.x, y, z: piece.z });
       object.id = piece.id;
@@ -433,8 +595,21 @@ export class WorldEngine {
     this.persistAll();
   }
 
+  private restoreHistory(payload: string) {
+    const previous = this.templates;
+    this.restorePayload(payload);
+    this.installPortal();
+    this.installDesigns();
+    for (const [id,t] of previous) {
+      if (!this.templates.has(id) && t.parts && this.templates.size < MAX_TEMPLATES) this.templates.set(id,t);
+    }
+    this.persistAll();
+  }
+
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
+    this.portalAway = new Set(state.portalAway ?? []);
+    this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     this.environment = state.environment ?? defaultEnvironment();
     this.biomeRules = state.biomeRules ?? defaultBiomeRules();
     this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
@@ -442,6 +617,7 @@ export class WorldEngine {
     this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
     this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
     this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
+    this.tunnels = [];
     this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
@@ -497,8 +673,15 @@ export class WorldEngine {
         String(this.revision),
       );
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "portalAway", JSON.stringify([...this.portalAway]),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "destroyedVeg",
         JSON.stringify([...this.destroyedVeg]),
+      );
+      this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
+        "tunnels",
+        "[]",
       );
     });
     tx();
@@ -515,10 +698,27 @@ export class WorldEngine {
 
   mutate<T>(fn: () => T): T {
     this.recordUndo();
+    const count = this.templates.size;
     const result = fn();
+    if (count !== this.templates.size) this.stockMall();
     this.persistAll();
     this.bump();
     return result;
+  }
+
+  cloneMallExhibit(id: string): WorldObject {
+    if (this.biomeRules.preset !== "object-mall") throw new Error("Not in the Object Mall");
+    if (!id.startsWith("exhibit-")) throw new Error("Not a mall display");
+    const source = this.objects.get(id);
+    if (!source || source.props.destroyed) throw new Error("Display unavailable");
+    return this.addObject({
+      templateId: source.templateId,
+      name: source.name,
+      position: { ...source.position },
+      rotation: { ...source.rotation },
+      scale: { ...source.scale },
+      props: { ...source.props, destroyed: false },
+    });
   }
 
   addObject(input: Partial<WorldObject> & { templateId: string; position: Vec3 }): WorldObject {
@@ -534,6 +734,7 @@ export class WorldEngine {
       object.props = input.templateId === "custom_composite"
         ? { parts: validateCompositeParts(input.props?.parts), pop: true, ...defaultPhysics(input.templateId, object.name) }
         : { ...defaultPhysics(input.templateId, object.name), ...(input.props ?? {}) };
+      this.rememberRecipe(object);
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
       this.objects.set(object.id, object);
@@ -557,17 +758,79 @@ export class WorldEngine {
           : current.props,
         updatedAt: nowIso(),
       };
+      if (patch.props?.parts) this.rememberRecipe(next);
       this.objects.set(id, next);
       return next;
     });
   }
 
+  // Stage incoming objects in a private world before touching either save.
+  receiveGrip(source:WorldEngine, grip:PortalGrip) {
+    const id=grip?.id;
+    if (typeof id!=="string" || !id || this.objects.has(id) || this.objects.size>=MAX_OBJECTS) {
+      throw new Error("Cannot fit this object in the destination");
+    }
+    const offset=validateVec3(grip.offset,"grip offset",40);
+    const rotation=validateQuat(grip.rotation);
+    const spawn=this.landmarks.get("spawn")?.position;
+    if (!spawn) throw new Error("Missing destination spawn");
+    const x=spawn.x+offset.x,z=spawn.z+offset.z;
+    const position=validateVec3({x,z,y:Math.max(spawn.y+offset.y,sampleHeight(x,z,this.biomeRules,this.terrain))},"arrival");
+    let object=structuredClone(source.objects.get(id));
+    if (!object) {
+      const kind=/^veg:(pine|oak|rock|tuft|flower):-?\d+\.\d,-?\d+\.\d$/.exec(id)?.[1];
+      if (!kind || source.biomeRules.preset!=="starter-island" || source.destroyedVeg.has(id) || source.portalAway.has(id)) {
+        throw new Error("Held object unavailable");
+      }
+      object=this.makeObject(kind==="oak" || kind==="pine" ? kind+"-tree" : "granite-rock",kind,position);
+      object.id=id;
+    }
+    if (object.props.destroyed || !this.templates.has(object.templateId)) throw new Error("Held object unavailable");
+    delete object.anchor;
+    object.position=position;
+    object.rotation=rotation;
+    object.updatedAt=nowIso();
+    this.portalAway.delete(id);
+    this.putObject(object);
+  }
+
   moveObject(id: string, position: Vec3, rotation?: WorldObject["rotation"]): WorldObject {
+    // Promote one procedural instance without changing its neighbours or respawning its source.
+    const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d,-?\d+\.\d)$/.exec(id);
+    if (match && !this.objects.has(id)) {
+      if (this.portalAway.has(id) || this.destroyedVeg.has(id) || this.objects.size >= MAX_OBJECTS) throw new Error("Instance unavailable");
+      const pos = validateVec3(position, "position");
+      const kind = match[1];
+      const template = kind === "oak" || kind === "pine" ? kind+"-tree" : "granite-rock";
+      return this.mutate(() => {
+        const object = this.makeObject(template, kind, pos);
+        object.id = id;
+        if (rotation) object.rotation = validateQuat(rotation);
+        this.putObject(object);
+        return object;
+      });
+    }
     return this.updateObject(id, { position: validateVec3(position, "position"), rotation: rotation ? validateQuat(rotation) : undefined });
   }
 
+  private livePosition(object:WorldObject) {
+    return livePosition(object,(x,z)=>sampleHeight(x,z,this.biomeRules,this.terrain));
+  }
+
   applyForce(id: string, input: ForceInput): ForceResult & { objectId: string; chained: string[] } {
-    if (id.startsWith("veg:")) {
+    const instance=/^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
+    if (input.kind==="torch" && instance && !this.objects.has(id)) {
+      if (this.portalAway.has(id) || this.destroyedVeg.has(id) || this.objects.size>=MAX_OBJECTS) throw new Error("Instance unavailable");
+      const x=Number(instance[2]),z=Number(instance[3]),kind=instance[1];
+      const template=kind==="oak" || kind==="pine" ? kind+"-tree" : "granite-rock";
+      return this.mutate(()=>{
+        const object=this.makeObject(template,kind,{x,y:sampleHeight(x,z,this.biomeRules,this.terrain),z});
+        object.id=id;
+        this.putObject(object);
+        return {...applyPhysicalForce(object,input),objectId:id,chained:[]};
+      });
+    }
+    if (id.startsWith("veg:") && !this.objects.has(id) && input.kind!=="burnout" && input.kind!=="torch") {
       return this.mutate(() => {
         this.destroyedVeg.add(id);
         const body = defaultPhysics("pine-tree", "Forest Tree");
@@ -579,22 +842,33 @@ export class WorldEngine {
     }
     const object = this.objects.get(id);
     if (!object) throw new Error(`Object ${id} not found`);
+    // Multiple connected builders can observe the same deadline.
+    if ((input.kind==="torch" || input.kind==="burnout") && object.props.destroyed) {
+      return {body:readPhysics(object),damage:0,destroyed:true,debris:[],impulse:{x:0,y:0,z:0},objectId:id,chained:[]};
+    }
     return this.mutate(() => {
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
       const result = applyPhysicalForce(object, input);
+      if (id===runnerId && input.kind==="torch" && input.point) {
+        const p=this.livePosition(object);
+        object.props.torchOffset={x:input.point.x-p.x,y:input.point.y-p.y,z:input.point.z-p.z};
+      }
       const chained: string[] = [];
       if (result.destroyed) {
         const radius = object.templateId.includes("tree") || object.name.includes("Tree") ? 6 : 3.2;
-        for (const otherId of nearbyIds([...this.objects.values()], object.position, radius, object.id)) {
+        const centre=this.livePosition(object);
+        const candidates=[...this.objects.values()].map(o=>o.id===runnerId ? {...o,position:this.livePosition(o)} : o);
+        for (const otherId of nearbyIds(candidates, centre, radius, object.id)) {
           const other = this.objects.get(otherId);
           if (!other) continue;
+          const point=this.livePosition(other);
           applyPhysicalForce(other, {
             force: Math.max(8, result.body.mass * 0.55),
-            point: other.position,
+            point,
             direction: {
-              x: other.position.x - object.position.x,
+              x: point.x - centre.x,
               y: 0.2,
-              z: other.position.z - object.position.z,
+              z: point.z - centre.z,
             },
             kind: "crush",
           });
@@ -605,12 +879,46 @@ export class WorldEngine {
     });
   }
 
+  explode(center: Vec3, instances: unknown = [], direct?: string) {
+    const point = validateVec3(center,"impact");
+    if (!Array.isArray(instances) || instances.length > 512) throw new Error("Invalid vegetation batch");
+    return this.mutate(() => {
+      const hit: string[] = [];
+      for (const o of this.objects.values()) {
+        if (o.props.destroyed) continue;
+        const position=this.livePosition(o);
+        const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
+        const distance = Math.hypot(x,y,z);
+        if (distance >= BLAST_RADIUS && !(o.id===direct && distance<14)) continue;
+        const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);
+        applyPhysicalForce(o,{kind:"blast",force,point,area:true,direction:{x,y,z}});
+        hit.push(o.id);
+      }
+      for (const id of new Set(instances)) {
+        if (typeof id!=="string" || this.objects.has(id)) continue;
+        const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
+        if (!match) continue;
+        const x=Number(match[2]), z=Number(match[3]);
+        if (Math.hypot(x-point.x,z-point.z)>BLAST_RADIUS) continue;
+        const y=sampleHeight(x,z,this.biomeRules,this.terrain);
+        if (Math.hypot(x-point.x,y-point.y,z-point.z)<BLAST_RADIUS || id===direct) {
+          this.destroyedVeg.add(id);
+          hit.push(id);
+        }
+      }
+      return {hit};
+    });
+  }
+
   restoreDestroyedObjects(): { restored: number } {
     return this.mutate(() => {
       let restored = 0;
       for (const object of this.objects.values()) {
         const body = readPhysics(object);
         if (!body.destroyed && body.hp >= body.maxHp && !body.burning && body.lean === 0) continue;
+        delete object.props.torchUntil;
+        delete object.props.torchOffset;
+        delete object.props.brokenPosts;
         writePhysics(object, { ...defaultPhysics(object.templateId, object.name), destroyed: false, burning: false, lean: 0 });
         object.updatedAt = nowIso();
         restored += 1;
@@ -639,6 +947,7 @@ export class WorldEngine {
     return this.mutate(() => {
       const existing = this.templates.get(id);
       const next = { ...template, id, name, version: existing ? existing.version + 1 : template.version || 1 };
+      if (next.parts) next.parts = validateCompositeParts(next.parts);
       this.templates.set(next.id, next);
       return next;
     });
@@ -659,6 +968,17 @@ export class WorldEngine {
     return this.mutate(() => {
       this.biomeRules = { ...this.biomeRules, ...patch };
       return this.biomeRules;
+    });
+  }
+
+  carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
+    const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
+    const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
+    return this.mutate(() => {
+      this.tunnels = [];
+      const chunks = sculptAt(this.terrain, point.x, point.z, 6, amount, input.fill ? "raise" : "lower", this.biomeRules);
+      this.compactTerrain();
+      return { chunks, tunnels: [] };
     });
   }
 
@@ -763,7 +1083,8 @@ export class WorldEngine {
     });
   }
 
-  createSnapshot(name: string): SnapshotMeta {
+  createSnapshot(name: string, replace = false): SnapshotMeta {
+    if (replace) this.db.prepare("delete from snapshots where name = ?").run(name);
     const count = (this.db.prepare("select count(*) as n from snapshots").get() as { n: number }).n;
     if (count >= MAX_SNAPSHOTS) throw new Error("Snapshot limit reached");
     const meta = { id: createId("snap"), name, createdAt: nowIso() };
@@ -784,7 +1105,7 @@ export class WorldEngine {
     const row = this.db.prepare("select payload from snapshots where id = ?").get(id) as { payload: string } | undefined;
     if (!row) throw new Error(`Snapshot ${id} not found`);
     this.recordUndo();
-    this.restorePayload(row.payload);
+    this.restoreHistory(row.payload);
     this.bump();
     return this.getState();
   }
@@ -796,7 +1117,7 @@ export class WorldEngine {
     if (!row) throw new Error("Nothing to undo");
     this.db.prepare("insert into redo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
     this.db.prepare("delete from undo_log where id = ?").run(row.id);
-    this.restorePayload(row.payload);
+    this.restoreHistory(row.payload);
     this.bump();
     return this.getState();
   }
@@ -808,7 +1129,7 @@ export class WorldEngine {
     if (!row) throw new Error("Nothing to redo");
     this.db.prepare("insert into undo_log(payload, created_at) values (?, ?)").run(this.snapshotPayload(), nowIso());
     this.db.prepare("delete from redo_log where id = ?").run(row.id);
-    this.restorePayload(row.payload);
+    this.restoreHistory(row.payload);
     this.bump();
     return this.getState();
   }

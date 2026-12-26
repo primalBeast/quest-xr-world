@@ -40,6 +40,12 @@ export class DebrisField {
   readonly group = new THREE.Group();
   private live: LiveDebris[] = [];
 
+  clear() {
+    for (const {mesh} of this.live) (mesh.material as THREE.Material).dispose();
+    this.live.length=0;
+    this.group.clear();
+  }
+
   spawn(bodies: DebrisBody[], originX: number, originZ: number, now: number): void {
     for (const body of bodies) {
       if (this.live.length > 180) break;

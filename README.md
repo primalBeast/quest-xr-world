@@ -4,14 +4,31 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.30**
+Current version: **0.5.63**
+
+Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
+
+## Christmas Café Island
+
+Choose **Y → Worlds → Christmas Café Island** on Quest or **Worlds → Christmas Café Island** on desktop and mobile. This jumps to the start of Holly Lane in the Starter Island world, east of the original Christmas Island. The Street map marks the entrance at X 112, Z 138.
+
+The shortcut sets local time to dusk and starts a flurry. On desktop it switches to first person. Use the clock, weather and camera controls to change the view. Follow the wheel tracks past the lanterns, step through the café entrance on the left or continue around the bend to the chapel.
+
+The buildings, trees, fence sections and lamps are movable and destructible. Look for **Holly Lane** in the Object Mall or **Worlds → Browse Designs** to reuse any of the nine designs.
 
 ## What you get
 
 - Desktop, phone, Quest 3 VR, and Quest 3 mixed-reality passthrough
 - Chunked infinite terrain with floating origin, tree-line biomes, and downhill water
+- Walkable Object Mall with 49 built-in designs plus reusable custom builds
 - Building Mode with a Satellite / Terrain / Street jump map
 - Playing Mode with interactive doors, switches, lanterns, crates, and water
+- Five Christmas Island chalets with glowing windows, snow-covered roofs, garlands and individual landmarks. Look for the illuminated heart, evergreen balcony, snowflake, striped bakery awnings and clock tower. Each house can be moved, damaged and restored.
+- Watch for a grey alien wearing only a Santa hat running between the market and the cottages. If you pick it up with Gravity and put it down, it returns to its patrol and starts running again.
+- Listen for the four fire pits crackling as you approach. The sound follows each pit and stops when the pit is destroyed. **Mute** silences the fires and handheld torches.
+- Christmas market on the far side of the fire pits. Walk toward increasing Z from the tree to find Cocoa, Toys, Baubles and Candles. The stalls are movable, destructible display booths. Each stall, its merchandise and its elf move together.
+- Watch Cinnamon stir cocoa, Tinker present a gift, Opal polish an ornament and Wick light a candle. Approach from the front and the elves occasionally look up at you.
+- Wind carries snow across Christmas Island. Fresh powder builds on the ground and stall roofs. Walk on snow to leave alternating bootprints that gradually fill in, faster during flurries. Snow and tracks are local visual effects and reset when you reload or change worlds.
 - Live MCP control at `/mcp` plus WebSocket sync
 
 ## Run locally
@@ -40,27 +57,90 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 ## Controls
 
+- Click the gold clock or blue cloud above the scene to randomize game time or weather independently. In VR, open **Y** and select either title-bar icon or its value with the right trigger. The menu stays open. These changes affect your current session. The day cycle and natural weather changes continue.
+- Look for occasional branching lightning during rain. Storms produce brighter, more frequent strikes than light showers.
 - Desktop: WASD move, drag to look, wheel to change third-person distance
 - Building Mode: jump map click to teleport, tools for place / sculpt / paint / water / point-and-speak
 - Quest 3: Enter VR or MR Passthrough from the top bar
 - Quest 3 left thumbstick: smooth move along headset facing
 - Quest 3 right thumbstick: snap turn
 - Quest 3 right A: hold to aim a parabolic teleport arc, release to travel
-- Quest 3 trigger: interact with the aimed object or the VR menu
-- Quest 3 grip: grab and throw a grabbable object
-- Quest 3 Y: show or hide the stationary menu three metres ahead. Aim with the right controller and use its trigger to select, including Exit VR
+- Aim either controller at a world object within 14 m and hold the Gravity trigger. The object lifts one foot (30.48 cm) at its original reach. Aim or move the controller to carry it. Push the right stick forward or back to adjust right-hand reach. For left-hand reach, hold the left stick down like a button while tilting it. The movement stick stays available for walking. Release gently and the object falls to the ground without throw damage. Its landing position and angle are saved.
+- **Rotate with two Gravity guns.** Keep holding the trigger on the carrying hand. Squeeze the other controller’s side grip and turn your wrist to rotate the object. Release that grip to lock the angle. Regrip for another turn. Translucent teal tendrils connect each active gun to the object.
+- Flick your wrist or swing your hand and release the trigger to throw, or squeeze the grip while holding to launch straight ahead. Thrown objects bounce, skid and tumble until they come to rest. Drops and throws leave the carried object intact, even from high up. A fast impact can still damage another object. When you aren’t rotating an object, an empty grip interacts with doors and switches.
+- Every app launch or reload equips a **Gravity gun in each hand**. Choose **Y → Weapons → Gravity, Pulse, Igniter or Rocket Launcher → Left or Right**. Gravity gives a stronger launch. Pulse fires a blue beam and Igniter fires an orange heat beam, both with spiralling filaments and expanding impact rings. With any shooting weapon, hold grip before pulling the trigger to grab instead. Choose **Weapons → Unequip → Left or Right** to clear that hand.
+- Choose **Y → Weapons → Torch → Left or Right** to carry a flaming torch. It lights automatically and casts warm, flickering light up to 8 m away. Equip one in each hand or leave a gun in your other hand. Switch equipment or unequip to put it out.
+- **Pull the Torch trigger** to extend the shaft up to about 1.4 m from your controller. Hold it out and sweep the flame across objects or touch their undersides. Release to retract. Any destructible material can catch fire, including stone and metal. The flames grow and crackle for about four seconds before the object breaks apart. Carrying the lit Torch at rest is safe.
+- Pull the **index trigger** to activate a gun. Equipped weapons take priority over custom trigger bindings. Unequip to restore the custom binding. The right trigger selects menu items while the menu is open.
+- Watch the illuminated rear dials as you use each gun. Gravity’s three claws open around the tendrils, Pulse cycles its upper slide, and Igniter spins its heat shield. The launcher’s three tubes rotate and slide back into place during reload.
+- The firing hand feels a short snap for Pulse, a longer buzz for Igniter and a heavy kick for each rocket. Gravity gives a light tap on pickup and a stronger kick on launch. Recoil moves the weapon model while your aim stays steady. Vibration requires controller haptics.
+- Gravity, Pulse, Igniter, launches, explosions and breaking objects have spatial sound effects. Use **Mute** to silence them.
+- Pull the **Rocket Launcher** trigger to fire one rocket straight ahead. Pull again after 0.5 seconds, even if earlier shots are airborne. Each hand reloads independently and there is no fixed projectile limit. Rockets trail glowing exhaust and burst into sparks, smoke and a shockwave on contact with terrain or objects, with damage falling off over 7 m.
+- Aim Pulse at the corner posts of a cabin, village cottage or dock. Break two posts along the same edge to bring that side down. A nearby rocket can take out multiple supports. Reset Island repairs structures and restores vegetation.
+- Quest 3 Y: show or hide the stationary menu three metres ahead. The title bar on every page shows your island or region, in-game time, current weather and app version. Aim with the right controller and use its trigger to select, including Exit VR. Checkmarks show the current mode, tool and Grid Snap setting.
+- Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak frees both hands, closes the menu, and shows one line for that tool. Aim at the ground and pull either trigger. The tool uses the ground even if the ray crosses an object. With Raise/Lower or Carve selected, hold the right trigger and push or pull the right stick. Carve cuts valleys, canyons, and river beds into the ground you are pointing at. The trigger alone does not change the ground. On desktop, click Carve to cut and Shift+click to fill. Pointer rays stop at the surface with a small hit dot. Unsigned headsets still edit the scene locally. Select still grabs an object. Desktop **Tools** shows the same one-line instruction, and clicking a tool switches to Building.
+- Visitors can browse the menu, change local settings and equip weapons. Save and Load work for unsigned Quest sessions by storing slots on the device. Before solo travel, visitor moves and damage stay in the current tab across reloads when session storage is available. Close the tab to discard unsaved local edits. Builders save changes to the shared world. Everyone can travel. Only the owner switches the shared world.
+- Headlamp: Off / On sits on the VR menu and the desktop top bar. When it is on, a forward beam lights the ground and objects ahead of the headset or camera.
+- In the Object Mall, grabbing a display item takes a copy into your hand and leaves the original on its stand. Grabbing that copy again moves the copy.
 - MCP tools `get_vr_controller_config`, `set_vr_controller_binding`, `update_vr_controller_config`, and `reset_vr_controller_config` change those bindings live
 - Hand tracking: pinch uses the same select action as the trigger
 
 ## Worlds
 
-Open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, and Calm Ocean.
+As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
+
+### Christmas Island repair in v0.5.50
+
+The upgrade repairs damaged and destroyed objects on Christmas Island in the original Starter Island save once. It clears old fire and structural damage and brings back destroyed vegetation. It preserves placements, leaves objects carried to the mall there and keeps damage elsewhere. Browser visitors also get a one-time repair of damage stored in their tab. New damage works normally.
+
+### Published API routes in v0.5.51
+
+The published host serves nested routes such as `/api/worlds/travel` and `/api/play/preset` through explicit gateway files and rewrites. Portal travel, Object Mall loading, world actions, object edits, terrain tools, physics, and snapshot restore use those routes.
+
+### Spawn portals and world switching
+
+Look diagonally ahead and to your left at spawn for a glowing arch. Walk through the teal door on Starter Island to visit the Object Mall. Walk through the gold door in the mall to return. The Street map labels each portal. Your arrival point is clear of the door and the main aisle stays open.
+
+Look through the arch before crossing. Lean to either side to see more of the mall aisle or the island shore. The view uses the destination’s spawn area and follows your head or desktop camera. Its glowing surface remains visible while the scene loads. You can still cross if the preview is unavailable.
+
+- On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Owners can also click a saved world’s name or **Open** to enter it. Click its image for a preview.
+- On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** alternates between the two destinations in solo play and cycles saved worlds for owners. The menu closes on arrival.
+
+**Carry objects through a portal in VR**
+
+1. Grab an object with a Gravity gun. You can hold one in each hand.
+2. Keep the triggers held and walk through the arch with the left stick. You can also land a teleport inside the doorway. The player must enter the portal.
+3. Keep carrying, release to drop, or flick to throw on the other side. Releasing during loading drops the object at the destination.
+
+This moves the actual object, including its size, rotation relative to you and current damage. Carry it back to return it. A mall exhibit leaves its bay while away. Use **Select → Place** instead if you want independent copies. Switching through the Worlds menu leaves objects behind.
+
+**Solo travel** starts when a visitor or co-builder switches destinations. You take your current scene with you and visit a fresh built-in version of the other world. Your changes and carried objects stay in this tab while you travel back and forth. Reload to leave solo play, discard solo changes and rejoin the shared world.
+
+**Owner travel** switches the shared session. The first visit creates a missing destination. The game moves obstructions aside when it installs a portal, keeping their height relative to the terrain. Later edits stay where you put them.
+
+### Object Mall
+
+The owner can open **Worlds → Visit Object Mall** or **Y → Worlds → Object Mall** in VR. Travel saves the current world and reopens the existing mall when available. Switching changes the shared session and clears undo and redo history.
+
+Walk under the department signs to browse Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market, Props and Holly Lane. Saved multi-part builds and additional templates appear under Custom Designs. Street view on the jump map shows the departments.
+
+1. In Building mode, open **Tools → Select** and click an exhibit or its nameplate. In VR choose **Y → Select**, close the menu and pull the right trigger while pointing at the display.
+2. Open your destination in **Worlds**. In VR use **Y → Worlds → Next World** to cycle saved worlds.
+3. Choose **Place** and target the ground. Each placement creates a fresh, independently destructible copy. Repeat to make more.
+
+You can also choose a design in any world from **Tools → Template** or **Y → Worlds → Browse Designs**, then use **Place**. Builders can place copies. Only the owner can change the shared world. Device displays are props. Equip working devices from **Y → Weapons**.
+
+The game saves a design as a template, with a list of parts for custom builds. Three.js generates the models. Individual objects save their own location, rotation, scale and condition. The library shares designs across saves in this installation, within the existing 128-template limit per world. The running alien's patrol and village weather stay on Christmas Island.
 
 ## Visitor links
 
 Use **Share visitor link** for a read-only session. Add `?role=cobuilder` for a co-builder.
 
 ## Island highlights
+
+Wireframe: Off / On sits beside Headlamp on the VR menu and desktop top bar. Newly placed grey aliens stay solid and start running.
+
+Starter Island keeps the upgraded Santa Claus figure. Reload to see the sculpted Santa in place of the earlier block figure. Santa is also in the Object Mall and can be spawned by template `santa_claus`.
 
 Starter Island features a rugged alpine mountain with exposed rock above the tree line, a snowy summit and snow-filled gullies. Christmas Island features a decorated snow-dusted fir, a harnessed reindeer, Holly and Pip, Rowan the toymaker, and four animated stone hearths with flames, coals, smoke and sparks. The new reindeer and first two elves also appear beside the original figures on the main island.
 

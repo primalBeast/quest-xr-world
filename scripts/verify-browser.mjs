@@ -23,7 +23,13 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.5.30")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.5.63")) errors.push(`version badge was ${version}`);
+  const beforeTime = await page.locator("#sky-time").innerText();
+  const beforeWeather = await page.locator("#sky-weather").innerText();
+  await page.locator("#random-time svg").click();
+  if (await page.locator("#sky-time").innerText() === beforeTime) errors.push("Time control did not change the clock");
+  await page.locator("#random-weather svg").click();
+  if (await page.locator("#sky-weather").innerText() === beforeWeather) errors.push("Weather control did not change the label");
   const shot = await page.locator("#scene").screenshot({ type: "png" });
   const sample = await page.evaluate(async (b64) => {
     const image = new Image();

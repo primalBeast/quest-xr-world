@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.30**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.63**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.30`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.63`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -88,6 +88,14 @@ src/shared/atmosphere.ts
 src/shared/ephemeris.ts
 src/shared/physics.ts
 src/shared/templates.ts
+src/shared/catalog.ts
+src/shared/portal.ts
+src/client/portal.ts
+src/client/portalView.ts
+src/shared/islandRepair.ts
+src/client/playTravel.ts
+src/client/catalogModels.ts
+src/client/mall.ts
 src/shared/composite.ts
 src/shared/xrControls.ts
 src/shared/xrPerf.ts
@@ -95,16 +103,24 @@ src/shared/vrControllerConfig.ts
 src/client/main.ts
 src/client/xr.ts
 src/client/sky.ts
+src/client/lightning.ts
 src/client/terrainMesh.ts
 src/client/trees.ts
 src/client/textures.ts
 src/client/avatar.ts
 src/client/props.ts
 src/client/christmas.ts
+src/client/hollyLane.ts
+src/shared/cafe.ts
 src/client/christmasTree.ts
 src/client/festiveFigures.ts
 src/client/rowan.ts
+src/client/santa.ts
 src/client/hearth.ts
+src/client/torch.ts
+src/client/greyAlien.ts
+src/shared/runner.ts
+src/shared/alienAvoidance.ts
 src/client/composite.ts
 src/client/transporter.ts
 src/client/debris.ts
@@ -142,7 +158,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.30"
+APP_VERSION = "0.5.63"
 SCHEMA_VERSION = 1
 ```
 
@@ -150,13 +166,19 @@ The in-app badge reads `/api/version`. HTML may include the current version as f
 
 ### Vercel / serverless routing
 
-`vercel.json` rewrites:
+`vercel.json` rewrites every nested `/api/<group>/<action>` path to a single-level handler, because the published host does not serve those paths through `api/[...path].ts`.
 
 - `/mcp` → `/api/mcp`
-- `/api/world/revision` → `/api/revision`
-- `/api/world/sync` → `/api/revision`
+- `/api/world/revision` and `/api/world/sync` → `/api/revision`
+- `/api/play/preset` → `/api/play-preset`
+- `/api/worlds/{travel,open,close,rename,duplicate,delete,preview,thumbnail}` → `/api/worlds-<action>`
+- `/api/worlds/:id/updates` → `/api/worlds-updates`
+- `/api/objects/{update,move,delete}` → `/api/objects-<action>`
+- `/api/terrain/{sculpt,paint}` → `/api/terrain-<action>`
+- `/api/physics/{force,explode,restore}` → `/api/physics-<action>`
+- `/api/snapshots/restore` → `/api/snapshots-restore`
 
-Also ship concrete files `api/revision.ts`, `api/world/revision.ts`, and `api/world/sync.ts` so nested paths resolve on the hosted runtime. `/api/health` must answer even when hydrate fails, with `{ ok: false, version, phase, name }` and HTTP 503.
+Ship a concrete re-export of `api/gateway.ts` for each nested path and for each single-level alias. The runtime accepts both the nested path and the rewritten alias. A test fails if a nested route in `src/server/runtime.ts` lacks its handler file or rewrite. `/api/health` must answer even when hydrate fails, with `{ ok: false, version, phase, name }` and HTTP 503.
 
 ### Environment
 
@@ -194,11 +216,11 @@ Full-screen `#scene` canvas. Overlays:
 
 - `#interact-bar`: Strike, Grab, Throw, Blast, Slash, Ignite, Reset Island. Default action `punch` (Strike).
 - `#move-ring` / `#move-knob`: virtual thumbstick, 116×116 px (96 px on narrow screens).
-- `#sky-badge`: icon, clock, weather. Placeholder text may exist in HTML; the client replaces it from the live atmosphere.
+- `#sky-badge`: two native buttons with a clock icon and time, then a cloud icon and weather. Keep them below the wrapping toolbar.
 - `#vignette`: comfort vignette, hidden until enabled.
 - Top bar: brand **Quest XR**, version badge, Building/Playing toggle, camera toggle, Worlds, Close World, Map, Tools, Enter VR, MR, Mute, MCP, Notes.
 - `#map-card`: Island Jump Map with Satellite / Terrain / Street, canvas `640×420`, zoom, center, coordinates.
-- `#build-panel`: Select, Place, Raise, Lower, Smooth, Paint, Water, Speak; template and paint selects; Duplicate, Delete, Grid Snap, Ground, Undo, Redo, Snapshot; point-and-speak queue.
+- `#build-panel`: Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak; template and paint selects; Duplicate, Delete, Grid Snap, Ground, Undo, Redo, Snapshot; point-and-speak queue.
 - `#play-hud`, `#camera-panel`, `#comfort-panel`, `#status-bar`.
 - Dialogs: World Manager with gallery and a live 3D preview canvas `420×280`; MCP popover; release notes.
 
@@ -218,7 +240,7 @@ On viewports `max-width: 800px`, collapse build, comfort, and camera panels. Kee
 
 Playing Mode hides the build panel and jump map and shows the play HUD.
 
-Visitors see a read-only world: Worlds and write tools stay unavailable.
+Visitors can use Worlds and both portals. Shared writes remain restricted.
 
 ### Camera panel ranges
 
@@ -265,11 +287,11 @@ Paint kinds: `grass`, `rock`, `snow`, `sand`, `asphalt`.
 - `CHUNK_SIZE = 32`, `CHUNK_RES = 32`.
 - Height is a continuous function `sampleHeight(x, z, biomeRules, terrainDeltas)`.
 - Starter island uses `islandHeight`: island mask, meadow, alpine peak, beach, plus islets near `(210, -160)`, `(-240, 190)`, and `(180, 230)`. The alpine peak has sculpted ridges, exposed textured rock above the tree line, a snow-covered summit and snow-filled gullies; use natural irregular snow boundaries and continuous terrain.
-- Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`.
+- Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`, `object-mall`.
 - Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks, 24 within 4 chunks, otherwise 12.
 - Load chunks in a radius of ±4 around the player. Vegetation ±3 chunks, 10 samples per chunk. Ground detail ±2 chunks, 16 samples per chunk.
 - Floating origin: when `|player - origin| >= 256`, snap origin to chunk-rounded coordinates and keep meshes in `world - origin`.
-- Ocean: `PlaneGeometry(2400, 2400, 48, 48)` lying flat at `y = waterLevel`. The ocean stays horizontal. A vertical ocean sheet is a defect.
+- Ocean: `PlaneGeometry(2400, 2400, 48, 48)` lying flat at `y = waterLevel`. The ocean stays horizontal. A vertical ocean sheet is a defect. Water stays blue around the island, including at glancing angles. Do not mix a warm orange sky color into the ocean. Sun and moon specular highlights stay local.
 - Grass: procedural 512×512 albedo and 256×256 bump, repeat 28×28. Terrain shader mixes rock, snow, and sand by slope.
 - Trees: procedural oak and pine with bark, roots, branching, leaf or needle cards, and wind sway. Instanced forest plus placed tree objects. Oak when the site is not snowy and the hash exceeds `0.62`; otherwise pine.
 - Water sources flow downhill into ribbons and basins.
@@ -295,11 +317,21 @@ Landmarks: `spawn`, `cabin`, `dock`, `overlook` (Alpine Peak), `christmas`.
 On preset `starter-island` only:
 
 - Center `{ x: 6, z: 158, radius: 36 }`, snowy ground, reachable from the starter shore by Quest teleport. The default teleport arc reaches 52 m, so the crossing can take more than one hop.
-- Snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star; retain its original location and destruction/restore behavior. Five cottages, lights and snow particles remain.
+- Snow-dusted fir with glass baubles, warm twinkling lights, wrapped gifts and a faceted gold star; retain its original location and destruction/restore behavior. Keep the lights and snow particles.
+- Preserve the five cottage IDs, saved positions, existing yaw and corner post damage. In index order, build Lingonberry Lodge (red heart and canopy), Evergreen House (garland balcony), Frostflower (blue snowflake and hanging lights), Gingerbread Bakery (striped awnings and star) and Starlight Clock House (clock and bell tower).
+- Use the shared chalet.webp texture atlas for timber, fieldstone and illuminated room views. Include snow drifts, icicles, shutters, lit eaves, evergreen swags, door wreaths and chimney-local smoke. Cache each model, batch fittings by breakaway section and omit fine geometry beyond 38 m. Keep supports individually targetable and roof halves separate for collapse.
+- Arrange four timber stalls in an arc facing the tree at (-1,169), (3.65,171), (8.35,171), (13,169) in world X/Z. In order, stock Cocoa with mugs, Toys with toy soldiers and parcels, Baubles with ornaments and Candles with lit candles. Give each a painted sign, striped canopy, lanterns, garlands and an illuminated star. Cache and batch geometry, and reserve 2.7 m around each initial location from generated trees.
+- Staff the counters with four animated elves in matching uniforms. Cinnamon stirs a mug, Tinker lifts a wrapped present, Opal turns and polishes a bauble and Wick touches a burning taper to a candle. Leave the centre of each counter open for their work. Use articulated sleeves and mittens with fixed-length elbow bends. Periodically look toward players approaching from the front within 5 m.
+- Parent each worker and its tools to its booth. They follow moves, disappear on destruction and return on restoration with no separate save records. Use cached models, reduced detail and 10 Hz animation from 12 m, and hide elves at 45 m.
+- Seed missing stalls in existing Starter Island saves without moving existing objects. Each booth and its display form one movable cabin physics body with four breakable corner posts at local X ±1.46 and Z ±0.83. Retain moved positions, damage and destruction across reloads. Reset Island restores booths. No shopping or inventory system is implied.
+- Render local snow with one GPU point field of 3,400 flakes, rising to 5,200 during snow flurries and rainstorms. Vary drift with wind, wrap trajectories, soften edges, fade near the eyes and replace ordinary sky precipitation within 30 m of the village. Flakes ignore controller rays.
+- Use world-space terrain UVs and a 1,536-square single-channel bootprint mask spanning 56 m. On grounded snow within 27 m, alternate feet at 0.55 m intervals with 0.106 m lateral offsets. Skip glides, airborne segments and jumps over 1 m per frame. Within 70 m, fresh snow fills prints over about a minute and accumulates over 100 seconds, 2.5 times faster in flurries and rainstorms. Visually raise snow by up to 5.9 cm on terrain and 7.5 cm on market roofs. Preserve terrain physics and saved coordinates. Keep snow state local through chunk rebuilds and clear on reload or world change.
+- Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A builder placement stops the run. Releasing him from the Gravity Gun returns him to (6, 166.4), grounds and uprights him, and resumes the run immediately. Keep moved and destroyed states across reloads.
+- Follow the shared closed Catmull-Rom route around the cottages and through the market at 3.15 m/s using Unix time. Use the moving position for blast distances. Clear procedural trees along the route, follow terrain, articulate knees and feet at 1.7 strides per second, suspend during VR manipulation and hide the running model beyond 75 m from the village centre.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
-- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island.
+- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island. Santa Claus is a sculpted `santa_claus` character with velvet, fur, leather, spectacles, a layered beard and a toy sack. Existing `custom_composite` objects named Santa Claus keep their id, position and rotation and upgrade to `santa_claus` on load.
 - Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
-- Stable object ids: `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
+- Stable object ids: `xmas-grey`, `xmas-market-0…3`, `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
 
 ### Grounding invariant
 
@@ -314,15 +346,38 @@ player.y = groundY(player.x, player.z)   // standOnGround
 
 The expanded jump map shows landmass, water, downhill water paths, landmarks, and the player marker. Click teleports. Views: Satellite, Terrain, Street. Zoom and Center controls. On high-DPR phones the map must draw land and water, not a solid blue canvas.
 
+### Christmas Café Island
+
+- In the Starter Island preset, form a separate snow island centred at (112, 158) with a 46 m outer radius, a gently rolling rim and a level village plateau. Keep water between it and the existing Christmas Island. Place the `holly-lane` landmark at (112, 138) looking toward +Z.
+- Install 56 independent objects with stable IDs once per island save. Preserve existing object positions and respect portal transfers, later deletions, movement and damage. The landmark records installation. The nine designs belong to the shared Holly Lane department and remain available in other presets.
+- Compose the arrival around two garlanded picket fences, bows, snow banks, low lanterns, warm light pools and winding wheel tracks. Put the café on the left, with a walkable entrance, a sign, divided windows, a counter, an espresso machine, shelves and seating. Add a star-topped spruce and parcels, porch houses, inns, a chapel with a steeple, and snow-laden deciduous trees wrapped in lights.
+- Share indexed mesh buffers across copies. Use warm vertex lighting, luminous panes, animated point lights rendered as sprites, reduced geometry beyond 23 m, and a 52 m visibility limit. Keep snow footprints separate from the original village. Avoid random vegetation in the street.
+- Both Worlds menus jump to the entrance, opening Starter Island first when needed. Apply blue hour based on local solar elevation, snow flurries and desktop first person. The normal clock and weather controls remain available.
+
 ### Multi-world manager
+
+**Spawn portals and travel**
+
+- Both desktop Worlds and VR Y → Worlds offer direct Starter Island, Christmas Café Island and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
+- During the first upgrade of each Starter Island and Object Mall save, add a `spawn-portal` landmark three metres along each positive X and Z axis from spawn. Move only obstructing objects to clear, dry ground with the same terrain-relative elevation. Preserve IDs, rotations, damage and unrelated placements. Keep generated vegetation off the approach. The landmark records that migration is complete.
+- Draw a two-sided, brass-trimmed arch with a glowing animated surface and destination label. Teal leads to the mall and gold to the island. Use a 45-degree yaw, a 2.16 m wide passage and a 0.96 m deep trigger. Every player can activate it. Arm outside the door, suppress repeated requests and let the straight aisle bypass the trigger.
+- Render a live 320 × 544 view of the opposite spawn inside the arch. Resolve the owner’s actual saved destination with the same selection logic as travel. For solo players use the cached destination when present, otherwise the built-in preset. Load scene data on approach. Never open the save or change the active world to preview it.
+- Share the real arcade, landscape, ocean, vegetation and object builders. Render nearby intact props, animated models and current lighting in a separate scene. Use a head-relative off-axis camera from either side, a single texture for both eyes, an 18 m cutoff and caps of 18 updates per second in XR and 30 on desktop. Restore the prior render target and XR flag even on errors. Keep the animated rim, fallback surface and trigger independent of preview availability. Release preview resources on arrival.
+- When a player enters the doorway in XR, capture each Gravity gun’s held ID, pivot offset from the player and rotation. Rotate both the pose and the grip offset into the destination heading. Preserve the original hand and reach. Pause grip simulation during travel, clear stale throw velocity, then reattach before processing trigger release. A release in transit falls on the destination side. Ordinary menu travel does not transport objects.
+- Accept at most two unique grips on travel to the opposite preset. For shared travel resolve the objects from server state, promote procedural vegetation, remove world-local anchors and preserve identity, scale, health, parts and edits. Validate the entire transfer in a staged world before writing both saves together and announcing arrival. Reject stale movement writes. Store absent IDs in optional schema-1 `portalAway` so vegetation, exhibits and village structures are not regenerated. Clear those markers on return. Render transferred village decor with its corresponding catalogue model and authored yaw.
+- Position players at spawn before building destination chunks, reset the floating origin, clear transient movement and debris, and compensate for the tracked headset offset. Close the VR menu and clear teleport and jump state. Handle HTTP, WebSocket and polling arrivals consistently. Discard stale poll responses and keep the selected template.
+
+Open the desktop dialog immediately. Visitors see all three shortcuts without requesting the private gallery. Dispatch VR travel before checking builder permissions. Next World alternates between presets for non-owners and opens the opposite preset when the owner has only one saved world. Report failed travel in the dialog or VR menu.
+
+For visitors and co-builders, or if the owner travel request returns 401 or 403, switch destinations in a tab-local pair of scenes. Start from the visible scene and load missing built-in presets from an isolated memory store. Keep local placements, damage and grip transfers across visits. Stop shared sync, pose updates and world writes during solo travel. Reload discards solo changes and rejoins the shared session.
 
 Owner-only library actions: create, open, close, rename, duplicate, delete. Close World saves a screenshot thumbnail and returns to the manager.
 
-World cards show name, preset, updated time, object count, and thumbnail. Selecting a card shows an interactive 3D preview of that saved world without switching the live session until Open.
+World cards show name, preset, updated time, object count, and thumbnail. Selecting the card image previews the saved world. Owners can click its name or Open to enter.
 
 Thumbnails are `data:image/(jpeg|png|webp);base64,...`, stored up to 180,000 characters.
 
-Presets offered at create time: Starter Island, Archipelago, Alpine Valley, Calm Ocean.
+Presets offered at create time: Starter Island, Archipelago, Alpine Valley, Calm Ocean, Object Mall.
 
 MCP mirrors list/create/open/close/delete. Rename and duplicate are HTTP owner actions.
 
@@ -363,9 +418,9 @@ timeZone America/Toronto
 - Weather states: `clear`, `partly_cloudy`, `overcast`, `misty_fog`, `light_rain`, `rainstorm`, `snow_flurry`. Legacy names `fog`, `rain`, and `snow` normalize into those states.
 - Start weights: clear 0.22, partly cloudy 0.24, overcast 0.14, misty fog 0.10, light rain 0.12, rainstorm 0.08, snow flurry 0.10.
 - Transitions only move to adjacent states. Blend lasts `45 + random()*30` seconds. Time between changes is `180 + random()*180` seconds.
-- Rain: 700 segments. Snow: 500 points. Storm lightning every `12 + random()*13` seconds.
+- Rain: 700 segments. Snow: 500 points. While rain is visible, pick an active cloud for a branching blue-white lightning bolt. Fade the bolt, clouds, sky and terrain lighting together. Use one reusable additive mesh. The first strike occurs after 5–13 seconds in rainstorms or 12–20 seconds in light rain. Subsequent strikes occur every 12–25 seconds or 35–70 seconds respectively. Cancel lightning when rain stops or local snow replaces rain.
 - Fog density and sky palette follow time of day and weather.
-- HUD sky badge (desktop/mobile, not while presenting XR): moon/sunrise/sun icon, `HH:MM`, weather label.
+- HUD sky badge (desktop/mobile, not while presenting XR): gold clock with `HH:MM` and blue cloud with weather label. On desktop and all VR menu pages, activating the clock or time jumps ahead 1–23 in-game hours modulo 24. Activating the cloud or weather label immediately selects one of the other six conditions and schedules the next natural transition in 180–360 seconds. Change only the chosen value in the current client session. Visitors can use both controls.
 - Server environment stores `timeOfDay`, `sunElevation`, `weather`, `skyPreset`, `atmosphereEpoch`. Clients adopt a newer server epoch so MCP weather changes apply live.
 - Default stored environment before the live clock runs: `timeOfDay 10.5`, `sunElevation 48`, `weather clear`, `skyPreset alpine-morning`.
 
@@ -411,7 +466,7 @@ Teleport landing places the rig so the headset, not the rig origin, arrives on t
 
 Render official Quest controller models from `XRControllerModelFactory` on each grip. Do not add rectangular prism or box meshes that cover the controllers.
 
-Each controller has a laser line to 6 m: left `0x7dffd2`, right `0xffe08a`, opacity 0.85, depth test off. A ground/object reticle is a ring `0.08–0.12`. Selection highlight color `0x8fe0c2`.
+Each controller has a laser line to 6 m: left `0x7dffd2`, right `0xffe08a`, opacity 0.85, depth test off. A ground/object reticle is a ring `0.08–0.12`. Keep selection IDs for editing without drawing a selection box.
 
 Gamepad indices:
 
@@ -427,7 +482,36 @@ Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. D
 
 Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= ground + 0.08`.
 
-Trigger selects. Squeeze grabs. Grab distance caps at 2.2 m (default reach 2.4). Throw when release speed squared `> 0.01`, force `max(12, speed * 8)`. A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Haptics pulse `0.35` for 30 ms.
+Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
+
+With Gravity equipped or the default bare-hand interact binding, either trigger holds a world object, independent of its mass or legacy grabbable flag. Preserve the hit distance and the pivot offset from the contact point. Gravity adds a 0.3048 m vertical lift. Keep the reach fixed until manual adjustment and damp changes at 13/s. The carrying stick adjusts reach by up to 6 m/s within 0.1–14 m. If bound to move, keep walking available and adjust reach only while the stick is clicked. Clamp to terrain. On gentle release, start a zero-velocity fall at 9.81 m/s². Use the rotated lower bounds to estimate ground clearance. Save world position and quaternion on landing without applying throw damage. Store builder changes through /api/objects/move and visitor changes locally. Do not show a placement cylinder or transporter column around the object when it is put down.
+
+When both guns are Gravity and only one holds an object, squeezing the free grip captures its starting wrist orientation and the object’s current rotation. Apply the wrist’s world-space quaternion delta to that rotation until the grip releases. Support repeated turns with either hand. Preserve the model’s authored rotation, including Christmas cottages and stalls. Rotate structural hit tests into the saved frame. During pickup and rotation each engaged gun connects to the object with three animated, translucent teal tendrils instead of the aim ray. An unused grip still interacts with doors and switches.
+
+Filter tracking-space hand velocity with a 0.45 blend. Compare with the velocity of a point 0.65 m along the controller ray and hold the faster sample for up to 90 ms to capture wrist flicks. At 1.15 m/s or above, release throws along the rig-rotated velocity scaled by 3.5, capped at 24 m/s. The carrying hand’s grip during pickup launches along aim at 16 m/s or 24 m/s with Gravity. Simulate locally under 9.81 m/s² gravity. Sweep the moving centre against scene meshes and substep terrain contact at up to 1/120 s per step. Use rotated bounds, terrain normals, restitution, tangential friction and damped spin. Let a throw skid and tumble, settling onto a face. Commit the final pivot and rotation. Never apply impact damage to the carried object. Only a struck target can receive throw force above 2 m/s (speed × 5, capped at 160). Peers receive committed changes. Terrain, water, avatars and effects are outside the world-object system.
+
+A fast swing (speed `> 2.4`, hit within 1.1 m, cooldown 280 ms) punches with force 18. Menu and rotation feedback use a 0.35 pulse for 30 ms.
+
+The Torch has a tapered wooden handle, brass and iron bands, a glowing core, 24 animated flame and spark particles and a warm, shadowless point light with 8 m range and flicker around 10 candela. Keep the flame upright as the controller turns. Light automatically in either or both hands until switched or unequipped. The index trigger pivots the shaft forward along local −Z and extends a telescoping sleeve by up to 0.98 m over 160 ms. A quick tap completes a stroke. Hold to maintain reach, then retract on release. Keep the light and flame attached to the tip. Opening a menu cancels extension and selecting a hand cannot trigger ignition.
+
+Stop at the nearest ray hit including terrain, limiting contact to 1.42 m. Also check 22 cm vertically above the extended flame for undersides. Ignite on new contact only. Allow a sweep to ignite successive targets. A resting Torch emits light without contact damage.
+
+Build the four gun models in `src/client/weaponModels.ts` along local −Z. Merge vertex-coloured parts by rigid assembly. Share geometry between hands and keep transforms independent. Each visible model uses at most ten meshes and fewer than 5,000 triangles. Include ribbed grips, machined collars, vents and a rear dial with luminous markings and a moving needle.
+
+- Gravity opens three hinged claws to meet the tendrils at 44 mm radius, 365 mm forward. Spin the collar faster while carrying or assisting rotation.
+- Pulse cycles its top slide over 195 ms. Igniter spins and retracts a brass heat shield around the glowing core, with a 260 ms spin decay.
+- The Rocket Launcher retracts its three-tube drum by up to 29 mm, indexes by 120 degrees and seats it over the same 500 ms as its firing cooldown. A blocked shot does not restart the cycle.
+- Animate child assemblies independently of recoil and preserve the controller ray.
+
+Each hand independently animates the weapon model with a critically damped spring. Move it back and pitch its muzzle up while preserving tracked poses, aim, hit tests and projectile paths. Limit rapid kicks to 125% travel and reset when hidden, disconnected, changing worlds or leaving XR. Use one vibration per successful action on the corresponding controller, with dual-rumble fallback. Suppress feedback for shots blocked by reload.
+
+| Action | Travel (mm) | Pitch (rad) | Spring rate (/s) | Vibration | Duration (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gravity pickup | 8 | 0.012 | 35 | 0.35 | 45 |
+| Object launch | 46 | 0.101 | 23 | 0.80 | 85 |
+| Pulse | 32 | 0.075 | 34 | 0.62 | 42 |
+| Igniter | 14 | 0.028 | 20 | 0.40 | 115 |
+| Rocket shot | 65 | 0.145 | 18 | 0.95 | 135 |
 
 Hand tracking is optional. Pinch/select on a hand uses the same select path as the trigger. Controller gameplay does not depend on hand meshes.
 
@@ -452,7 +536,7 @@ Show an in-VR instruction overlay for 8 seconds:
 
 - Left stick walk · Right stick turn
 - Hold A to aim teleport, release to go
-- Trigger interact · Y opens menu
+- Trigger grab/fire · Y menu
 
 ### Right A parabolic teleport
 
@@ -473,7 +557,7 @@ Arc:
 
 Default binding: left `y_button` (`buttons[5]`) = `toggle_menu`.
 
-The menu is a `2.1 × 2.01` metre plane with a `1024 × 980` canvas, parented to the scene. It displays the live app version. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
+The menu is a `2.1 × 2.29` metre plane with a `1024 × 1120` canvas, parented to the scene. Every page has a title bar with interactive clock and cloud controls showing location, in-game HH:MM, weather and version. Use the player’s world coordinates, terrain height, active preset and island masks to distinguish Starter Island, Christmas Island, Outer Islets and Open Water. Use preset names for other regions. While open, check the displayed values every 250 ms and redraw on change. Hit-test the title bar at Y 15–69, time X 363–543 and weather X 553–847. Highlight on hover. Right trigger updates the sky without firing, navigating or closing the menu. Grid buttons start at canvas Y 78, with height 58 and gap 8. Use the same dimensions for UV selection. On opening, compute the headset-local forward offset `(0, 0, -3)`, rotate by the XR camera quaternion, add the camera position, and convert through `xrRig.localToWorld`. Store the anchor in world coordinates by adding the floating origin on X/Z. Face the headset at opening using `menuFaceAngles` and rotation order `YXZ`. Keep position and orientation fixed until closed; subtract the current floating origin when rendering. Y toggles visibility.
 
 WebXR `ArrayCamera` from `renderer.xr.getCamera()` has `parent === null`. Never call `updateMatrixWorld(true)` or `getWorldDirection()` on that camera. Those calls rebuild `matrixWorld` from local pose only, drop the rig transform, and aim the menu or the look vector at the wrong place. The same rule applies to pose forward: rotate `(0, 0, -1)` by `xrCam.quaternion`, then by `xrRig.quaternion`.
 
@@ -481,8 +565,16 @@ Selection:
 
 - Right-controller laser ray hits the menu; use the hit UV to identify the command.
 - Hover draws a gold cursor sphere radius `0.012`.
-- Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. Exit VR must be available to visitors as well as builders.
-- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise, Lower, Smooth, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Exit VR, Worlds.
+- Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching the shared world.
+- Choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows one line naming the control. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. Re-ground only objects inside the brush radius. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
+- Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons.
+- Wireframe toggles `Wireframe: Off` and `Wireframe: On` on the VR menu and desktop top bar. When on, terrain, buildings, props, trees and characters render as wireframe with texture maps detached. The VR menu and tool hint stay textured and readable. Newly rebuilt chunks and spawned objects follow the current wireframe state. Turning it off restores the saved materials and maps.
+- Every `village-grey` alien uses its own opaque materials. A newly spawned or Mall-cloned alien starts running immediately and resumes running as soon as the Gravity Gun puts it down. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
+- Every running alien looks ahead and steers around nearby buildings, trees, rocks, props, characters, and other aliens using cached collision footprints. Contact pushes the alien outside the obstacle and reflects its heading with a short bounce. If the alien is wedged, an escape nudge frees it and the run continues. Footprints refresh when objects move, spawn, or disappear.
+- Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
+- Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
+- In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
+- Weapons opens Gravity, Pulse, Igniter, Rocket Launcher, Torch, Unequip, Back and Exit VR. Choose Left or Right to replace or clear just that hand and close the menu. Render the selected model along the controller ray. Pulse fires a 65-force blast and Igniter fires 48 heat once per trigger press. Show blue Pulse and orange Igniter beams with bright cores, travelling spiral filaments and endpoint flares fixed to the shot path for 180 ms. Expand a fading impact ring over 280 ms. Hold grip first to use pickup with any shooter. Each app launch or page reload equips Gravity in both hands. Equipment changes last for the current page session.
 - Footer lists the live binding summary.
 
 The menu must face the eyes at opening when the rig is far from the origin and rotated, including a test pose such as rig `(-74, 7.8, 32)`, yaw `1.2`.
@@ -546,7 +638,9 @@ Each browser keeps a `clientId` in `sessionStorage` key `qxr-client`. Pose posts
 
 ### Audio
 
-Spatial audio master gain `0.18`. Wind noise lowpassed at 420 Hz. Water bandpassed at 900 Hz near flow. Interaction pings. Listener follows the player. Mute toggles master gain to 0.
+Use one mono crackle.mp3 loop for four independent hearth sources and two quieter handheld sources. Stagger playback offsets and rates, follow world position at 20 Hz, fade distant fires between 15 and 22 m and stop on removal, mute or unequip.
+
+Spatial audio master gain `0.18`. Wind noise lowpassed at 420 Hz. Water bandpassed at 900 Hz near flow. Interaction pings. Listener follows the player. Mute toggles master gain to 0. Unlock audio on VR and MR entry. Preload six mono MP3 effects for Gravity, Pulse, Igniter, launches, rocket impacts and destruction. Spatialize from world coordinates using headset yaw and height, cap playback at 12 simultaneous effects and play break sounds on new support damage or destruction within the same world.
 
 ### Playing Mode interactions
 
@@ -555,6 +649,14 @@ Doors, switches, lanterns, and crates respond in Playing Mode. Builder tools sta
 ---
 
 ## 8. Objects, composites, transporter, physics
+
+### Object Mall and shared designs
+
+- Owner actions **Worlds → Visit Object Mall** and **Y → Worlds → Object Mall** open a saved mall or create one with preset `object-mall`. Preserve existing worlds. Use the saved row's ID and name on open, clear cross-world undo/redo on switch and move the XR rig to the spawn. VR Next World cycles saved IDs in stable order.
+- Use a level 5 m terrain base, spawn at (0, 5, 8), and omit procedural vegetation. Build a glass-roofed arcade with instanced framing, luminous inlays, department signs, Street map landmarks and two labelled display bays per row at 9 m intervals. The first row is at Z=15. Use the same layout for signs and initial placements. Keep scenery separate from destructible exhibits. Hide exhibits beyond 52 m.
+- Use schema 1. Keep object transforms, health, damage, poses and IDs local to each instance. Add missing templates after starter migrations. On create, open or catalog import, merge missing registered designs and valid composite recipes from other saved worlds up to the existing template limit. Preserve existing IDs on conflict. Hash normalized parts to deduplicate recipes. Store optional validated `AssetTemplate.parts` and render them with the composite builder. Exclude the empty `custom_composite` builder from placement lists. Restock missing exhibit IDs on open except for objects marked away, preserving moved and damaged exhibits.
+- Share 49 built-in designs across Plants, Animals, Intelligent Beings, Tools & Lights, Weapons, Buildings, Market, Props and Holly Lane. Include the festive fir, Bramble, Holly, Pip, Rowan, the Grey, the dragon, four market workers, four staffed stalls, five distinct chalets, the hearth, village lamp, vegetation, rowboat, devices on stands and ordinary props. Use independent model transforms. Village patrol, chimney smoke and weather remain location-specific. Keep working hand equipment in Weapons. Add Custom Designs when available.
+- Select an exhibit or sign in Building mode, or use the right trigger with Select in VR. Keep the template selected across world switches. Place creates a fresh instance using the selected design. Also expose grouped desktop templates and Y → Worlds → Browse Designs → department with paged items in every world. Reuse the existing builder permissions.
 
 ### Templates
 
@@ -597,9 +699,15 @@ When a new object appears after the world is ready, play a 1400 ms transporter m
 - 28 orbiting motes
 - original materials become transparent, opacity about `0.08`, emissive `#7fe7ff`, then blend back to the saved material state
 
-Do not replay the effect for objects that were already in the scene.
+Do not replay the effect for objects that were already in the scene. Putting an object down with the Gravity Gun, including a tree, rock, or plant promoted from an instance, keeps the object visible with no transporter cylinder around it.
 
 ### Unified physics and destruction
+
+#### Rockets and support failure
+
+Rocket Launcher fires one straight rocket per trigger press with an independent 500 ms cooldown per hand. Reuse idle projectiles and allocate on demand without a fixed count or waiting for previous impacts. Move at 32 m/s for up to 3 s. Sweep the travelled segment against object meshes and sample terrain at intervals of at most 12 cm. Render a metal shell, hot engine and flickering tapered exhaust. At first contact, show a flash, expanding shockwave, ten rising smoke puffs and 32 fading sparks locally. Cancel on XR exit or world change. The writer sends the impact point in world coordinates, worldId, direct target and up to 512 procedural instance IDs. The server checks the active world and applies one undoable blast with peak force 82 on direct hits and linear falloff to zero at 7 m for surrounding objects. Include nearby procedural vegetation in destruction, undo and redo.
+
+Cabins, village cottages, market stalls and docks have four corner supports. Store missing corners in the optional schema-1 props.brokenPosts bitmask (bits 0–3 ordered by negative then positive local Z, then negative and positive X within each row). A hit with at least 9 damage within 0.38 m of a post breaks it. Rockets test a 3.45 m radius against the post segments. Losing both posts on any edge causes collapse. Two opposite corners can still support the frame. Ordinary HP depletion can also destroy it. Show wall courses, roofing and decking falling toward the failed edge under gravity, with damped bounce and spin. Limit temporary fragments to 144 and clear after six seconds. Restore clears support damage.
 
 Every world object, including composites, cottages, trees, rocks, and Christmas decor, receives a physics body:
 
@@ -607,15 +715,15 @@ Every world object, including composites, cottages, trees, rocks, and Christmas 
 - HP: building 86, tree 42, stone 64, metal 36, otherwise 22
 - mass: building 48, tree 28, stone 22, otherwise 8
 - flammable if wood or organic
-- grabbable if not a building or tree and mass `<= 24`
+- legacy grabbable flag (ignored for VR pickup) if not a building or tree and mass `<= 24`
 
-Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crush`.
+Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crush` and internal Torch actions `torch`, `burnout`.
 
 Client interact forces: Strike 14, Slash 22, Ignite 18, Blast 48.
 
-Destruction spawns debris (8 or 10 pieces). Client debris cap 180. Debris sleep below speed `0.08` for `0.4` s. Debris faster than 4 can crush neighbors. Destroyed trees chain within radius 6; other objects within 3.2. Vegetation hits use ids `veg:x,z` and a destroyed-vegetation set.
+Destruction spawns debris (8 or 10 pieces). Client debris cap 180. Debris sleep below speed `0.08` for `0.4` s. Debris faster than 4 can crush neighbors. Destroyed trees chain within radius 6; other objects within 3.2. Procedural instances use `veg:kind:x,z` with one decimal place and a destroyed-vegetation set. Respect legacy `veg:x,z` tree exclusions. On first move promote the instance to a world object with that ID and suppress its procedural source. Village lamps, cottages with smoke, fires and the tree use saved positions and destruction state.
 
-Heat can set `burning` and show a flame. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
+Heat can ignite flammable materials. Torch contact takes 25% of remaining HP regardless of material and saves a contact offset and a four-second deadline. Promote procedural instances on ignition. Animate a growing fire at the offset with spatial crackling, outside raycast targets. The active builder client requests burnout at expiry, including overdue burns on reload. The server checks that the object is still burning and the deadline has passed before destroying it. Visitor ignitions and burnout stay local. Repair clears pending fires. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
 
 Decor marked `props.decor` and destroyed objects are omitted from the solid mesh pass as appropriate, while debris remains visible.
 
@@ -805,7 +913,10 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | POST | `/api/snapshots`, `/api/snapshots/restore` | writer | snapshots |
 | POST | `/api/undo`, `/api/redo` | writer | history |
 | POST | `/api/landmarks` | writer | landmarks |
-| POST | `/api/physics/force`, `/api/physics/restore` | writer | physics |
+| POST | `/api/physics/force`, `/api/physics/explode`, `/api/physics/restore` | writer | physics |
+| GET | `/api/play/preset?destination=…` | public | Generated Starter Island or Object Mall only, independent of saved worlds |
+| GET | `/api/play/preset?destination=…&saved=1` | owner | Saved portal destination without build requests, or the generated preset on first visit |
+| POST | `/api/worlds/travel` | owner | Open or create Starter Island or Object Mall using `from`, `destination` and optional `carry` entries with ID, offset and quaternion |
 | POST | `/api/worlds/thumbnail` | writer | thumbnail |
 | POST | `/api/worlds`, `/open`, `/close`, `/rename`, `/duplicate`, `/delete` | owner | library |
 | GET/POST/DELETE | `/api/invites` | owner | mint, list, revoke |
@@ -856,6 +967,8 @@ Owner share links can mint visitor or cobuilder invites. A random first visitor 
 - `player_presence`
 
 Published hosting must use Postgres. The app filesystem is ephemeral.
+
+The v0.5.50 upgrade marks the original Starter Island save with optional schema-1 `christmasRepair50`. On first migration or catalog import, repair damage inside the Christmas Island terrain mask even when another world is active. Restore maximum health, clear burning, torch timers, lean and broken posts, and remove destroyed vegetation IDs within the mask. Retain positions, rotations, portal transfers, other islands and other saves. Apply the same one-time cleanup to visitor damage in session storage, using moved positions when present. Subsequent damage must survive reload.
 
 Hydrate order: restore `main`, then `access`, then `catalog`. If catalog import fails, synthesize a catalog from `main` or `starter-island`. If hydrate cannot restore a world, migrate a fresh starter island and persist it. Then repair the starter island preset, Christmas decor, physics props, and VR config.
 
@@ -936,19 +1049,22 @@ The rebuild is complete only when all of the following are true:
 4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights.
 5. Quest controllers appear as controller models, with no covering boxes.
 6. Left stick walks in the pushed direction relative to gaze. Right stick snap-turns. Hold right A to aim a farther arc by tilting up; release to land on the ground.
-7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR.
+7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR. Check visitor equipment and Grid Snap, denied visitor Undo with visible feedback, and builder Place on terrain after closing the menu.
 8. MCP VR rebinding changes controls in the headset without reload.
 9. An unsigned Quest browser pose makes `get_player_pose` return `connected: true` with world position and forward. Spawn-in-front uses that pose.
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
-12. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
-13. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload. Check event-only taps, analog pickup, one activation per combined trigger press, one rocket, kick and drum cycle per accepted trigger press, overlapping flights and the 500 ms cooldown, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, one-foot lift at the original reach, damage-free drops and throws, skidding and tumbling and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
+13. Visit Christmas Café Island through both menus. Verify the entrance faces the café, the snowy route stays dry, the older island remains separate, all nine designs appear in the mall and edits survive revisits. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
-16. Typecheck, tests, and production build pass.
+16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
+17. Verify Torch strokes with either hand, contact at short range and under an overhang, retraction, idle safety, continued burning after release and cancellation on restoration. Check the live menu header after changing islands, time and weather. Confirm buttons, including Exit VR, still align with their hit regions.
+18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional lightning that stops when the weather clears.
+19. Typecheck, tests, and production build pass.
 
 ---
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.30`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.63`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

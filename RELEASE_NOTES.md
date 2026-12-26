@@ -1,5 +1,167 @@
 # Release Notes
 
+## v0.5.63 — 2026-12-26
+
+- Running aliens, including the Christmas Island runner and any newly spawned or Mall-cloned alien, steer around nearby buildings, trees, rocks, props, characters, and other aliens.
+- If an alien still touches an object, the contact is pushed apart immediately and the alien bounces off along the collision normal, then keeps running. A short escape nudge frees an alien wedged between objects.
+- Obstacle footprints are cached and refresh when objects move, spawn, or disappear, so the check stays light on Quest 3.
+
+## v0.5.62 — 2026-12-26
+
+- Santa Claus is now a sculpted character with a velvet suit, fur trim, leather belt and boots, spectacles, a layered beard, and a toy sack. He breathes, looks around, and waves, and he uses the same grab and destruction physics as the other figures.
+- The existing Starter Island Santa keeps his place and rotation and upgrades in place on reload. `santa_claus` is also in the catalog, Object Mall, and MCP spawn list.
+- Wireframe: Off / On is on the VR menu and desktop top bar. When on, world geometry draws as clean wireframe without textures, and the VR menu stays readable.
+- Newly added or Mall-cloned grey aliens render solid and start running. Putting one down with the Gravity Gun resumes the run immediately.
+
+## v0.5.61 — 2026-12-25
+
+- VR Save and Load work for unsigned Quest sessions by keeping slots on the device when the shared world is read-only. Save and Load status now sits in its own banner and no longer covers the help line under the buttons.
+- Headlamp: Off / On is on the VR menu and desktop top bar. When on, a forward beam lights the world ahead of the headset or camera.
+- Grabbing an Object Mall display takes a copy and leaves the original on its stand. The copy can be carried through the portal.
+- Object Mall VR skips terrain chunks, exhibit shadows, distant exhibit animation, and heavy portal-preview animation so the aisle stays smoother on Quest 3.
+
+## v0.5.60 — 2026-12-25
+
+- Carve now only cuts or fills the terrain surface under the pointer. Deep cuts, slopes, and hills no longer spawn tunnel cylinders.
+- Pushing the right stick while holding the trigger carves deeper. Pulling the stick back fills the cut. Desktop click carves and Shift+click fills. Existing saved tunnel meshes are cleared.
+
+## v0.5.59 — 2026-12-25
+
+- Visit Christmas Café Island from Worlds on desktop or Quest. Arrive at dusk in falling snow, facing Holly Lane. Christmas Island remains a separate destination.
+- Explore the furnished café, the winding lane, illuminated trees, decorated fences, porch houses and chapel. Footprints fade as snow settles.
+- Reuse nine new designs in any world through the Holly Lane department. Existing Starter Island saves receive the village once, with later edits preserved.
+
+## v0.5.58 — 2026-12-25
+
+- Raise/Lower and Carve no longer rebuild every terrain chunk or send a sculpt request on every stick tick. The stroke updates only the dirty chunk buffers in place and saves once when the trigger is released.
+- Terrain chunks keep current bounds and stay visible at the edge of the Quest view, which also stops the black reprojection triangles that appeared when sculpting dropped the frame rate.
+
+## v0.5.57 — 2026-12-25
+
+- Smooth is now Carve. On open ground, carving cuts valleys and river beds, and water fills cuts below sea level. Aiming into a hillside cuts a walkable tunnel with a roof, rocky interior, and openings at each end. Pulling back fills the cut or shrinks the tunnel.
+- In VR, Carve works like Raise/Lower: hold the right trigger and push the right stick to carve, or pull it back to fill. The trigger alone does not carve. On desktop, click to carve and Shift+click to fill.
+
+## v0.5.56 — 2026-12-25
+
+- Ocean water stays blue around the island. The orange wash came from a warm sky color mixed into the water at glancing angles. Sun and moon highlights stay local.
+- The Raise tool is now Raise/Lower. In VR, hold the right trigger and push or pull the right stick to raise or lower the pointed ground. The trigger alone does not sculpt.
+
+## v0.5.55 — 2026-12-25
+
+- VR pointer rays stop at the menu, an object, or the terrain, with a small hit dot at the endpoint.
+- Raise, Lower, Smooth, Place, Paint, Water, Duplicate, and Delete apply immediately in the scene, including unsigned Quest sessions, and the terrain mesh rebuilds as soon as a chunk changes. Raise also follows the right stick: push forward to raise, pull back to lower, or pull the trigger to raise a step.
+
+## v0.5.54 — 2026-12-25
+
+- Building tools now apply on the ground even when the VR ray crosses an object, either bare trigger can use them, and choosing a tool closes the menu. Desktop tool buttons switch to Building, refresh the world immediately, and report what changed.
+- The VR menu, wrist hint, and desktop builder panel show one line naming the control for the active building tool.
+
+## v0.5.53 — 2026-12-25
+
+- Saving shows a confirmation toast and a short sound. Used Save Slots are highlighted and show the saved date and time, including immediately after a save, on both the VR menu and the desktop builder panel.
+- Releasing the Christmas Island grey alien from the Gravity Gun returns him to his patrol anchor, upright and grounded, and he resumes running immediately.
+- Putting an object down with the Gravity Gun no longer shows the transporter cylinder around it.
+
+## v0.5.52 — 2026-12-25
+
+- Save and Load are on the VR menu and the desktop builder panel. Save can use a typed name, a timestamp, or Slot 1–3. Load lists saves newest first and restores the world, including object positions and damage.
+- Portal travel, world load, and physics setup were checked for a bug that destroyed every Christmas Island object at once. No such path was found; a round trip leaves those objects intact.
+
+## v0.5.51 — 2026-12-25
+
+- Published hosting now serves every nested `/api/<group>/<action>` route, including portal travel, Object Mall presets, world actions, object edits, terrain tools, physics, and snapshot restore.
+- Each nested route has an explicit gateway file and a rewrite to a single-level handler, matching the live revision route.
+
+## v0.5.50 — 2026-12-25
+
+- Look through either portal to see the opposite spawn. The view shifts with your head or desktop camera. Both doors stay usable while the view loads.
+- Repair old damage on Christmas Island once, including destroyed objects, vegetation, fires caused by weapons and broken structural supports. The upgrade preserves placements, objects carried away and damage on other islands. New damage still persists under the usual save rules.
+
+## v0.5.49 — 2026-12-25
+
+- Everyone can walk through the spawn portals and select Starter Island or Object Mall in VR and desktop Worlds. The desktop dialog opens immediately, even without saved-world access. Owners can click a saved world’s name to enter it.
+- Visitors and co-builders travel in their own tab. Gravity gun cargo follows through the portal, and live updates cannot pull players back. Reload to rejoin the shared world. Owners retain shared travel and save management.
+- Show travel errors in the VR menu or desktop dialog. Next World can open a second destination when only one world exists.
+
+## v0.5.48 — 2026-12-24
+
+- Carry one object in each Gravity gun through the portal between Starter Island and the Object Mall. Each object stays in its original hand with the same reach and relative orientation. Release during loading to drop it on arrival.
+- Walking remains available while carrying. Click and hold the movement stick while tilting it to adjust that hand’s reach.
+- Travel moves the original objects between saves. Mall displays, village decorations and procedural plants stay gone from their old locations until returned. Menu travel continues to switch worlds without carrying objects.
+
+## v0.5.47 — 2026-12-24
+
+- Walk through a glowing portal near spawn to travel between Starter Island and the Object Mall. The game moves obstructing objects aside once and keeps procedural vegetation off the path.
+- Choose either destination directly from Worlds on desktop, mobile or Quest. The active world's card also offers Return to spawn.
+- Build the destination terrain at the correct spawn, account for room-scale headset position, close the VR menu on arrival and ignore stale responses during travel. Existing saves retain their identities and edits.
+
+## v0.5.46 — 2026-12-24
+
+- Visit the new Object Mall from Worlds on desktop or in VR. Browse 40 built-in designs and saved custom builds by department. Select a display or sign and place independent copies in any world. VR also offers Worlds → Browse Designs.
+- Gravity lifts objects one foot at their original reach. Drop from any height or throw to bounce, skid and tumble. Landings preserve the object's health and save its resting pose. Fast throws can damage other targets.
+- Each Rocket Launcher trigger press fires one rocket. Fire again after half a second while earlier rockets are still flying. Projectile storage grows as needed.
+- Corrected saved-world identity, hosted catalog imports and VR world cycling. Switching worlds clears undo and redo so edits cannot spill into another save.
+
+## v0.5.45 — 2026-12-24
+
+Select the clock or cloud on the desktop display or VR menu to randomize your local time or weather independently. Light rain and storms now produce branching lightning with a brief glow across the sky and landscape.
+
+## v0.5.44 — 2026-12-24
+
+Pull the Torch trigger to extend the flame. Sweep it across objects to ignite them, then release to retract. Burning objects crackle and break apart after about four seconds. The VR menu now shows your island or region, game time, weather and version above the buttons on every page.
+
+## v0.5.43 — 2026-12-24
+
+A grey alien in a Santa hat runs through the Christmas Island market and around the cottages. The four hearths now crackle in spatial audio. Choose **Y → Weapons → Torch → Left or Right** for an always-lit handheld flame that lights nearby terrain and objects at night.
+
+## v0.5.42 — 2026-12-24
+
+All four weapons have new models with illuminated dials and moving parts. Gravity opens its claws and spins its collar during pickup and two-handed rotation. Pulse cycles a slide, Igniter spins a vented heat shield, and the launcher indexes its three tubes during reload.
+
+## v0.5.41 — 2026-12-24
+
+Weapons now kick back and settle independently in each hand. Gravity pickups, object launches, Pulse, Igniter and rocket salvos each have distinct recoil and controller vibrations. Recoil preserves aim and shots blocked by reload produce no kick.
+
+## v0.5.40 — 2026-12-24
+
+Gravity guns link to held objects with three translucent teal tendrils. Hold the free Gravity gun’s grip and turn your wrist to rotate the object. Release the grip to keep its angle. Gentle drops fall to terrain and save the landing pose. Pulse and Igniter shots now have spiralling light and impact rings. Rockets have metal shells, bright exhaust, smoke, sparks and expanding shockwaves.
+
+## v0.5.39 — 2026-12-24
+
+Gravity pickups stay where released and no longer show a wireframe. Wrist flicks and hand swings launch objects. Pulse and Igniter show blue and orange beams, and the Rocket Launcher fires three rockets together. Visitors keep moves and weapon damage in their current tab across reloads when session storage is available. Builders save changes to the shared world.
+
+## v0.5.38 — 2026-12-24
+
+Either index trigger activates its equipped device using WebXR select events, button presses or analog pressure. Visitors can try weapons and lift objects locally. Only builders can save moves or damage the shared world. Added spatial sounds for Gravity, Pulse, Igniter, launches, rocket explosions and breaking structures.
+
+## v0.5.37 — 2026-12-24
+
+Both hands start with Gravity equipped on every launch or reload. You can still change or unequip either hand independently from the Weapons menu.
+
+## v0.5.36 — 2026-12-24
+
+Fixed VR menu clicks that silently failed for visitors. Local settings and weapon selection work for all roles. Checkmarks and messages show selections and explain restricted actions. Builders can now use the right trigger on terrain after choosing a tool and closing the menu with Y.
+
+## v0.5.35 — 2026-12-23
+
+Four elves now staff the Christmas market. Watch them stir cocoa, present a gift, polish a bauble and light a candle. They glance up at nearby visitors and move, disappear and return with their booths.
+
+## v0.5.34 — 2026-12-23
+
+Christmas Island now has four decorated market stalls beyond the fire pits. Each booth can be moved, damaged, collapsed and restored. Wind-driven snowfall builds up on the terrain and market roofs. Walking leaves alternating bootprints that fresh powder gradually fills. Snow effects are local to each session.
+
+## v0.5.33 — 2026-12-23
+
+Rebuilt the five Christmas Island cottages as distinct timber and stone chalets with warm window scenes, illuminated garlands, snow-covered roofs and individual festive landmarks. Smoke follows each chimney. Existing saves retain placement, support damage, collapse and restoration.
+
+## v0.5.32 — 2026-12-23
+
+Equip the Rocket Launcher in either hand for contact explosions with a 7 m blast radius. Cabins, cottages and docks lose individual supports and collapse toward a failed edge. Broken supports persist until repaired or undone. Undo and redo now restore procedural vegetation alongside saved objects.
+
+## v0.5.31 — 2026-12-23
+
+Either Quest trigger can now pull in world objects, including buildings, village decor and individual vegetation. Adjust reach with the stick, place with a slow release, flick to throw or squeeze grip to launch. Impacts damage the thrown object and its target. The Weapons menu equips Gravity, Pulse or Igniter independently per hand. Positions and destruction persist through the existing world APIs.
+
 ## v0.5.30 — 2026-12-23
 
 Y opens a stationary menu three metres ahead. Aim the right laser and squeeze the trigger to select a command, including Exit VR. Starter Island has a craggy alpine summit with exposed rock and snow-filled gullies.

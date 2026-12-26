@@ -27,6 +27,7 @@ export interface LodTier {
 }
 
 export interface AssetTemplate {
+  parts?: import("./composite.ts").CompositePart[];
   id: string;
   name: string;
   category: TemplateCategory;
@@ -65,7 +66,7 @@ export interface EnvironmentState {
   atmosphereEpoch?: number;
 }
 
-export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean";
+export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean" | "object-mall";
 
 export interface BiomeRules {
   seed: number;
@@ -94,6 +95,17 @@ export interface TerrainChunkDelta {
   chunkZ: number;
   heights: number[] | null;
   paint: number[] | null;
+}
+
+export interface Tunnel {
+  id: string;
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  radius: number;
 }
 
 export interface BuildRequest {
@@ -135,8 +147,11 @@ export interface WorldState {
   landmarks: Landmark[];
   waterSources: WaterSource[];
   terrainChunks: TerrainChunkDelta[];
+  tunnels?: Tunnel[];
   buildRequests: BuildRequest[];
   destroyedVeg?: string[];
+  portalAway?: string[];
+  christmasRepair50?: boolean;
 }
 
 export const CHUNK_SIZE = 32;
