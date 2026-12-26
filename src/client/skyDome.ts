@@ -20,14 +20,14 @@ const atInfinity=`
   vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
   gl_Position=clip.xyww;
 `;
-export const domeFragment=`
-  varying vec3 ray;
+export const skyRadiance=`
+  uniform vec3 meteorHead,meteorAxis;
+  uniform float meteorPower;
   uniform vec3 top,bottom,horizon,sunDir,moonDir,moonRight,moonUp,moonLight;
   uniform float horizonStrength,phase,flash,moonLoaded;
   uniform sampler2D lunar;
   ${cloudCoordinates}
-  void main(){
-    vec3 d=normalize(ray);
+  vec3 skyColor(vec3 d){
     float h=d.y;
     float band=clamp(1.-abs(h),0.,1.);
     vec3 sky=mix(bottom,top,smoothstep(-.16,.84,h));
@@ -40,6 +40,30 @@ export const domeFragment=`
     float sd=length(d-sunDir);
     float md=length(d-moonDir);
     float pixel=max(.00005,.52*length(fwidth(d)));
+    // A mottled band with a dark dust lane, behind the discs and clouds.
+    float night=1.-smoothstep(-.22,-.055,sunDir.y);
+    if(night>0. && h>0.){
+      vec3 g=vec3(dot(d,vec3(.8,0.,.6)),d.y,d.z*.8-d.x*.6);
+      float latitude=.8*g.x+.6*g.y;
+      vec2 map=vec2(g.z+.5*g.y,latitude)*.71;
+      vec3 dust=texture2D(field,map).rgb;
+      float knot=texture2D(field,map*4.7).r;
+      float offset=latitude+.096*(dust.g-.5);
+      float lane=smoothstep(.008,.065,abs(offset-.035+.06*(knot-.5)));
+      float bandLight=exp2(-38.*offset*offset)*(.25+.75*lane);
+      float grains=smoothstep(.33,.85,dust.r*.65+knot*.45);
+      vec3 galaxy=mix(vec3(.006,.012,.028),vec3(.084,.065,.053),grains);
+      sky+=galaxy*bandLight*(.22+grains)*night*loaded*smoothstep(0.,.28,h)
+        *(1.-.54*phase*smoothstep(0.,.3,moonDir.y));
+      if(meteorPower>0.){
+        vec3 delta=meteorHead-d;
+        float along=clamp(dot(delta,meteorAxis),0.,.18);
+        float width=max(.0013,pixel);
+        float r=length(delta-along*meteorAxis)/width;
+        float tail=1.-along/.18;
+        sky+=meteorPower*night*tail*tail*(vec3(.66,.85,1.)*exp2(-r*r)+vec3(.08,.18,.35)*exp2(-r*.38));
+      }
+    }
     float solar=sd/${sunRadius};
     float moonDist=md/${moonRadius};
     float nearSun=1./(1.+44.*sd*sd);
@@ -96,14 +120,28 @@ export const domeFragment=`
       sky=mix(sky,cloud,bank*haze);
       // The photosphere still shines through optically thin cloud edges.
       sky=mix(sky,core,above*disc*bank*(1.-smoothstep(.52,.98,bank)));
+      #ifdef OCEAN
+        // Broaden tiny reflected discs into highlights on unresolved waves.
+        float solarGlint=exp2(-1600.*sd*sd)*smoothstep(-.01,.014,sunDir.y);
+        float lunarGlint=exp2(-2300.*md*md)*phase*moonRise*(1.-day);
+        sky+=(1.-bank)*(sunlight*solarGlint*1.9+tint*lunarGlint*.48);
+      #endif
     }
-    gl_FragColor=vec4(sky,1.);
+    return sky;
+  }
+`;
+export const domeFragment=`
+  varying vec3 ray;
+  ${skyRadiance}
+  void main(){
+    gl_FragColor=vec4(skyColor(normalize(ray)),1.);
     #include <colorspace_fragment>
   }
 `;
 
 export function createDome(){
   const uniforms={
+    meteorHead:{value:new T.Vector3()},meteorAxis:{value:new T.Vector3()},meteorPower:{value:0},
     top:{value:new T.Color("#6ea8d8")},bottom:{value:new T.Color("#d7e6f2")},
     horizon:{value:new T.Color("#e7f1f8")},horizonStrength:{value:.28},
     sunDir:{value:new T.Vector3(0,1,0)},moonDir:{value:new T.Vector3(0,-1,0)},
@@ -168,5 +206,26 @@ export function createDome(){
     }`,
     blending:T.AdditiveBlending
   });
-  return {dome,uniforms,aim,interpolate,starMaterial};
+  // One reusable, angular streak. Count only dark time between sightings.
+  let wait=7+Math.random()*10, age=0, duration=0;
+  const start=new T.Vector3(),tangent=new T.Vector3();
+  function meteor(dt:number){
+    uniforms.meteorPower.value=0;
+    if(uniforms.sunDir.value.y>-.1){duration=0;return;}
+    if((wait-=dt)>0)return;
+    if(!duration){
+      const azimuth=Math.random()*Math.PI*2;
+      start.setFromSphericalCoords(1,.42+Math.random()*.59,azimuth);
+      tangent.set(Math.cos(azimuth),-.66,-Math.sin(azimuth));
+      tangent.addScaledVector(start,-tangent.dot(start)).normalize();
+      duration=.52+Math.random()*.39;
+      age=0;
+    }
+    const t=(age+=dt)/duration;
+    if(t>=1){duration=0;wait=14+Math.random()*32;return;}
+    const head=uniforms.meteorHead.value.copy(start).addScaledVector(tangent,t*.54).normalize();
+    uniforms.meteorAxis.value.copy(tangent).addScaledVector(head,-tangent.dot(head)).normalize();
+    uniforms.meteorPower.value=Math.sin(Math.PI*t)*1.35;
+  }
+  return {dome,uniforms,aim,interpolate,starMaterial,meteor};
 }

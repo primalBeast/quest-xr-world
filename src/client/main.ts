@@ -1,3 +1,4 @@
+import { placementAt, groundCrossing } from "./placement.ts";
 import { cafe, cafeName } from "../shared/cafe.ts";
 import { sunElevation } from "../shared/atmosphere.ts";
 import { laneDetail, tickLane } from "./hollyLane.ts";
@@ -13,8 +14,8 @@ import { tickFir } from "./christmasTree.ts";
 import { arcade, syncArcade } from "./mall.ts";
 import { combustion } from "./hearth.ts";
 import { runGrey, restGrey } from "./greyAlien.ts";
-import { alienAt, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerAt, runnerId } from "../shared/runner.ts";
-import { alienPose, clearAlienBodies, collectObstacles, dropAlienBody, ensureAlienBody, stepAlien, type Obstacle } from "../shared/alienAvoidance.ts";
+import { patrolAlien, alienRuns, home, livePosition, nearRunnerPath, onRoute, resumeHome, runnerId } from "../shared/runner.ts";
+import { alienPose, clearAlienBodies, collectObstacles, dropAlienBody, type Obstacle } from "../shared/alienAvoidance.ts";
 import { applyWireframe, setWireframe, wireframeOn } from "./wireframe.ts";
 import { slotLabel, slotSave, type SaveMeta } from "./saves.ts";
 import { listLocalSaves, readLocalSave, writeLocalSave } from "./localSaves.ts";
@@ -173,7 +174,7 @@ cafeSnow.visible=false;
 scene.add(cafeSnow);
 const cafePowder=new Powder(cafe);
 const terrainMaterial = makeTerrainMaterial(maps,powder,cafePowder);
-const waterMaterial = makeOceanMaterial();
+const waterMaterial = makeOceanMaterial(sky.material);
 const streamMaterial = new THREE.MeshStandardMaterial({
   color: "#3aa7b8",
   roughness: 0.12,
@@ -231,7 +232,7 @@ let tool: Tool = "select";
 let mapView: MapView = "satellite";
 let selectedId: string | null = null;
 let speakPoint: Vec3 | null = null;
-let snapGrid = true;
+let snapGrid = false;
 let origin = { x: 0, z: 0 };
 let player = { x: 0, y: 8, z: 10, yaw: 0, pitch: -0.12 };
 let rig: CameraRig = defaultCameraRig();
@@ -392,6 +393,7 @@ function hotSyncObjects(next: WorldState) {
   const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => !o.props.destroyed && !villageOnly(o)));
   for (const id of diff.removed) {
     const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
+    dropAlienBody(id);
     if (mesh) objectGroup.remove(mesh);
     knownObjects.delete(id);
   }
@@ -815,8 +817,13 @@ function cacheVegObstacles() {
 function refreshStaticObstacles() {
   if (!state) return;
   let signature = state.objects.length + vegObstacles.length * 17;
+  const mix=(n:number)=>{signature=(Math.imul(signature,31)+Math.round(n*1000))|0;};
   for (const object of state.objects) {
-    signature = (signature * 33 + Math.round(object.position.x * 10) + Math.round(object.position.z * 10) * 7 + (object.props.destroyed === true ? 1 : 0)) | 0;
+    mix(object.position.x);mix(object.position.z);
+    mix(object.rotation.y);mix(object.rotation.w);
+    mix(object.scale.x);mix(object.scale.z);
+    mix(object.props.destroyed===true?1:0);
+    for(let i=0;i<object.id.length;i++)mix(object.id.charCodeAt(i));
   }
   if (signature === obstacleSignature && staticObstacles.length) return;
   obstacleSignature = signature;
@@ -829,26 +836,21 @@ function alienObstacles(selfId: string) {
   if (!state) return alienScratch;
   for (const object of state.objects) {
     if (object.id === selfId || !alienRuns(object) || object.props.destroyed === true) continue;
-    const pose = alienPose(object.id);
-    const live = pose ?? (object.id === runnerId ? runnerAt(Date.now() / 1000) : alienAt(object, Date.now() / 1000));
+    const live = alienPose(object.id) ?? object.position;
     alienScratch.push({ id: object.id, x: live.x, z: live.z, radius: 0.4 });
   }
   return alienScratch;
 }
 
-function pathHeading(object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number) {
-  const here = object.id === runnerId ? runnerAt(seconds) : alienAt(object, seconds);
-  const next = object.id === runnerId ? runnerAt(seconds + 0.08) : alienAt(object, seconds + 0.08);
-  return { heading: Math.atan2(next.x - here.x, next.z - here.z), speed: Math.hypot(next.x - here.x, next.z - here.z) / 0.08, x: here.x, z: here.z };
-}
-
+let obstacleFrame=-1;
 function driveAlien(mesh: THREE.Object3D, object: { id: string; templateId?: string; position: { x: number; y: number; z: number } }, seconds: number, dt: number) {
-  refreshStaticObstacles();
-  const path = pathHeading(object, seconds);
-  const body = ensureAlienBody(object.id, path.x, path.z, path.heading, object.position.x, object.position.z);
-  const pull = Math.hypot(path.x - body.x, path.z - body.z);
-  const desired = pull > 2.4 ? Math.atan2(path.x - body.x, path.z - body.z) : path.heading;
-  stepAlien(body, dt, desired, path.speed, alienObstacles(object.id));
+  if(obstacleFrame!==seconds){refreshStaticObstacles();obstacleFrame=seconds;}
+  const body=patrolAlien(object,dt,alienObstacles(object.id));
+  if(body.pause>0){
+    mesh.position.set(body.x-origin.x,object.position.y,body.z-origin.z);
+    mesh.updateMatrix();
+    return;
+  }
   const ahead = { x: body.x + Math.sin(body.heading) * 0.2, z: body.z + Math.cos(body.heading) * 0.2 };
   runGrey(mesh, seconds, origin.x, origin.z, groundY, { x: body.x, z: body.z }, ahead);
 }
@@ -1397,6 +1399,7 @@ function pick(event: PointerEvent) {
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
+  if(mode==="building" && tool==="place") return raycaster.intersectObjects(terrainGroup.children,false)[0] ?? null;
   const signs = tool === "select" ? arcade.children.filter(c=>c.userData.objectId) : [];
   const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...signs, ...terrainGroup.children], true);
   return hits[0] ?? null;
@@ -1460,15 +1463,25 @@ async function flushSculpt() {
   await refreshWorld();
 }
 
+async function placeTemplate(point: Vec3) {
+  if(!state)return;
+  const templateId=($("template-select") as HTMLSelectElement).value;
+  const position=placementAt(point,snapGrid,groundY);
+  if(role==="visitor"){
+    localBuild.place(localObject(templateId,templateId,position));
+    state=localBuild.merge(state);
+    hotSyncObjects(state);
+    noteLocalEdit();
+  }else{
+    await api("/api/objects",{templateId,position});
+    await refreshWorld();
+  }
+}
+
 function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   if (!state) return;
   if (modeName === "carve" || modeName === "fill") {
     localBuild.carve(state, { x, y: carveAim.y || groundY(x, z), z }, { x: carveAim.dx, y: carveAim.dy, z: carveAim.dz }, amount, modeName === "fill" || carveAim.fill);
-  } else if (modeName === "place") {
-    const templateId = ($("template-select") as HTMLSelectElement).value;
-    const px = snapGrid ? Math.round(x) : x;
-    const pz = snapGrid ? Math.round(z) : z;
-    localBuild.place(localObject(templateId, templateId, { x: px, y: groundY(px, pz), z: pz }));
   } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
     localBuild.sculpt(state, x, z, modeName, state.biomeRules, amount);
   } else if (modeName === "paint") {
@@ -1483,7 +1496,6 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   else {
     refreshChunks(true);
   }
-  if (modeName === "place") hotSyncObjects(merged);
   if (modeName === "water") {
     waterPaths = computeAllFlows(merged.waterSources, merged.biomeRules, deltas);
     rebuildWater();
@@ -1491,12 +1503,7 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
 }
 
 async function persistTool(x: number, z: number, modeName: string, amount = 1.3) {
-  if (modeName === "place") {
-    const templateId = ($("template-select") as HTMLSelectElement).value;
-    const px = snapGrid ? Math.round(x) : x;
-    const pz = snapGrid ? Math.round(z) : z;
-    await api("/api/objects", { templateId, position: { x: px, y: groundY(px, pz), z: pz } });
-  } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
+  if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
     await api("/api/terrain/sculpt", { x, z, radius: 6, amount, mode: modeName });
   } else if (modeName === "carve" || modeName === "fill") {
     await api("/api/terrain/sculpt", { x, y: carveAim.y, z, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz, amount, mode: modeName });
@@ -1535,11 +1542,16 @@ async function handleBuildClick(event: PointerEvent) {
     setStatus(event.shiftKey ? "Filled cut" : "Carved");
     return;
   }
-  if (tool === "place" || tool === "raise" || tool === "lower" || tool === "paint" || tool === "water") {
+  if(tool==="place"){
+    await placeTemplate(point);
+    setStatus("Placed");
+    return;
+  }
+  if (tool === "raise" || tool === "lower" || tool === "paint" || tool === "water") {
     applyLocalTool(point.x, point.z, tool);
     noteLocalEdit();
     if (role !== "visitor") await persistTool(point.x, point.z, tool);
-    setStatus(tool === "place" ? "Placed" : tool === "water" ? "Water source added" : `${tool} applied`);
+    setStatus(tool === "water" ? "Water source added" : `${tool} applied`);
     return;
   }
   if (tool === "speak") {
@@ -2574,6 +2586,7 @@ const xrSystem = createXrSystem({
     const originNow = origin;
     const x = point.x + originNow.x;
     const z = point.z + originNow.z;
+    if(tool==="place") return placeTemplate({x,y:point.y,z});
     const signed = typeof amount === "number" ? amount : 1.3;
     if (tool === "carve") {
       carveAim = { y: point.y, dx: aim?.dx ?? 0, dy: aim?.dy ?? 0, dz: aim?.dz ?? 1, fill: signed < 0 };
@@ -2662,7 +2675,7 @@ const xrSystem = createXrSystem({
         runner.quaternion.identity();
         dropAlienBody(id);
         const seconds=Date.now()/1000;
-        driveAlien(runner, { id, templateId: id===runnerId ? "village-grey" : "village-grey", position: drop }, seconds, 0.016);
+        driveAlien(runner, { id, templateId:"village-grey", position: drop }, seconds, 0.016);
       }
     }
   },
@@ -2677,17 +2690,8 @@ const xrSystem = createXrSystem({
     applyState(world, world.waterPaths, true);
   },
   interactRoots: () => [christmasWorld?.group ?? christmasGroup, vegGroup],
-  raycastGround: (ox, oy, oz, dx, dy, dz) => {
-    for (let step = 1; step <= 48; step += 1) {
-      const dist = step * 0.45;
-      const x = ox + dx * dist;
-      const y = oy + dy * dist;
-      const z = oz + dz * dist;
-      const ground = groundY(x + origin.x, z + origin.z);
-      if (y <= ground + 0.08) return { x, y: ground, z, distance: dist };
-    }
-    return null;
-  },
+  raycastGround: (ox,oy,oz,dx,dy,dz) => groundCrossing(ox,oy,oz,dx,dy,dz,
+    (x,z)=>groundY(x+origin.x,z+origin.z)),
   localFloor: () => xrLocalFloor,
   playInteract: async (id) => {
     const object = state?.objects.find((item) => item.id === id);
@@ -3085,8 +3089,6 @@ renderer.setAnimationLoop((time) => {
   updateCamera();
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
-  waterMaterial.uniforms.uWaterLevel.value = state?.biomeRules.waterLevel ?? 1.15;
-  waterMaterial.uniforms.uSunDir.value.copy(sun.position).normalize();
   const boat = objectGroup.getObjectByName("rowboat");
   if (boat) {
     boat.matrixAutoUpdate = true;
@@ -3103,6 +3105,7 @@ renderer.setAnimationLoop((time) => {
 
   const clock = time * 0.001;
   atmosphere = stepAtmosphere(atmosphere, dt);
+  const patrolSeconds=Date.now()/1000;
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
   const cafeDistance=state?.biomeRules.preset==="starter-island"?Math.hypot(player.x-cafe.x,player.z-cafe.z):Infinity;
   tickLane(clock);
@@ -3131,7 +3134,7 @@ renderer.setAnimationLoop((time) => {
     if (runner?.userData.patrol && !xrSystem.manipulating(runnerId)) {
       runner.visible=winterDistance<75;
       const saved=state.objects.find((object)=>object.id===runnerId);
-      if (runner.visible && saved) driveAlien(runner, saved, Date.now()/1000, dt);
+      if (runner.visible && saved) driveAlien(runner, saved, patrolSeconds, dt);
     } else if (xrSystem.manipulating(runnerId)) dropAlienBody(runnerId);
     const flurry=atmosphere.weather==="snow_flurry" || atmosphere.weather==="rainstorm";
     if (winterDistance<70) powder.advance(dt,flurry);
@@ -3149,7 +3152,7 @@ renderer.setAnimationLoop((time) => {
     if (target && speed > 4) void applyInteract(target.id, "crush", Math.min(40, speed * 3));
   });
   if (state) {
-    const seconds=Date.now()/1000;
+    const seconds=patrolSeconds;
     for (const child of objectGroup.children) {
       const id=String(child.userData.objectId ?? "");
       if (!child.userData.patrol || id===runnerId) continue;

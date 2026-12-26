@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.65 — 2026-12-26
+
+- The ocean reflects the live sky with moving ripples, sunset colours, cloud cover and Sun and Moon highlights. It uses the same sky calculation without a second scene render.
+- Added the Milky Way, a denser band of faint stars and occasional shooting stars on dark nights.
+- Place now defaults to Free Move on desktop and VR. It preserves the terrain hit, refines fallback rays and avoids a temporary second object during server placement. Grid Snap remains optional.
+- New grey aliens pause at the exact placement point for 1.4 seconds. Runners plan detours around rotated structures and other obstacles, skip blocked destinations and check each step for new obstructions.
+
 ## v0.5.64 — 2026-12-26
 
 - Added a limb-darkened Sun with warm horizon glow and a NASA LRO Moon with Sun-facing phases and faint earthshine.

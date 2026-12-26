@@ -455,8 +455,12 @@ export function createXrSystem(ctx: XrContext) {
     const first = hits.find(h => targetId(h));
     const objectHit = first ? { ...first, id: targetId(first) } : null;
     const terrainHit = menu.visible ? null : raycaster.intersectObjects(ctx.terrainGroup.children, false)[0] ?? null;
-    const ground = menu.visible ? null : ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
-    let hit: { id?: string | null; object: THREE.Object3D | null; point: THREE.Vector3; distance: number } | null = objectHit;
+    // In Place mode the displayed reticle and the trigger use the same terrain
+    // intersection. A nearer branch or prop must not change the aim.
+    const placing=ctx.getMode()==="building" && ctx.getTool()==="place" &&
+      !controllers.some(s=>s.controller===controller && s.handedness!=="none" && equipped[s.handedness]);
+    const ground = menu.visible || (placing && terrainHit) ? null : ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
+    let hit: { id?: string | null; object: THREE.Object3D | null; point: THREE.Vector3; distance: number } | null = placing ? null : objectHit;
     if (terrainHit && (!hit || terrainHit.distance < hit.distance)) {
       hit = { id: null, object: terrainHit.object, point: terrainHit.point.clone(), distance: terrainHit.distance };
     }
@@ -543,8 +547,9 @@ export function createXrSystem(ctx: XrContext) {
       state.flashUntil = performance.now() + 140;
     }
     if (!weapon && ctx.getMode() === "building" && ctx.getTool() !== "select") {
-      const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
-      const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
+      const placing=ctx.getTool()==="place";
+      const ground = placing ? null : ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
+      const aim = placing ? hit?.point : terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
       if (!aim) return;
       pulse(state.controller);
       if (ctx.getTool() === "raise" || ctx.getTool() === "carve") return;

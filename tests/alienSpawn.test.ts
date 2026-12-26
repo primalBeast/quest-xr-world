@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import * as THREE from "three";
 import { greyAlien } from "../src/client/greyAlien.ts";
-import { alienRuns, livePosition, runnerId } from "../src/shared/runner.ts";
+import { patrolAlien, alienRuns, livePosition, runnerId } from "../src/shared/runner.ts";
 
 it("gives each alien its own opaque materials", () => {
   const a = greyAlien();
@@ -21,5 +21,12 @@ it("lets a newly added alien run while a relocated original stays put", () => {
   const spawned = { id: "obj_new_alien", templateId: "village-grey", position: { x: -4, y: 7, z: 70 } };
   expect(alienRuns(spawned)).toBe(true);
   const live = livePosition(spawned, () => 7);
-  expect(Math.hypot(live.x - spawned.position.x, live.z - spawned.position.z)).toBeGreaterThan(1);
+  expect(live).toEqual(spawned.position);
+  for(let i=0;i<20;i++)patrolAlien(spawned,.05,[]);
+  expect(livePosition(spawned,()=>7)).toMatchObject(spawned.position);
+  for(let i=0;i<30;i++)patrolAlien(spawned,.05,[]);
+  const moved=livePosition(spawned,()=>7);
+  expect(Math.hypot(moved.x-spawned.position.x,moved.z-spawned.position.z)).toBeGreaterThan(1);
+  spawned.position.x=21.43;
+  expect(patrolAlien(spawned,.02,[]).x).toBe(21.43);
 });

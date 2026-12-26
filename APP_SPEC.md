@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.64**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.65**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.64`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.65`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -132,6 +132,7 @@ src/client/sceneSync.ts
 src/client/worldPreview.ts
 src/client/audio.ts
 src/client/waterMaterial.ts
+src/client/placement.ts
 src/client/styles.css
 src/server/index.ts
 src/server/runtime.ts
@@ -162,7 +163,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.64"
+APP_VERSION = "0.5.65"
 SCHEMA_VERSION = 1
 ```
 
@@ -295,7 +296,7 @@ Paint kinds: `grass`, `rock`, `snow`, `sand`, `asphalt`.
 - Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks, 24 within 4 chunks, otherwise 12.
 - Load chunks in a radius of ±4 around the player. Vegetation ±3 chunks, 10 samples per chunk. Ground detail ±2 chunks, 16 samples per chunk.
 - Floating origin: when `|player - origin| >= 256`, snap origin to chunk-rounded coordinates and keep meshes in `world - origin`.
-- Ocean: `PlaneGeometry(2400, 2400, 48, 48)` lying flat at `y = waterLevel`. The ocean stays horizontal. A vertical ocean sheet is a defect. Water stays blue around the island, including at glancing angles. Do not mix a warm orange sky color into the ocean. Sun and moon specular highlights stay local.
+- Ocean: `PlaneGeometry(2400, 2400, 48, 48)` lying flat at `y = waterLevel`. The ocean stays horizontal. A vertical ocean sheet is a defect. Keep turquoise shallows and deep blue water. Use animated waves and Fresnel weighting to reflect the live sky gradient, clouds, solar and lunar discs, lightning, Milky Way and meteors at glancing angles. Share the sky shader function and uniforms, with local glints and no reflection render target. Individual star points and world geometry are separate from this sky reflection.
 - Grass: procedural 512×512 albedo and 256×256 bump, repeat 28×28. Terrain shader mixes rock, snow, and sand by slope.
 - Trees: procedural oak and pine with bark, roots, branching, leaf or needle cards, and wind sway. Instanced forest plus placed tree objects. Oak when the site is not snowy and the hash exceeds `0.62`; otherwise pine.
 - Water sources flow downhill into ribbons and basins.
@@ -417,7 +418,7 @@ Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized di
 
 ### Night, stars, clouds, weather
 
-- Nights are darker and atmospheric, with a visible star field: 800 points at optical infinity. Fade stars near the horizon, in daylight and behind clouds. Mask them behind the Moon.
+- Nights are darker and atmospheric, with a visible star field: 800 field stars and 1,600 fainter points clustered along the Milky Way at optical infinity in one draw. Reuse the cloud texture at fixed celestial coordinates for a mottled band and dust lane. Fade the band in moonlight. After 7–17 dark seconds show a tapered meteor for 0.52–0.91 seconds, then wait 14–46 dark seconds between streaks. Fade stars near the horizon, in daylight and behind clouds. Mask them behind the Moon.
 - Clouds: sample a packed 512 × 512 repeating height and slope texture at two wind-driven scales plus one offset for self-shadowing. Blend coverage with weather, brighten sunward edges, warm the clouds at sunset and illuminate them during lightning. Avoid per-frame geometry uploads and volumetric ray marching.
 - Weather states: `clear`, `partly_cloudy`, `overcast`, `misty_fog`, `light_rain`, `rainstorm`, `snow_flurry`. Legacy names `fog`, `rain`, and `snow` normalize into those states.
 - Start weights: clear 0.22, partly cloudy 0.24, overcast 0.14, misty fog 0.10, light rain 0.12, rainstorm 0.08, snow flurry 0.10.
@@ -484,7 +485,7 @@ Gamepad indices:
 
 Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. Deadzone `0.15`.
 
-Ray length for object aim: 14 m. Ground ray: 48 steps of 0.45 m, hit when `y <= ground + 0.08`.
+Ray length for object aim: 14 m. Place targets the rendered terrain on desktop and VR. Ignore intervening props and use the same ground intersection for the VR reticle and trigger. For the fallback ground ray, bracket a crossing in up to 48 steps of 0.45 m and bisect 12 times. Default to Free Move. Preserve XYZ after adding the floating origin once. Grid Snap optionally rounds world X/Z to metres and grounds the result. Visitors create one local object. Writers submit one placement and refresh from the server.
 
 Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Never write visitor gameplay to the shared server.
 
@@ -573,8 +574,8 @@ Selection:
 - Choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows one line naming the control. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. Re-ground only objects inside the brush radius. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons.
 - Wireframe toggles `Wireframe: Off` and `Wireframe: On` on the VR menu and desktop top bar. When on, terrain, buildings, props, trees and characters render as wireframe with texture maps detached. The VR menu and tool hint stay textured and readable. Newly rebuilt chunks and spawned objects follow the current wireframe state. Turning it off restores the saved materials and maps.
-- Every `village-grey` alien uses its own opaque materials. A newly spawned or Mall-cloned alien starts running immediately and resumes running as soon as the Gravity Gun puts it down. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
-- Every running alien looks ahead and steers around nearby buildings, trees, rocks, props, characters, and other aliens using cached collision footprints. Contact pushes the alien outside the obstacle and reflects its heading with a short bounce. If the alien is wedged, an escape nudge frees it and the run continues. Footprints refresh when objects move, spawn, or disappear.
+- Every `village-grey` alien uses its own opaque materials. A newly spawned, Mall-cloned or dropped copy holds its exact anchor for 1.4 seconds before running from there. Keep the anchor separate from the live pose. The original Christmas Island runner still patrols only while its saved anchor is `(6, 166.4)`.
+- Follow waypoints on the village circuit or a local patrol around the placed copy. Skip occupied goals. Test direct travel first, then search an eight-connected 55 × 55 grid at 0.4 m spacing as needed, disallow diagonal corner cuts and shorten routes with clear sight lines. Use rotated, scaled boxes for buildings, stalls and fences and circles for other props, vegetation and live runners. Reserve 0.38 m for the runner plus planning clearance. Check each step and replan on obstruction. Separate overlaps caused by moved objects.
 - Headlamp toggles `Headlamp: Off` and `Headlamp: On`. When on, a shadowless spotlight and a short fill light follow the headset in VR and the camera on desktop, lighting the ground and objects ahead. The desktop top bar has the same Headlamp toggle.
 - Save opens Save now, Slot 1, Slot 2, Slot 3, Back and Exit VR. An empty slot reads `Slot N · Empty`. A used slot is highlighted and reads `Slot N ·` plus the saved date and time. Saving shows `Saved to Slot N` or `Game saved`, plays a short confirmation sound, and refreshes the slot labels immediately. The desktop builder panel uses the same slot labels, highlight and confirmation. Load lists saves newest first. Unsigned Quest sessions and visitors save and load those slots on the device. Status and error text render in a dedicated banner under the buttons, wrap onto a second line, and never cover the Save or Load help line.
 - In the Object Mall, grabbing an original display exhibit clones a fresh copy into the grip or Gravity beam and leaves the original on its stand. Re-grabbing the copy moves that copy. The copy can be carried through the spawn portal.
@@ -1062,7 +1063,7 @@ The rebuild is complete only when all of the following are true:
 13. Visit Christmas Café Island through both menus. Verify the entrance faces the café, the snowy route stays dry, the older island remains separate, all nine designs appear in the mall and edits survive revisits. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
-16. Verify the alien runs past the market in a Santa hat, stays put after relocation and survives save migration without duplication. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
+16. Verify that the village runner passes all four sides of the village without collisions, stays put after builder relocation and survives save migration. Place an alien at fractional coordinates, check its initial pose, then block its route and verify a detour. Check clear-night meteors, the Milky Way and the ocean at sunset and after dark. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
 17. Verify Torch strokes with either hand, contact at short range and under an overhang, retraction, idle safety, continued burning after release and cancellation on restoration. Check the live menu header after changing islands, time and weather. Confirm buttons, including Exit VR, still align with their hit regions.
 18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional lightning that stops when the weather clears.
 19. Typecheck, tests, and production build pass.
@@ -1071,4 +1072,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.64`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.65`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

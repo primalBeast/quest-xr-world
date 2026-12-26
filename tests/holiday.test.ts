@@ -5,7 +5,8 @@ import { SpatialAudio } from "../src/client/audio.ts";
 import { TorchModel } from "../src/client/torch.ts";
 import { openWorld } from "../src/server/world.ts";
 import { openSqlite } from "../src/server/sqlite.ts";
-import { runnerAt,runnerId,onRoute,nearRunnerPath } from "../src/shared/runner.ts";
+import {collectObstacles,dropAlienBody,overlapsObstacle} from "../src/shared/alienAvoidance.ts";
+import { patrolAlien,runnerAt,runnerId,onRoute,nearRunnerPath } from "../src/shared/runner.ts";
 
 it("adds one runner to legacy saves and respects a new placement",()=>{
   const db=openSqlite(":memory:");
@@ -143,4 +144,25 @@ it("keeps a visitor's torch damage local through reload and burnout",async()=>{
     expect(loaded.hit(world,id,{kind:"burnout",force:20})?.destroyed).toBe(true);
     expect(shared.objects.some(o=>o.id===id)).toBe(false);
   } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); db.close(); }
+});
+
+it("crosses all four sides of the seeded village without clipping or bouncing",()=>{
+  const db=openSqlite(":memory:");
+  try {
+    const objects=openWorld(db).getState().objects;
+    const runner=objects.find(o=>o.id===runnerId)!;
+    const obstacles=collectObstacles(objects.filter(o=>o!==runner));
+    const sides=new Set<string>();
+    let collisions=0;
+    for(let frame=0;frame<3600;frame++){
+      const body=patrolAlien(runner,1/60,obstacles);
+      if(body.bounce || overlapsObstacle(body.x,body.z,obstacles))collisions++;
+      if(body.x<-5)sides.add("west");
+      if(body.x>17)sides.add("east");
+      if(body.z<147)sides.add("north");
+      if(body.z>166)sides.add("south");
+    }
+    expect(collisions).toBe(0);
+    expect(sides.size).toBe(4);
+  } finally {dropAlienBody(runnerId);db.close();}
 });

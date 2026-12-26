@@ -1,10 +1,12 @@
+import { market } from "./market.ts";
+import { cottageYaw } from "./structure.ts";
 export const ALIEN_RADIUS = 0.38;
-const LOOKAHEAD = 2.6;
-const MARGIN = 0.42;
-const TURN = 3.6;
+const MARGIN = .21;
+type Point = {x:number;z:number};
+type Box = {halfX:number;halfZ:number;cos:number;sin:number};
 const BOUNCE_TIME = 0.22;
 
-export type Obstacle = { id: string; x: number; z: number; radius: number };
+export type Obstacle = { id: string; x: number; z: number; radius: number; box?:Box };
 
 export type AlienBody = {
   id: string;
@@ -16,6 +18,11 @@ export type AlienBody = {
   stuck: number;
   homeX: number;
   homeZ: number;
+  route: Point[];
+  goal?: Point;
+  patrolTime?: number;
+  pause: number;
+  retry: number;
 };
 
 export type FootprintSource = {
@@ -24,6 +31,7 @@ export type FootprintSource = {
   name: string;
   position: { x: number; z: number };
   scale: { x: number; y: number; z: number };
+  rotation?: {x:number;y:number;z:number;w:number};
   props: Record<string, unknown>;
 };
 
@@ -44,8 +52,8 @@ export function clearAlienBodies() {
 
 export function ensureAlienBody(id: string, x: number, z: number, heading: number, homeX: number, homeZ: number) {
   let body = bodies.get(id);
-  if (!body) {
-    body = { id, x, z, heading, speed: 0, bounce: 0, stuck: 0, homeX, homeZ };
+  if (!body || body.homeX!==homeX || body.homeZ!==homeZ) {
+    body = { id, x, z, heading, speed: 0, bounce: 0, stuck: 0, homeX, homeZ, route:[],pause:0,retry:0 };
     bodies.set(id, body);
   } else {
     body.homeX = homeX;
@@ -76,7 +84,23 @@ export function collectObstacles(objects: FootprintSource[], extras: Obstacle[] 
     if (object.props.destroyed === true) continue;
     const radius = footprintRadius(object);
     if (radius <= 0) continue;
-    out.push({ id: object.id, x: object.position.x, z: object.position.z, radius });
+    const {templateId:id,rotation:q,scale}=object;
+    const stall=market.find(s=>s.id===object.id);
+    const cottage=object.id.startsWith("xmas-cottage-");
+    const dims=stall || id.startsWith("booth-") ? [1.63,1.06]
+      : id==="cafe-fence" ? [.18,2.14]
+      : /^cafe-(shop|inn|porch|chapel)$/.test(id) ? [3.57,4.05]
+      : id==="cabin" || id.startsWith("lodge-") ? [2.46,2.17] : null;
+    const obstacle:Obstacle={id:object.id,x:object.position.x,z:object.position.z,radius};
+    if(dims){
+      const authored=stall?.yaw ?? (cottage ? cottageYaw[Number(object.id.slice(13))] ?? 0 : 0);
+      const yaw=authored+(q?Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.x*q.x+q.y*q.y)):0);
+      const halfX=dims[0]*scale.x,halfZ=dims[1]*scale.z;
+      obstacle.box={halfX,halfZ,cos:Math.cos(yaw),sin:Math.sin(yaw)};
+      obstacle.radius=Math.hypot(halfX,halfZ);
+    }else if(id==="cafe-elm" || id==="cafe-maple" || id==="cafe-spruce")obstacle.radius=.8*Math.max(scale.x,scale.z);
+    else if(id==="cafe-lamp")obstacle.radius=.26*Math.max(scale.x,scale.z);
+    out.push(obstacle);
   }
   for (const extra of extras) out.push(extra);
   return out;
@@ -88,53 +112,87 @@ function wrapAngle(delta: number) {
   return delta;
 }
 
-function steerHeading(body: AlienBody, desired: number, obstacles: Obstacle[], dt: number) {
-  if (body.bounce <= 0) {
-    const blend = Math.min(1, 2.4 * dt);
-    body.heading += wrapAngle(desired - body.heading) * blend;
+// Signed clearance from a disc or an oriented building, in world metres.
+function clearance(x:number,z:number,o:Obstacle){
+  const dx=x-o.x,dz=z-o.z,b=o.box;
+  if(!b)return Math.sqrt(dx*dx+dz*dz)-o.radius;
+  const u=Math.abs(dx*b.cos-dz*b.sin)-b.halfX;
+  const v=Math.abs(dx*b.sin+dz*b.cos)-b.halfZ;
+  if(u<0 || v<0)return Math.max(u,v);
+  return Math.sqrt(u*u+v*v);
+}
+
+function clearLine(a:Point,b:Point,near:Obstacle[],margin:number){
+  const dx=b.x-a.x,dz=b.z-a.z;
+  const steps=Math.ceil(Math.sqrt(dx*dx+dz*dz)/.16);
+  for(let i=1;i<=steps;i++){
+    for(const o of near){
+      if(clearance(a.x+dx*i/steps,a.z+dz*i/steps,o)<ALIEN_RADIUS+margin)return false;
+    }
   }
-  const fx = Math.sin(body.heading);
-  const fz = Math.cos(body.heading);
-  let steer = 0;
-  for (const obstacle of obstacles) {
-    if (obstacle.id === body.id) continue;
-    const dx = obstacle.x - body.x;
-    const dz = obstacle.z - body.z;
-    const dist = Math.hypot(dx, dz);
-    const reach = LOOKAHEAD + obstacle.radius + ALIEN_RADIUS;
-    if (dist > reach + 0.8) continue;
-    const ahead = dx * fx + dz * fz;
-    if (ahead < -obstacle.radius || ahead > LOOKAHEAD + obstacle.radius) continue;
-    const side = dx * fz - dz * fx;
-    const clearance = obstacle.radius + ALIEN_RADIUS + MARGIN;
-    if (Math.abs(side) > clearance) continue;
-    const urgency = (1 - Math.max(0, ahead) / (LOOKAHEAD + obstacle.radius)) * (1 - Math.abs(side) / clearance);
-    const choice = Math.abs(side) < 0.08 ? (body.id.charCodeAt(body.id.length - 1) % 2 === 0 ? -1 : 1) : side >= 0 ? -1 : 1;
-    steer += choice * urgency;
+  return true;
+}
+
+// Bounded flood fill only when the shortcut is blocked. Scratch buffers are
+// shared across runners. Retain the nearest reachable cell for blocked goals.
+const cell=.4, half=27, side=half*2+1, centre=half*side+half;
+const parent=new Int16Array(side*side),queue=new Int16Array(side*side);
+const neighbors=[1,-1,side,-side,side+1,side-1,-side+1,-side-1];
+export function planRoute(start:Point,goal:Point,near:Obstacle[]){
+  if(clearLine(start,goal,near,MARGIN))return [goal];
+  parent.fill(-1);
+  for(const o of near){
+    const cx=(o.x-start.x)/cell+half,cz=(o.z-start.z)/cell+half;
+    const r=(o.radius+ALIEN_RADIUS+MARGIN)/cell;
+    for(let z=Math.max(0,Math.ceil(cz-r));z<=Math.min(side-1,cz+r);z++)
+      for(let x=Math.max(0,Math.ceil(cx-r));x<=Math.min(side-1,cx+r);x++)
+        if(clearance(start.x+(x-half)*cell,start.z+(z-half)*cell,o)<ALIEN_RADIUS+MARGIN)
+          parent[z*side+x]=-2;
   }
-  const limited = Math.max(-1.4, Math.min(1.4, steer));
-  body.heading += limited * TURN * dt;
+  queue[0]=centre;
+  parent[centre]=centre;
+  let best=centre,score=Infinity,count=1;
+  for(let k=0;k<count;k++){
+    const i=queue[k],x=i%side,z=Math.floor(i/side);
+    const d=(start.x+(x-half)*cell-goal.x)**2+(start.z+(z-half)*cell-goal.z)**2;
+    if(d<score){score=d;best=i;if(d<=.08)break;}
+    if(!x || !z || x===side-1 || z===side-1)continue;
+    for(const step of neighbors){
+      const j=i+step;
+      if(parent[j]!==-1)continue;
+      if(Math.abs(step)>1 && Math.abs(step)!==side){
+        const vertical=Math.sign(step)*side;
+        if(parent[i+vertical]===-2 || parent[j-vertical]===-2)continue;
+      }
+      parent[j]=i;
+      queue[count++]=j;
+    }
+  }
+  const path:Point[]=[];
+  for(let i=best;i!==centre;i=parent[i]){
+    const point={x:start.x+(i%side-half)*cell,z:start.z+(Math.floor(i/side)-half)*cell};
+    path.push(point);
+    if(clearLine(start,point,near,.09))break;
+  }
+  return path.reverse();
 }
 
 function separate(body: AlienBody, obstacles: Obstacle[]) {
   let hits = 0;
-  let pushX = 0;
-  let pushZ = 0;
   for (let pass = 0; pass < 2; pass++) {
     for (const obstacle of obstacles) {
       if (obstacle.id === body.id) continue;
-      const dx = body.x - obstacle.x;
-      const dz = body.z - obstacle.z;
-      const dist = Math.hypot(dx, dz);
-      const minDist = obstacle.radius + ALIEN_RADIUS;
-      if (dist >= minDist) continue;
+      const gap=clearance(body.x,body.z,obstacle)-ALIEN_RADIUS;
+      if(gap>=0)continue;
       hits++;
-      const nx = dist < 1e-5 ? Math.sin(body.heading) : dx / dist;
-      const nz = dist < 1e-5 ? Math.cos(body.heading) : dz / dist;
-      body.x = obstacle.x + nx * (minDist + 0.012);
-      body.z = obstacle.z + nz * (minDist + 0.012);
-      pushX += nx;
-      pushZ += nz;
+      // Gradient gives the nearest outward normal, including box corners.
+      const dx=clearance(body.x+.001,body.z,obstacle)-clearance(body.x-.001,body.z,obstacle);
+      const dz=clearance(body.x,body.z+.001,obstacle)-clearance(body.x,body.z-.001,obstacle);
+      const dist=Math.hypot(dx,dz);
+      const nx=dist<1e-6 ? Math.sin(body.heading) : dx/dist;
+      const nz=dist<1e-6 ? Math.cos(body.heading) : dz/dist;
+      body.x+=nx*(.012-gap);
+      body.z+=nz*(.012-gap);
       const vx = Math.sin(body.heading) * Math.max(body.speed, 0.8);
       const vz = Math.cos(body.heading) * Math.max(body.speed, 0.8);
       const vn = vx * nx + vz * nz;
@@ -147,39 +205,55 @@ function separate(body: AlienBody, obstacles: Obstacle[]) {
       }
     }
   }
-  return { hits, pushX, pushZ };
+  return hits;
 }
 
-export function stepAlien(body: AlienBody, dt: number, desiredHeading: number, cruise: number, obstacles: Obstacle[]) {
-  const step = Math.min(0.05, Math.max(0, dt));
-  body.speed = body.bounce > 0 ? Math.max(cruise, body.speed * 0.96) : cruise;
-  if (body.bounce > 0) body.bounce = Math.max(0, body.bounce - step);
-  steerHeading(body, desiredHeading, obstacles, step);
-  const beforeX = body.x;
-  const beforeZ = body.z;
-  body.x += Math.sin(body.heading) * body.speed * step;
-  body.z += Math.cos(body.heading) * body.speed * step;
-  const hit = separate(body, obstacles);
-  const moved = Math.hypot(body.x - beforeX, body.z - beforeZ);
-  if (hit.hits > 0 && moved < cruise * step * 0.2) body.stuck += step;
-  else body.stuck = 0;
-  if (body.stuck > 0.28) {
-    const push = Math.hypot(hit.pushX, hit.pushZ);
-    if (push < 0.2) body.heading += Math.PI * 0.55;
-    else body.heading = Math.atan2(hit.pushX, hit.pushZ);
-    body.x += Math.sin(body.heading) * 0.18;
-    body.z += Math.cos(body.heading) * 0.18;
-    separate(body, obstacles);
-    body.stuck = 0;
-    body.bounce = BOUNCE_TIME;
+export function stepAlien(body:AlienBody,dt:number,desiredHeading:number,cruise:number,obstacles:Obstacle[],target?:Point){
+  const step=Math.min(.05,Math.max(0,dt));
+  const near=obstacles.filter(o=>o.id!==body.id && Math.abs(body.x-o.x)<12+o.radius && Math.abs(body.z-o.z)<12+o.radius);
+  if(separate(body,near)){
+    body.route.length=0;
+    body.retry=0;
   }
+  body.retry-=step;
+  body.bounce=Math.max(0,body.bounce-step);
+  if(body.bounce>0)return body;
+  const goal=target ?? {x:body.x+5*Math.sin(desiredHeading),z:body.z+5*Math.cos(desiredHeading)};
+  const distance=(p:Point)=>Math.hypot(p.x-body.x,p.z-body.z);
+  if(body.goal!==target || body.retry<=0){
+    body.route=planRoute(body,goal,near);
+    body.goal=target;
+    body.retry=.65;
+  }
+  while(body.route.length && distance(body.route[0])<.13)body.route.shift();
+  while(body.route.length>1 && clearLine(body,body.route[1],near,.11))body.route.shift();
+  const next=body.route[0];
+  if(!next){
+    body.stuck+=step;
+    body.speed=0;
+    return body;
+  }
+  const angle=Math.atan2(next.x-body.x,next.z-body.z);
+  const turn=wrapAngle(angle-body.heading);
+  body.heading+=Math.max(-6*step,Math.min(6*step,turn));
+  body.speed=cruise*Math.max(0,Math.cos(turn));
+  const travel=Math.min(distance(next),body.speed*step);
+  const x=body.x+Math.sin(angle)*travel,z=body.z+Math.cos(angle)*travel;
+  // Reject an unsafe step even if an object has moved since the last search.
+  if(near.some(o=>clearance(x,z,o)<ALIEN_RADIUS+.006)){
+    body.retry=0;
+    body.stuck+=step;
+    return body;
+  }
+  body.x=x;body.z=z;
+  body.stuck=0;
   return body;
 }
 
-export function overlapsObstacle(x: number, z: number, obstacles: Obstacle[], selfId = "") {
+export function overlapsObstacle(x: number, z: number, obstacles: Obstacle[], selfId = "",margin=0) {
   for (const obstacle of obstacles) {
     if (obstacle.id === selfId) continue;
-    if (Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + ALIEN_RADIUS - 1e-4) return true;
+    if (clearance(x,z,obstacle) < ALIEN_RADIUS+margin - 1e-4) return true;
   }
   return false;
 }

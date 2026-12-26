@@ -51,3 +51,20 @@ it("treats buildings, trees and other aliens as solid footprints", () => {
   expect(obstacles[0].radius).toBeGreaterThan(1.8);
   expect(obstacles[1].radius).toBeGreaterThan(0.7);
 });
+
+it("routes around a rotated wall and replans when a crate lands in its path",()=>{
+  const wall=collectObstacles([{id:"wall",templateId:"cafe-fence",name:"fence",
+    position:{x:0,z:3},rotation:{x:0,y:Math.SQRT1_2,z:0,w:Math.SQRT1_2},
+    scale:{x:1,y:1,z:1},props:{}}]);
+  expect(overlapsObstacle(1.9,3,wall)).toBe(true);
+  expect(overlapsObstacle(0,2,wall)).toBe(false);
+  const goal={x:0,z:7};
+  const a=ensureAlienBody("detour",0,0,0,0,0);
+  for(let i=0;i<160;i++){
+    if(i===12)wall.push({id:"crate",x:Math.sign(a.x)*2.9,z:3,radius:.71});
+    stepAlien(a,.04,0,3.15,wall,goal);
+    expect(overlapsObstacle(a.x,a.z,wall)).toBe(false);
+    expect(a.bounce).toBe(0);
+  }
+  expect(Math.hypot(a.x,a.z-7)).toBeLessThan(.25);
+});

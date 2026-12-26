@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.64**
+Current version: **0.5.65**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -35,6 +35,8 @@ The buildings, trees, fence sections and lamps are movable and destructible. Loo
 
 Use the clock and weather controls to see the Sun warm near the horizon, clouds drift across the Moon and stars, and lightning illuminate storm clouds. The Moon follows the current phase for London, Ontario. Its apparent diameter is slightly enlarged to about 0.8° for visibility in VR.
 
+Look up on a clear night to see the Milky Way and occasional shooting stars. The first meteor appears after 7–17 seconds of darkness and can cross any part of the sky. Moonlight makes the band fainter. At the shore, look toward the Sun or Moon to see rippling reflections. The water also reflects clouds, sunset colours, lightning and meteors.
+
 The sky, Sun, Moon and clouds share one draw per view. The app ships both textures locally. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
 
 Lunar image credit goes to NASA’s Goddard Space Flight Center Scientific Visualization Studio, Ernie Wright, using Lunar Reconnaissance Orbiter data. See [Moon Phase and Libration, 2026](https://svs.gsfc.nasa.gov/5587/) and [frame 2177](https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.2177.jpg).
@@ -64,6 +66,8 @@ npm start
 Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. The published app uses Postgres so placed objects stay put after restarts.
 
 ## Controls
+
+**Place** defaults to Free Move. Click the terrain on desktop or aim the VR reticle at the ground and pull the trigger. The model’s anchor lands at that point. Turn on **Grid Snap** to round horizontal positions to whole metres.
 
 - Click the gold clock or blue cloud above the scene to randomize game time or weather independently. In VR, open **Y** and select either title-bar icon or its value with the right trigger. The menu stays open. These changes affect your current session. The day cycle and natural weather changes continue.
 - Look for occasional branching lightning during rain. Storms produce brighter, more frequent strikes than light showers.
@@ -146,7 +150,7 @@ Use **Share visitor link** for a read-only session. Add `?role=cobuilder` for a 
 
 ## Island highlights
 
-Wireframe: Off / On sits beside Headlamp on the VR menu and desktop top bar. Newly placed grey aliens stay solid and start running.
+Wireframe: Off / On sits beside Headlamp on the VR menu and desktop top bar. New grey aliens pause at the placement point for 1.4 seconds before setting off. Runners plan detours around buildings, stalls and fences, skip blocked waypoints and adjust when obstacles move.
 
 Starter Island keeps the upgraded Santa Claus figure. Reload to see the sculpted Santa in place of the earlier block figure. Santa is also in the Object Mall and can be spawned by template `santa_claus`.
 

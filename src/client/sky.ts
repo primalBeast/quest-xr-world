@@ -20,7 +20,7 @@ export interface SkyRig {
 
 export function createSkyRig(scene: THREE.Scene): SkyRig {
   const group = new THREE.Group();
-  const {dome,uniforms,aim,interpolate,starMaterial}=createDome();
+  const {dome,uniforms,aim,interpolate,starMaterial,meteor}=createDome();
   scene.add(dome);
   const loader=new THREE.TextureLoader();
   uniforms.lunar.value=loader.load("/moon-lro.jpg",()=>{ uniforms.moonLoaded.value=1; });
@@ -51,10 +51,27 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   const banks=candidates.slice();
   let checkBanks=0;
 
-  const starCount = 800;
+  // Give the dust band a dense population of much fainter stars in the
+  // existing Points draw. Its plane normal matches skyColor's latitude.
+  const fieldStars=800,starCount=fieldStars+1600;
+  const pole=new THREE.Vector3(.64,.6,.48);
+  const along=new THREE.Vector3(-.6,0,.8);
+  const across=new THREE.Vector3().crossVectors(along,pole);
+  const direction=new THREE.Vector3();
   const starPos = new Float32Array(starCount * 3);
   const starCol = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
+    if(i>=fieldStars){
+      const a=Math.random()*Math.PI;
+      const latitude=(Math.random()+Math.random()+Math.random()-1.5)*.21;
+      direction.copy(along).multiplyScalar(Math.cos(a)).addScaledVector(across,Math.sin(a))
+        .addScaledVector(pole,latitude).normalize().toArray(starPos,i*3);
+      const light=.012+.125*Math.random()**3;
+      starCol[i*3]=light*.86;
+      starCol[i*3+1]=light*.92;
+      starCol[i*3+2]=light;
+      continue;
+    }
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.random() * Math.PI * 0.48;
     const radius = 1;
@@ -121,6 +138,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
         cachedHour=sample;
       }
       interpolate(tick-sample);
+      meteor(dt);
       starMaterial.uniforms.brightness.value=(1-THREE.MathUtils.smoothstep(sunAltitude,-9,1))*.72;
       stars.visible=dome.visible && starMaterial.uniforms.brightness.value>0;
       const weather = state.blend < 0.5 ? state.weather : state.targetWeather;

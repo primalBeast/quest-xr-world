@@ -1,58 +1,56 @@
 import * as THREE from "three";
+import { skyRadiance } from "./skyDome.ts";
 
-export function makeOceanMaterial(): THREE.ShaderMaterial {
+// Share the sky's live uniforms and evaluate only the reflected direction.
+// No second scene render, reflection buffer or per-eye texture copy.
+export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
     uniforms: {
+      ...sky.uniforms,
       uTime: { value: 0 },
-      uWaterLevel: { value: 1.15 },
-      uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
       uDeep: { value: new THREE.Color("#0b3d66") },
       uShallow: { value: new THREE.Color("#3ec6c0") },
-      uSky: { value: new THREE.Color("#7eb7d6") },
     },
     vertexShader: `
-      precision highp float;
       uniform float uTime;
       varying vec3 vWorld;
-      varying vec3 vNormalW;
+      varying vec2 sea;
       void main() {
         vec3 pos = position;
-        float wave = sin(pos.x * 0.045 + uTime * 0.8) * 0.12 + cos(pos.y * 0.038 - uTime * 0.6) * 0.1;
-        pos.z += wave;
+        sea = vec2(pos.x,-pos.y);
+        pos.z += sin(pos.x*.045+uTime*.8)*.12 + cos(pos.y*.038-uTime*.6)*.1;
         vec4 world = modelMatrix * vec4(pos, 1.0);
         vWorld = world.xyz;
-        vNormalW = normalize(mat3(modelMatrix) * vec3(-0.045 * cos(pos.x * 0.045 + uTime * 0.8), 1.0, 0.038 * sin(pos.y * 0.038 - uTime * 0.6)));
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader: `
-      precision highp float;
       uniform float uTime;
-      uniform float uWaterLevel;
-      uniform vec3 uSunDir;
-      uniform vec3 uDeep;
-      uniform vec3 uShallow;
-      uniform vec3 uSky;
+      uniform vec3 uDeep,uShallow;
       varying vec3 vWorld;
-      varying vec3 vNormalW;
+      varying vec2 sea;
+      #define OCEAN
+      ${skyRadiance}
       void main() {
-        float dist = length(vWorld.xz);
-        float shallow = 1.0 - smoothstep(70.0, 130.0, dist);
-        vec3 base = mix(uDeep, uShallow, shallow * 0.85);
-        vec3 viewDir = normalize(cameraPosition - vWorld);
-        float fresnel = pow(1.0 - max(dot(viewDir, normalize(vNormalW)), 0.0), 3.0);
-        vec3 color = mix(base, uSky, fresnel * 0.28);
-        vec3 halfDir = normalize(uSunDir + viewDir);
-        float spec = pow(max(dot(normalize(vNormalW), halfDir), 0.0), 80.0);
-        color += vec3(1.0, 0.92, 0.75) * spec * 0.85;
-        float foam = smoothstep(0.0, 1.0, shallow) * smoothstep(108.0, 92.0, dist) * (0.45 + 0.25 * sin(dist * 0.35 + uTime * 1.6));
-        color = mix(color, vec3(0.92, 0.96, 0.98), clamp(foam, 0.0, 0.55));
-        gl_FragColor = vec4(color, 0.92);
+        vec3 eye=normalize(cameraPosition-vWorld);
+        float fade=1.-smoothstep(35.,220.,length(cameraPosition-vWorld));
+        vec2 swell=sin(sea*.31+sea.yx*.11+uTime*vec2(.81,-1.1));
+        vec2 ripple=sin(sea*2.3+sea.yx*1.2+swell*2.1+uTime*vec2(2.4,1.74));
+        ripple+=.47*sin(sea.yx*5.6-sea*1.4+swell-uTime*3.2);
+        vec2 slope=(.019*swell+.024*ripple*fade)*(.21+.79*fade);
+        vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+        vec3 ray=reflect(-eye,normal);
+        ray.y=abs(ray.y);
+        vec3 reflection=skyColor(ray);
+        float fresnel=pow(1.-clamp(dot(eye,normal),0.,1.),4.);
+        float shallow=1.-smoothstep(70.,130.,length(sea));
+        float daylight=smoothstep(-.14,.27,sunDir.y);
+        vec3 water=mix(uDeep,uShallow,shallow*.75)*(.033+.76*daylight+.38*flash);
+        vec3 color=mix(water,reflection,.09+.77*fresnel);
+        gl_FragColor=vec4(color,.96);
+        #include <colorspace_fragment>
       }
     `,
   });

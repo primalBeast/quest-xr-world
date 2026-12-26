@@ -1,5 +1,5 @@
 import type { Vec3 } from "./schema.ts";
-import { alienPose } from "./alienAvoidance.ts";
+import { alienPose, ensureAlienBody, overlapsObstacle, stepAlien, type Obstacle } from "./alienAvoidance.ts";
 
 export const runnerId="xmas-grey";
 export const home={x:6,z:166.4};
@@ -66,6 +66,36 @@ export function alienAt(object:{id:string;templateId?:string;position:Vec3},seco
 export function livePosition(object:{id:string;templateId?:string;position:Vec3},ground:(x:number,z:number)=>number) {
   if (!alienRuns(object)) return object.position;
   const pose=alienPose(object.id);
-  const p=pose ?? alienAt(object,Date.now()/1000);
+  const p=pose ?? (object.id===runnerId?runnerAt(Date.now()/1000):object.position);
   return {...p,y:ground(p.x,p.z)};
+}
+
+// Advance the patrol only after reaching a waypoint. A runner detouring around
+// a house should never chase a clock-driven target through the next wall.
+export function patrolAlien(object:{id:string;templateId?:string;position:Vec3},dt:number,obstacles:Obstacle[]){
+  const {x,z}=object.position;
+  const village=object.id===runnerId;
+  const body=ensureAlienBody(object.id,x,z,0,x,z);
+  if(body.patrolTime===undefined){
+    body.patrolTime=0;
+    body.pause=village?0:1.4;
+  }
+  if(body.pause>0){
+    body.pause=Math.max(0,body.pause-dt);
+    return body;
+  }
+  let goal=body.goal;
+  if(!goal || Math.hypot(goal.x-body.x,goal.z-body.z)<.55 || body.stuck>.45){
+    // A waypoint can be inside a stall or a newly built wall. Skip it
+    // instead of running around to the far side and immediately turning back.
+    for(let i=0;i<7;i++){
+      body.patrolTime+=village?1.28:1.72;
+      goal=alienAt(object,body.patrolTime);
+      if(!overlapsObstacle(goal.x,goal.z,obstacles,body.id,.28))break;
+    }
+    if(!goal)return body;
+    if(!body.goal)body.heading=Math.atan2(goal.x-body.x,goal.z-body.z);
+    body.stuck=0;
+  }
+  return stepAlien(body,dt,body.heading,village?3.15:1.87,obstacles,goal);
 }
