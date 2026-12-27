@@ -127,3 +127,26 @@ it("isolates a destroyed tree instance and keeps shared geometry usable",()=>{
   sim.clear();
   expect(dispose).not.toHaveBeenCalled();
 });
+
+it("repeated hits bisect small shards, preserve the original fade deadline and wake sleeping parts",()=>{
+  const scene=new T.Scene(),field=collapseField(scene),origin={x:300,z:-60};
+  const triangle=new T.BufferGeometry().setAttribute("position",new T.Float32BufferAttribute([0,0,0,2,0,0,0,2,0],3));
+  const root=new T.Mesh(triangle,new T.MeshBasicMaterial());
+  root.position.set(1,2,-3);
+  field.drop(root,0,origin);
+  for(let i=0;i<120;i++)field.tick(.05,origin,()=>0);
+  const first=field.targets[0];
+  expect(first.material.opacity).toBeLessThan(1);
+  expect(field.strike(first,new V(0,0,-1),origin)).toBe(true);
+  expect(field.targets).toHaveLength(2);
+  expect(field.targets[0].material.opacity).toBeCloseTo(first.material.opacity);
+  const position=field.targets[0].parent!.position.clone();
+  field.tick(.04,origin,()=>0);
+  expect(field.targets[0].parent!.position.z).toBeLessThan(position.z);
+  field.strike(field.targets[0],new V(1,0,0),origin);
+  expect(field.targets).toHaveLength(3);
+  expect(field.strike(first,new V(),origin)).toBe(false);
+  field.tick(2,origin,()=>0);
+  expect(field.targets).toHaveLength(0);
+  expect(scene.children).toHaveLength(0);
+});

@@ -1,3 +1,4 @@
+import { collapseField } from "../src/client/debris.ts";
 import { LocalPhysics } from "../src/client/localPhysics.ts";
 import { expect, it, vi } from "vitest";
 import * as THREE from "three";
@@ -75,7 +76,9 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     const changeSky=vi.fn(),setTemplateId=vi.fn();
     const visitMall=vi.fn(async()=>{}),visitIsland=vi.fn(async()=>{});
     const player={yaw:0,x:80,z:-70};
-    const system = createXrSystem({visitMall,visitIsland,changeSky,menuStatus:()=>status,explode, undo, applyTool, effect,
+    const setPrecision=vi.fn();
+    const debris=collapseField(scene);
+    const system = createXrSystem({debris,setVignette:vi.fn(),setPrecision,visitMall,visitIsland,changeSky,menuStatus:()=>status,explode, undo, applyTool, effect,
       snapGrid:()=>snap, toggleSnap:()=>{snap = !snap;},
       setMode:(value:string)=>{mode=value;}, setTool:(value:string)=>{tool=value;},
       scene,xrRig,objectGroup,terrainGroup:new THREE.Group(),camera,commitMove,applyForce,
@@ -195,7 +198,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     fillText.mockClear();
     choose(753,575); // Undo
     expect(undo).not.toHaveBeenCalled();
-    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,976,930);
+    expect(fillText).toHaveBeenCalledWith(expect.stringContaining("read-only"),46,1042,930);
     choose(753,839);
     choose(581,-18); // Weather remains independent on the weapons page.
     expect(changeSky.mock.calls).toEqual([["time"],["weather"]]);
@@ -251,6 +254,14 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     tick();
     expect(applyForce).toHaveBeenCalledTimes(1);
     expect(applyForce).toHaveBeenCalledWith("building0","blast",65,expect.any(THREE.Vector3),expect.any(THREE.Vector3));
+    const broken=new THREE.Mesh(new THREE.SphereGeometry(.48),new THREE.MeshBasicMaterial());
+    broken.position.set(-1,1.6,-2);
+    debris.drop(broken,0,{x:80,z:-70});
+    const before=debris.targets.length;
+    click(0,0);
+    expect(debris.targets.length).toBeGreaterThan(before);
+    expect(applyForce).toHaveBeenCalledTimes(1); // No repeat damage to the wall behind it.
+    debris.clear();
     click(0,5);
     for(const [x,y] of [[753,839],[753,113],[753,47]]) {
       right.lookAt((x/1024-.5)*2.1,1.6+(.5-(y+60)/1280)*2.13*1280/1040,-3);
@@ -278,7 +289,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     now.mockRestore();
     expect(rightPulse).toHaveBeenCalledTimes(2);
     for(let i=0;i<20;i++) tick();
-    expect(effect.mock.calls.map(c=>c[0])).toEqual(["pulse","gravity","pulse","launch","launch","boom","boom"]);
+    expect(effect.mock.calls.map(c=>c[0])).toEqual(["pulse","gravity","pulse","pulse","launch","launch","boom","boom"]);
     expect(explode).toHaveBeenCalledTimes(2);
     expect(explode).toHaveBeenCalledWith(expect.objectContaining({x:81}),"projectile");
     projectile.position.z=-1.5;
@@ -286,14 +297,41 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(0,5);
     choose(753,575);
     expect(undo).toHaveBeenCalledTimes(1);
+    choose(263,905); // HUD
+    expect(fillText.mock.calls.some(([value])=>value==="WEATHER")).toBe(true);
     choose(753,113); // Place
     expect([mode,tool]).toEqual(["building","place"]);
+    const aimAt=(controller:THREE.Object3D,x:number,y:number)=>{
+      controller.lookAt(x,1.6+y,-1.35);
+      controller.rotateY(Math.PI);
+    };
+    setTemplateId.mockClear();
+    aimAt(left,-.665,.19);
+    click(0,0);
+    expect(setTemplateId).toHaveBeenCalledExactlyOnceWith("starlight-stag");
+    left.quaternion.identity();
     expect(applyTool).not.toHaveBeenCalled();
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);
     expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false);
     writable=false;
     applyTool.mockClear();
+    click(0,5);
+    choose(263,245); // Carve
+    aimAt(right,-.109,-.53);
+    pad(1).buttons[0].pressed=true;
+    pad(1).axes[3]=-1;
+    tick();
+    expect(setPrecision).toHaveBeenLastCalledWith(4);
+    aimAt(right,.34,-.53);
+    tick();
+    expect(setPrecision).toHaveBeenLastCalledWith(10);
+    right.quaternion.identity();
+    tick(); // Dragging off the slider must not start carving.
+    expect(applyTool).not.toHaveBeenCalled();
+    pad(1).buttons[0].pressed=false;
+    pad(1).axes[3]=0;
+    tick();
     click(0,5);
     choose(263,179); // Raise/Lower
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});

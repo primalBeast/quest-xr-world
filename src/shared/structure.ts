@@ -1,7 +1,7 @@
 import {market} from "./market.ts";
 import type { Vec3, WorldObject } from "./schema.ts";
 
-export const BLAST_RADIUS = 7;
+export const BLAST_RADIUS = 4;
 export const cottageYaw = [0.4,-0.5,2.4,-2.5,0.1];
 export const framed = (o: WorldObject) => o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
 

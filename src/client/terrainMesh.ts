@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type TerrainChunkDelta } from "../shared/schema.ts";
 import { cafe } from "../shared/cafe.ts";
-import { worldToChunk, biomeAt, biomeColor, sampleHeight } from "../shared/terrain.ts";
+import { baseHeight, sampleDeltaHeight, worldToChunk, biomeAt, biomeColor, sampleHeight } from "../shared/terrain.ts";
 
 export function terrainRegions(chunkX:number,chunkZ:number,starter:boolean){
   // Keep the complete shoreline underneath the skyline even where the
@@ -19,6 +19,17 @@ export function lodResolution(distanceChunks: number): number {
   if (distanceChunks <= 2) return CHUNK_RES;
   if (distanceChunks <= 4) return 24;
   return 12;
+}
+
+// Keep the base surface on the original edge line at half-metre samples.
+// Fine edits spanning a boundary still contribute their full shared delta.
+function vertexHeight(x:number,z:number,ix:number,iz:number,res:number,rules:BiomeRules,deltas:Map<string,TerrainChunkDelta>){
+  if(res===2*CHUNK_RES){
+    const dx=(iz===0 || iz===res) && ix%2 ? .5 : 0;
+    const dz=(ix===0 || ix===res) && iz%2 ? .5 : 0;
+    if(dx || dz)return (baseHeight(x-dx,z-dz,rules)+baseHeight(x+dx,z+dz,rules))*.5+sampleDeltaHeight(deltas,x,z);
+  }
+  return sampleHeight(x,z,rules,deltas);
 }
 
 export function buildChunkGeometry(
@@ -42,7 +53,7 @@ export function buildChunkGeometry(
     for (let ix = 0; ix < verts; ix++) {
       const wx = chunkX * CHUNK_SIZE + (ix / resolution) * CHUNK_SIZE;
       const wz = chunkZ * CHUNK_SIZE + (iz / resolution) * CHUNK_SIZE;
-      const height = sampleHeight(wx, wz, rules, deltas);
+      const height = vertexHeight(wx,wz,ix,iz,resolution,rules,deltas);
       const i = iz * verts + ix;
       positions[i * 3] = wx - originX;
       positions[i * 3 + 1] = height;
@@ -120,7 +131,7 @@ export function patchChunkMesh(
       const wz = chunkZ * CHUNK_SIZE + (iz / resolution) * CHUNK_SIZE;
       if (brush && Math.hypot(wx - brush.x, wz - brush.z) > margin) continue;
       const i = iz * verts + ix;
-      const height = sampleHeight(wx, wz, rules, deltas);
+      const height = vertexHeight(wx,wz,ix,iz,resolution,rules,deltas);
       position.setY(i, height);
       const hL = sampleHeight(wx - eps, wz, rules, deltas);
       const hR = sampleHeight(wx + eps, wz, rules, deltas);

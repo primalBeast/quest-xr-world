@@ -1006,7 +1006,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       else if (url.pathname === "/api/objects/delete") result = world.deleteObject(String(body.id));
       else if (url.pathname === "/api/environment") result = world.setEnvironment(body);
       else if (url.pathname === "/api/terrain/sculpt") result = body.mode === "carve" || body.mode === "fill"
-        ? world.carveTerrain({ x: Number(body.x), y: Number(body.y), z: Number(body.z), dx: Number(body.dx), dy: Number(body.dy), dz: Number(body.dz), amount: Number(body.amount ?? 1.1), fill: body.mode === "fill" })
+        ? world.carveTerrain({ x: Number(body.x), y: Number(body.y), z: Number(body.z), dx: Number(body.dx), dy: Number(body.dy), dz: Number(body.dz), amount: Number(body.amount ?? 1.1), fill: body.mode === "fill", precision:Number(body.precision??1) })
         : world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
       else if (url.pathname === "/api/terrain/paint") result = world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never);
       else if (url.pathname === "/api/water") result = world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1));

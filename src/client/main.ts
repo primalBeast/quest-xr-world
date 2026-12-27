@@ -41,7 +41,7 @@ import {
   type WorldObject,
   type WorldState,
 } from "../shared/schema.ts";
-import { locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -737,7 +737,7 @@ function refreshChunks(force = false) {
       if(needed.has(key)) continue;
       needed.add(key);
       const dist = Math.max(Math.abs(x - chunkX), Math.abs(z - chunkZ));
-      const res = lodResolution(Math.min(dist,4));
+      const res = dist<=2 ? heightResolution(deltas.get(key)) : lodResolution(Math.min(dist,4));
       const existing = chunks.get(key);
       if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x) continue;
       if (existing) {
@@ -1104,6 +1104,12 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children], true);
   const hit = hits.find(h=>targetId(h));
+  if(interact!=="grab" && interact!=="throw" && collapse.targets.length){
+    const shard=raycaster.intersectObjects(collapse.targets,false)[0];
+    if(shard && shard.distance<(hit?.distance??Infinity) &&
+        shard.distance<(raycaster.intersectObjects(terrainGroup.children,false)[0]?.distance??Infinity))
+      return collapse.strike(shard.object,raycaster.ray.direction,origin);
+  }
   if (!hit) return false;
   let id = targetId(hit) ?? objectIdFromHit(hit.object);
   const vegHit = hit.object.parent === vegGroup || hit.object.parent?.parent === vegGroup;
@@ -1416,24 +1422,33 @@ function noteLocalEdit() {
   if (role === "visitor") setStatus("Local edit on this device");
 }
 
+let carvePrecision=1;
 let carveAim = { y: 0, dx: 0, dy: -0.2, dz: 1, fill: false };
 let strokeLive = false;
-const pendingStroke: Array<{ x: number; y: number; z: number; amount: number; mode: string; dx: number; dy: number; dz: number }> = [];
+const pendingStroke: Array<{ precision?:number; x: number; y: number; z: number; amount: number; mode: string; dx: number; dy: number; dz: number }> = [];
 
-function patchSculpt(x: number, z: number) {
+function patchSculpt(x: number, z: number, radius:number) {
   if (!state) return;
-  const brush = { x, z, radius: 8 };
+  const brush = { x, z, radius };
   for (const mesh of chunks.values()) {
     const cx = Number(mesh.userData.chunkX) * CHUNK_SIZE;
     const cz = Number(mesh.userData.chunkZ) * CHUNK_SIZE;
     if (x + brush.radius < cx || x - brush.radius > cx + CHUNK_SIZE || z + brush.radius < cz || z - brush.radius > cz + CHUNK_SIZE) continue;
+    const res=heightResolution(deltas.get(chunkKey(mesh.userData.chunkX,mesh.userData.chunkZ)));
+    if(mesh.userData.res===lodResolution(0) && res>mesh.userData.res){
+      const old=mesh.geometry;
+      mesh.geometry=buildChunkGeometry(mesh.userData.chunkX,mesh.userData.chunkZ,state.biomeRules,deltas,res,origin.x,origin.z);
+      mesh.userData.res=res;
+      old.dispose();
+      continue;
+    }
     if (!patchChunkMesh(mesh, state.biomeRules, deltas, origin.x, origin.z, brush)) {
       refreshChunks(true);
       break;
     }
   }
   for (const object of state.objects) {
-    if (Math.hypot(object.position.x - x, object.position.z - z) > 8) continue;
+    if (Math.hypot(object.position.x - x, object.position.z - z) > radius) continue;
     const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id);
     if (!mesh) continue;
     object.position.y = groundY(object.position.x, object.position.z);
@@ -1447,7 +1462,7 @@ async function flushSculpt() {
   if (role === "visitor" || !samples.length) return;
   for (const sample of samples) {
     if (sample.mode === "carve" || sample.mode === "fill") {
-      await api("/api/terrain/sculpt", { x: sample.x, y: sample.y, z: sample.z, dx: sample.dx, dy: sample.dy, dz: sample.dz, amount: sample.amount, mode: sample.mode });
+      await api("/api/terrain/sculpt", { x: sample.x, y: sample.y, z: sample.z, dx: sample.dx, dy: sample.dy, dz: sample.dz, amount: sample.amount, mode: sample.mode, precision: sample.precision });
     } else {
       await api("/api/terrain/sculpt", { x: sample.x, z: sample.z, radius: 6, amount: sample.amount, mode: sample.mode });
     }
@@ -1473,7 +1488,7 @@ async function placeTemplate(point: Vec3) {
 function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   if (!state) return;
   if (modeName === "carve" || modeName === "fill") {
-    localBuild.carve(state, { x, y: carveAim.y || groundY(x, z), z }, { x: carveAim.dx, y: carveAim.dy, z: carveAim.dz }, amount, modeName === "fill" || carveAim.fill);
+    localBuild.carve(state, { x, y: carveAim.y || groundY(x, z), z }, { x: carveAim.dx, y: carveAim.dy, z: carveAim.dz }, amount, modeName === "fill" || carveAim.fill, carvePrecision);
   } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
     localBuild.sculpt(state, x, z, modeName, state.biomeRules, amount);
   } else if (modeName === "paint") {
@@ -1484,7 +1499,7 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   const merged = localBuild.merge(state);
   state = merged;
   deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
-  if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z);
+  if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z, modeName==="carve" || modeName==="fill" ? carveRadius(carvePrecision) : 6);
   else {
     refreshChunks(true);
   }
@@ -1498,7 +1513,7 @@ async function persistTool(x: number, z: number, modeName: string, amount = 1.3)
   if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
     await api("/api/terrain/sculpt", { x, z, radius: 6, amount, mode: modeName });
   } else if (modeName === "carve" || modeName === "fill") {
-    await api("/api/terrain/sculpt", { x, y: carveAim.y, z, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz, amount, mode: modeName });
+    await api("/api/terrain/sculpt", { x, y: carveAim.y, z, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz, amount, mode: modeName, precision:carvePrecision });
   } else if (modeName === "paint") {
     await api("/api/terrain/paint", { x, z, radius: 5, paint: ($("paint-select") as HTMLSelectElement).value });
   } else if (modeName === "water") {
@@ -2525,6 +2540,9 @@ new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
 const xrSystem = createXrSystem({
+  debris:collapse,
+  objectName:id=>state?.objects.find(o=>o.id===id)?.name,
+  setPrecision:level=>{carvePrecision=level;},
   changeSky,
   menuStatus:()=>({
     location:state ? locationName(player.x,player.z,state.biomeRules,meshHeightAt(player.x,player.z)) : "Loading…",
@@ -2594,9 +2612,10 @@ const xrSystem = createXrSystem({
       carveAim = { y: point.y, dx: aim?.dx ?? 0, dy: aim?.dy ?? 0, dz: aim?.dz ?? 1, fill: signed < 0 };
       const modeName = signed < 0 ? "fill" : "carve";
       strokeLive = _held;
-      applyLocalTool(x, z, modeName, Math.abs(signed));
+      const depth=Math.max(.08,Math.abs(signed));
+      applyLocalTool(x, z, modeName, depth);
       noteLocalEdit();
-      if (_held) pendingStroke.push({ x, y: point.y, z, amount: Math.abs(signed), mode: modeName, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz });
+      if (_held) pendingStroke.push({ x, y: point.y, z, amount: depth, mode: modeName, dx: carveAim.dx, dy: carveAim.dy, dz: carveAim.dz, precision:carvePrecision });
       else if (role !== "visitor") await persistTool(x, z, modeName, Math.abs(signed));
       return;
     }
@@ -2618,7 +2637,7 @@ const xrSystem = createXrSystem({
     for (const child of vegGroup.children) {
       for (const id of child.userData.ids ?? []) {
         const [x,z]=id.split(":")[2].split(",").map(Number);
-        if (Math.hypot(x-point.x,z-point.z)<=BLAST_RADIUS) instances.add(id);
+        if (id===direct || Math.hypot(x-point.x,z-point.z)<=BLAST_RADIUS) instances.add(id);
       }
     }
     if (role === "visitor") {

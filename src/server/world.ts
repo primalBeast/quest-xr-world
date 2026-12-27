@@ -39,7 +39,7 @@ import {
   chunkKey,
   paintAt,
   sampleHeight,
-  sculptAt,
+  carveRadius, sculptAt,
   worldToChunk,
 } from "../shared/terrain.ts";
 import { computeAllFlows, downhillFlow } from "../shared/water.ts";
@@ -906,7 +906,7 @@ export class WorldEngine {
         const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
         if (!match) continue;
         const x=Number(match[2]), z=Number(match[3]);
-        if (Math.hypot(x-point.x,z-point.z)>BLAST_RADIUS) continue;
+        if (Math.hypot(x-point.x,z-point.z)>(id===direct ? 14 : BLAST_RADIUS)) continue;
         const y=sampleHeight(x,z,this.biomeRules,this.terrain);
         if (Math.hypot(x-point.x,y-point.y,z-point.z)<BLAST_RADIUS || id===direct) {
           this.destroyedVeg.add(id);
@@ -978,12 +978,12 @@ export class WorldEngine {
     });
   }
 
-  carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
+  carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean; precision?:number }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
     const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
     const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
     return this.mutate(() => {
       this.tunnels = [];
-      const chunks = sculptAt(this.terrain, point.x, point.z, 6, amount, input.fill ? "raise" : "lower", this.biomeRules);
+      const chunks = sculptAt(this.terrain, point.x, point.z, carveRadius(input.precision), amount, input.fill ? "raise" : "lower", this.biomeRules);
       this.compactTerrain();
       return { chunks, tunnels: [] };
     });

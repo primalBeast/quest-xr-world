@@ -1,5 +1,12 @@
 # Release Notes
 
+## v0.5.72 — 2026-12-26
+
+- Made debris hittable again. Follow-up shots scatter and split the original fragments without extending their lifetime. Reduced the Rocket Launcher blast radius from 7 m to 4 m.
+- Added an optional VR corner HUD for game time, weather, equipment and carried objects. Toggle it from the Y menu.
+- Added a scrollable Place catalogue and a ten-stop Carve slider. Both respond to either controller independently of the HUD.
+- Kept the original 6 m brush at Smooth and added finer terrain triangles for narrow strokes down to a 0.75 m radius at Precise. Saved terrain retains these edits.
+
 ## v0.5.71 — 2026-12-26
 
 - Kept Christmas Café Island and its shoreline visible across the water. The distant village uses about 54,000 triangles for all 56 objects and follows edits to the actual models.

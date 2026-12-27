@@ -1,4 +1,5 @@
 import * as T from "three";
+import {BLAST_RADIUS} from "../shared/structure.ts";
 import {targetId} from "./gravity.ts";
 import type {XrContext} from "./xr.ts";
 
@@ -83,7 +84,9 @@ export function rockets(ctx:XrContext) {
         ray.set(pos,s.dir);
         ray.far=dt*32;
         const hit=ray.intersectObjects(targets(pos),true).find(h=>targetId(h));
-        let step=hit?.distance ?? ray.far;
+        const shard=ctx.debris && ray.intersectObjects(ctx.debris.targets,false)[0];
+        const debrisHit=shard && shard.distance<(hit?.distance??Infinity) ? shard : null;
+        let step=debrisHit?.distance ?? hit?.distance ?? ray.far;
         let ground=false;
         for(let t=0;t<step;) {
           t=Math.min(t+.12,step);
@@ -93,7 +96,7 @@ export function rockets(ctx:XrContext) {
         }
         s.p.addScaledVector(s.dir,step);
         pos.addScaledVector(s.dir,step);
-        if(!ground && !hit) {
+        if(!ground && !hit && !debrisHit) {
           s.plume.scale.z=Math.min(s.age*26,1.5+.25*Math.sin(97*s.age));
           continue;
         }
@@ -104,13 +107,14 @@ export function rockets(ctx:XrContext) {
         s.wave.visible=s.smoke.visible=true;
         s.core.position.z=0;
         ctx.effect("boom", s.p);
-        void ctx.explode(s.p.clone(),!ground && hit ? targetId(hit) : null).catch(console.error);
+        ctx.debris?.blast(s.p,BLAST_RADIUS,origin,ground?undefined:debrisHit?.object);
+        void ctx.explode(s.p.clone(),!ground && !debrisHit && hit ? targetId(hit) : null).catch(console.error);
       }
       const t=s.age;
-      s.core.scale.setScalar(.2+2.6*(1-Math.exp(-10*t)));
+      s.core.scale.setScalar(.2+1.6*(1-Math.exp(-10*t)));
       s.core.material.color.setRGB(1,Math.max(.12,1-4*t),Math.max(.02,.55-3*t));
       s.core.material.opacity=Math.max(0,1-2.1*t);
-      s.wave.scale.setScalar(.12+5.8*(1-Math.exp(-4*t)));
+      s.wave.scale.setScalar(.12+(BLAST_RADIUS-.12)*(1-Math.exp(-4*t)));
       s.wave.material.opacity=Math.max(0,.85-t*2);
       s.wave.position.y=.12+t*.55;
       s.smoke.material.color.setRGB(.09+Math.exp(-7*t),.07+.43*Math.exp(-10*t),.065);

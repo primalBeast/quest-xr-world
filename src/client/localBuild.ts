@@ -1,5 +1,5 @@
 import {defaultPhysics} from "../shared/physics.ts";
-import { paintAt, sculptAt } from "../shared/terrain.ts";
+import { carveRadius, paintAt, sculptAt } from "../shared/terrain.ts";
 import { PAINT_INDEX, type BiomeRules, type PaintKind, type TerrainChunkDelta, type Vec3, type WaterSource, type WorldObject, type WorldState } from "../shared/schema.ts";
 import { chunkKey } from "../shared/terrain.ts";
 
@@ -82,7 +82,7 @@ export class LocalBuild {
     this.terrain = deltas;
   }
 
-  carve(world: WorldState, hit: Vec3, _direction: Vec3, amount: number, fill: boolean) {
+  carve(world: WorldState, hit: Vec3, _direction: Vec3, amount: number, fill: boolean, precision=1) {
     const deltas = new Map(world.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), {
       chunkX: chunk.chunkX,
       chunkZ: chunk.chunkZ,
@@ -90,7 +90,7 @@ export class LocalBuild {
       paint: chunk.paint ? [...chunk.paint] : null,
     }]));
     for (const [key, delta] of this.terrain) deltas.set(key, delta);
-    sculptAt(deltas, hit.x, hit.z, 6, amount, fill ? "raise" : "lower", world.biomeRules);
+    sculptAt(deltas, hit.x, hit.z, carveRadius(precision), amount, fill ? "raise" : "lower", world.biomeRules);
     this.terrain = deltas;
   }
 
