@@ -70,8 +70,8 @@ class Tailor {
   indices = [[] as number[], [] as number[]];
   seams: [number, number][] = [];
   constructor(readonly far: boolean) {}
-  loft(rows: Section[], feature: "face" | "coat" | "plain" = "plain") {
-    const n = this.far ? 6 : feature === "face" ? 48 : 18;
+  loft(rows: Section[], feature: "face" | "coat" | "plain" = "plain", segmentsPerHalf?: number) {
+    const n = this.far ? 6 : segmentsPerHalf ?? (feature === "face" ? 48 : 18);
     const stride = n + 1;
     const first = this.xyz.length / 3;
     for (const side of [0, 1]) {
@@ -137,11 +137,16 @@ class Tailor {
   }
 }
 
-export function toymaker(far: boolean) {
+// Near-LOD segment counts for starlight-rowan-v2. Far LOD stays at 6.
+export const ROWAN_V2_SEGMENTS = [16, 8, 10, 8, 6, 8, 10, 10, 8, 6, 8, 10, 36, 6, 6, 12, 8, 8] as const;
+
+export function toymaker(far: boolean, lowTri = false) {
   const group = new T.Group(),
     body = new Tailor(far),
     head = new Tailor(far);
   const materials = fabric();
+  let loftIndex = 0;
+  const segments = () => (lowTri ? ROWAN_V2_SEGMENTS[loftIndex++] : undefined);
   const torso: Section[] = [
     [252, 505, 505, 0],
     [273, 422, 590, 102],
@@ -166,7 +171,7 @@ export function toymaker(far: boolean) {
     [963, 330, 673, 167],
     [970, 503, 503, 0],
   ];
-  body.loft(torso, "coat");
+  body.loft(torso, "coat", segments());
   body.loft([
     [223, 503, 503, 0],
     [236, 437, 575, 58],
@@ -175,10 +180,10 @@ export function toymaker(far: boolean) {
     [315, 413, 601, 143],
     [336, 463, 564, 144],
     [341, 510, 510, 0],
-  ]);
+  ], "plain", segments());
   for (const right of [false, true]) {
     function pair(rows: Section[]) {
-      body.loft(rows.map(([y, l, r, d, z]) => (right ? [y, 1012 - r, 1012 - l, d, z] : [y, l, r, d, z])));
+      body.loft(rows.map(([y, l, r, d, z]) => (right ? [y, 1012 - r, 1012 - l, d, z] : [y, l, r, d, z])), "plain", segments());
     }
     pair([
       [331, 338, 338, 0],
@@ -261,6 +266,7 @@ export function toymaker(far: boolean) {
       [269, 505, 505, 0, 88],
     ],
     "face",
+    segments(),
   );
   head.loft([
     [158, 376, 376, 0],
@@ -268,14 +274,14 @@ export function toymaker(far: boolean) {
     [181, 405, 444, 14],
     [206, 430, 441, 9],
     [212, 436, 436, 0],
-  ]);
+  ], "plain", segments());
   head.loft([
     [144, 627, 627, 0],
     [155, 575, 613, 9],
     [175, 566, 598, 15],
     [197, 575, 581, 7],
     [201, 578, 578, 0],
-  ]);
+  ], "plain", segments());
   head.loft([
     [15, 465, 465, 0],
     [21, 433, 487, 35],
@@ -286,7 +292,7 @@ export function toymaker(far: boolean) {
     [143, 402, 590, 109],
     [154, 426, 571, 95],
     [160, 500, 500, 0],
-  ]);
+  ], "plain", segments());
   head.loft([
     [48, 397, 397, 0],
     [73, 366, 414, 38],
@@ -295,7 +301,7 @@ export function toymaker(far: boolean) {
     [162, 334, 366, 26],
     [190, 336, 361, 16],
     [213, 345, 345, 0],
-  ]);
+  ], "plain", segments());
   head.loft([
     [202, 339, 339, 0],
     [212, 311, 366, 27],
@@ -303,7 +309,7 @@ export function toymaker(far: boolean) {
     [261, 304, 370, 33],
     [275, 320, 356, 18],
     [279, 338, 338, 0],
-  ]);
+  ], "plain", segments());
   const face = head.mesh(materials, 249);
   face.name = "rowan-head";
   face.userData.anim = true;

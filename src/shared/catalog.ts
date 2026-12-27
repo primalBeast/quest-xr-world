@@ -28,7 +28,7 @@ export const catalog = [
 const departments = [
   ["Plants","pine-tree","oak-tree","festival-fir","tuft","flower"],
   ["Animals","starlight-stag","dragon"],
-  ["Intelligent Beings","starlight-lantern","starlight-gift","starlight-rowan","santa_claus","village-grey", ...market.map((_,i)=>"worker-"+i)],
+  ["Intelligent Beings","starlight-lantern","starlight-gift","starlight-rowan","starlight-rowan-v2","santa_claus","village-grey", ...market.map((_,i)=>"worker-"+i)],
   ["Tools & Lights","display-0","display-1","lantern","village-lamp","campfire","switch"],
   ["Weapons","display-2","display-3","display-4"],
   ["Buildings","cabin",...houses.map((_,i)=>"lodge-"+i),"dock","door"],

@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.74 — 2026-12-27
+
+- Added `starlight-rowan-v2`, Rowan v2 (Low-Tri). It uses the same profiles, textures, head animation and physics as the original Rowan, with 7,856 near triangles instead of 13,248. The original `starlight-rowan` is unchanged.
+- Rowan v2 is in the Place catalogue and can be spawned with MCP `add_object`. It is not auto-placed in the village.
+
 ## v0.5.73 — 2026-12-26
 
 - Centred the VR HUD between both eyes, brought the cards inward and lowered time and weather. Added high-contrast navy panels, larger text and a permanent eye toggle.
