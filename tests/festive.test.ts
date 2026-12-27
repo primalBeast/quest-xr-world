@@ -27,7 +27,7 @@ describe("Starlight figures", () => {
     world.restoreFromState(saved);
     expect([...world.objects.values()].filter((o) => o.templateId.startsWith("starlight-"))).toHaveLength(7);
     for (const [i, t] of FESTIVE_TEMPLATES.entries()) {
-      if (t.id === "starlight-rowan" || t.id === "starlight-rowan-v2" || t.id === "starlight-rowan-v3") continue;
+      if (t.id === "starlight-rowan" || t.id === "starlight-rowan-v2" || t.id === "starlight-rowan-v3" || t.id === "starlight-rowan-v4") continue;
       const old = originals[i];
       expect(world.objects.get(old.id)?.position).toEqual(old.position);
       const p = world.objects.get(t.id + "-shore")!.position;
@@ -87,10 +87,12 @@ describe("Starlight figures", () => {
       if (id === "starlight-rowan") expect(near).toBe(13248);
       if (id === "starlight-rowan-v2") expect(near).toBe(7856);
       if (id === "starlight-rowan-v3") expect(near).toBe(4944);
+      if (id === "starlight-rowan-v4") expect(near).toBe(3320);
       expect((a.children[0] as Mesh).geometry).toBe((b.children[0] as Mesh).geometry);
       animateFigure(a, 1, 38);
       if (id === "starlight-rowan" || id === "starlight-rowan-v2") expect(triangles()).toBe(3816);
       else if (id === "starlight-rowan-v3") expect(triangles()).toBe(3704);
+      else if (id === "starlight-rowan-v4") expect(triangles()).toBe(2296);
       else expect(triangles()).toBeLessThan(near * 0.45);
       expect((a.children[0] as Mesh).geometry).not.toBe((b.children[0] as Mesh).geometry);
       animateFigure(a, 2, 2);
@@ -115,6 +117,11 @@ it("keeps original Rowan unchanged and builds the low-tri Rowan from the same pa
   expect(triangles(ultra)).toBe(4944);
   animateFigure(ultra, 1, 38);
   expect(triangles(ultra)).toBe(3704);
+  const lite = festiveFigure("starlight-rowan-v4");
+  expect(lite.children.map((child) => child.name)).toEqual(original.children.map((child) => child.name));
+  expect(triangles(lite)).toBe(3320);
+  animateFigure(lite, 1, 38);
+  expect(triangles(lite)).toBe(2296);
 });
 
 it("adds only Rowan to an existing v0.5.28 village and preserves earlier deletions", () => {

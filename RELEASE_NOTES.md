@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.5.76 — 2026-12-27
+
+- Added `starlight-rowan-v4`, Rowan v4 (Lite). It keeps the same textures, head animation and physics, with 3,320 near triangles and 2,296 far triangles. Earlier Rowans are unchanged.
+- Rowan v4 is in the Place catalogue and can be spawned with MCP `add_object`. It is not auto-placed in the village.
+
 ## v0.5.75 — 2026-12-27
 
 - Added `starlight-rowan-v3`, Rowan v3 (Ultra-Low-Tri). It keeps the same textures, head animation and physics, with 4,944 near triangles and 3,704 far triangles. Original Rowan and Rowan v2 are unchanged.
