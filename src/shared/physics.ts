@@ -9,6 +9,8 @@ export interface PhysicsBody {
   hp: number;
   maxHp: number;
   mass: number;
+  crushability: number;
+  crush: number;
   material: MaterialKind;
   flammable: boolean;
   grabbable: boolean;
@@ -82,19 +84,32 @@ export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const building = /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
   const maxHp = building ? 5 : material==="stone" ? 4 : tree || material==="metal" ? 3
     : material==="glass" || material==="snow" || ["tuft","flower","pebble"].includes(templateId) ? 1 : 2;
-  const mass = building ? 48 : tree ? 28 : material === "stone" ? 22 : 8;
+  const key = `${templateId} ${name}`.toLowerCase();
+  const character = /rowan|santa|elf|alien|grey|worker|snowman/.test(key) || templateId.startsWith("starlight-") || templateId === "village-grey" || templateId === "santa_claus";
+  const mass = building ? 12000 : tree ? 420 : material === "stone" ? (templateId === "pebble" ? 3 : 800)
+    : character ? 72 : key.includes("gift") ? 2 : key.includes("crate") ? 14 : material === "snow" ? 18 : material === "metal" ? 36 : 9;
+  const crushability = building ? 0.12 : material === "stone" ? 0.05 : material === "metal" ? 0.08
+    : tree ? 0.28 : character ? 0.86 : key.includes("gift") || material === "snow" ? 0.94 : key.includes("crate") ? 0.48 : 0.4;
   return {
     destructible: true,
     hp: maxHp,
     maxHp,
     mass,
+    crushability,
+    crush: 0,
     material,
     flammable: material === "wood" || material === "organic",
-    grabbable: !building && !tree && mass <= 24,
+    grabbable: !building && !tree,
     destroyed: false,
     burning: false,
     lean: 0,
   };
+}
+
+export function scaledMass(object: WorldObject) {
+  const body = defaultPhysics(object.templateId, object.name);
+  const volume = Math.max(0.05, object.scale.x * object.scale.y * object.scale.z);
+  return body.mass * volume;
 }
 
 export function readPhysics(object: WorldObject): PhysicsBody {
@@ -109,7 +124,9 @@ export function readPhysics(object: WorldObject): PhysicsBody {
   return {
     ...base,
     hp,maxHp,
-    mass: typeof props.mass === "number" ? props.mass : base.mass,
+    mass: scaledMass(object),
+    crushability: typeof props.crushability === "number" ? props.crushability : base.crushability,
+    crush: typeof props.crush === "number" ? Math.max(0, Math.min(1, props.crush)) : 0,
     material: typeof props.material === "string" ? (props.material as MaterialKind) : base.material,
     flammable: typeof props.flammable === "boolean" ? props.flammable : base.flammable,
     grabbable: typeof props.grabbable === "boolean" ? props.grabbable : base.grabbable,
@@ -126,6 +143,8 @@ export function writePhysics(object: WorldObject, body: PhysicsBody): void {
     hp: body.hp,
     maxHp: body.maxHp,
     mass: body.mass,
+    crushability: body.crushability,
+    crush: body.crush,
     material: body.material,
     flammable: body.flammable,
     grabbable: body.grabbable,
@@ -214,9 +233,28 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
   const debris = destroyed
     ? makeDebris(object.id, input.point ?? object.position, body, { ...input, force }, object.templateId.includes("tree") ? 10 : 8)
     : makeDebris(object.id, input.point ?? object.position, body, { ...input, force: force * 0.25 }, 2);
+  if (damage > 0) body.crush = Math.min(1, Math.max(body.crush, 1 - body.hp / Math.max(1, body.maxHp)));
   writePhysics(object, body);
   object.updatedAt = new Date().toISOString();
   return { body, damage, destroyed, debris, impulse };
+}
+
+// Heavy, hard bodies crush lighter, softer ones. A light drop cannot crush stone.
+export function crushForce(crusher: WorldObject, target: WorldObject, speed: number) {
+  const falling = readPhysics(crusher);
+  const under = readPhysics(target);
+  if (under.destroyed) return 0;
+  if (falling.mass < under.mass * 0.45 && falling.crushability >= under.crushability) return 0;
+  if (falling.material === "stone" && under.material === "stone" && falling.mass <= under.mass * 1.15) return 0;
+  const load = falling.mass * (9.81 + Math.max(0, speed) * Math.max(0, speed) * 0.35);
+  const resist = Math.max(8, under.mass * (1.15 - under.crushability) * 6);
+  if (load < resist) return 0;
+  return Math.min(500, (load / resist) * 18 * under.crushability * 4);
+}
+
+export function supportTop(object: WorldObject, height: number) {
+  const crush = readPhysics(object).crush;
+  return object.position.y + height * (1 - crush * 0.72);
 }
 
 export function nearbyIds(objects: WorldObject[], origin: Vec3, radius: number, exceptId: string): string[] {

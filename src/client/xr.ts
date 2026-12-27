@@ -73,11 +73,11 @@ export interface XrContext {
   flushSculpt?: () => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
   explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
-  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "torch" | "throw", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3) => Promise<void>;
+  applyForce: (objectId: string, kind: "punch" | "blast" | "heat" | "torch" | "throw" | "crush", force: number, direction: { x: number; y: number; z: number }, point?: THREE.Vector3, crusherId?: string) => Promise<void>;
   restoreWorld: () => Promise<void>;
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
   rotationFor: (id: string) => THREE.Quaternion;
-  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion, supported?:boolean) => Promise<void>;
+  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion, supported?:boolean, supportId?:string) => Promise<void>;
   takeMallCopy?: (id: string) => Promise<string>;
   headlampOn?: () => boolean;
   toggleHeadlamp?: () => void;
@@ -645,10 +645,10 @@ export function createXrSystem(ctx: XrContext) {
     startGrab(id);
   }
 
-  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion,supported:boolean) {
+  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion,supported:boolean,supportId="") {
     pending.add(id);
     try {
-      if(supported)await ctx.commitMove(id,position.clone(),rotation,true);
+      if(supported)await ctx.commitMove(id,position.clone(),rotation,true,supportId);
       else await ctx.commitMove(id,position.clone(),rotation);
     } catch (error) {
       console.error("VR move failed",error);
@@ -716,7 +716,9 @@ export function createXrSystem(ctx: XrContext) {
       const {position,velocity,rotation,center}=flight;
       const solids=nearbySolids(groups,id,origin,flight,dt);
       const impact=(other:string,speed:number)=>{
-        void ctx.applyForce(other,"throw",Math.min(160,speed*5),velocity.clone().normalize(),center.clone());
+        const downward=velocity.y<-1.2 && Math.abs(velocity.y)>=Math.hypot(velocity.x,velocity.z);
+        if (downward) void ctx.applyForce(other,"crush",speed,velocity.clone().normalize(),center.clone(),id);
+        else void ctx.applyForce(other,"throw",Math.min(160,speed*5),velocity.clone().normalize(),center.clone());
       };
       let resting=false;
       const steps=Math.max(1,Math.ceil(dt*120));
@@ -724,7 +726,7 @@ export function createXrSystem(ctx: XrContext) {
       const live=movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
       if (!live || resting) {
         flights.delete(id);
-        if (live) void settle(id,position,rotation,flight.supported);
+        if (live) void settle(id,position,rotation,flight.supported,flight.supportId);
       }
     }
   }

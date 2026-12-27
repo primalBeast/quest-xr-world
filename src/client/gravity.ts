@@ -161,6 +161,7 @@ export class Flight {
 
   get sweepRadius(){return this.half.length();}
   supported=false;
+  supportId="";
   private readonly before=new THREE.Vector3();
   private readonly span=new THREE.Vector3();
 
@@ -212,8 +213,10 @@ export class Flight {
       const bottom=c.y-span.y;
       if(bottom>floor)return false;
       this.supported=support>terrain;
+      this.supportId=this.supported ? supportId : "";
       c.y+=floor-bottom;
       p.y+=floor-bottom;
+      if(this.supported)impact?.(supportId,Math.max(2,-v.y));
       return true;
     }
     const terrain=ground(c.x,c.z);
@@ -224,6 +227,7 @@ export class Flight {
     const floor=y+this.extent(n)/n.y;
     if (c.y>floor) return false;
     this.supported=support>terrain;
+    this.supportId=this.supported ? supportId : "";
     c.y=floor;
     if(support>terrain && v.y<-2)impact?.(supportId,-v.y);
     this.bounce(n,v.dot(n)<-1.8 ? .22 : 0);

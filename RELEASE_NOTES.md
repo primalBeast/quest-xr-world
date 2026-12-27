@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.78 — 2026-12-27
+
+- Objects now have realistic mass and crushability. A boulder is far heavier and harder than an elf, crate, or gift, and mass scales with object size.
+- A heavy drop crushes a softer object underneath. The crushed object compresses and the falling object descends with it instead of stopping in the air.
+- When a support is crushed away or removed, anything resting on it wakes and falls to the ground or the next solid surface. A light object dropped on a boulder does not crush the boulder.
+
 ## v0.5.77 — 2026-12-27
 
 - Closed the tears on the starter-island mountain. Where a finer terrain chunk met a coarser neighbour, the shared edge now follows the coarser edge so the slope stays watertight.

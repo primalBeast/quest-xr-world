@@ -42,6 +42,7 @@ import {
   type WorldState,
 } from "../shared/schema.ts";
 import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
+import { crushForce } from "../shared/physics.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -314,7 +315,8 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
-  mesh.scale.set(object.scale.x, object.scale.y, object.scale.z);
+  const crush = Math.max(0, Math.min(1, Number(object.props.crush ?? 0)));
+  mesh.scale.set(object.scale.x, object.scale.y * (1 - crush * 0.72), object.scale.z);
   mesh.updateMatrix();
   if (object.props.open) {
     const leaf = mesh.getObjectByName("door-leaf");
@@ -1045,9 +1047,52 @@ function animateBurns(clock:number) {
   }
 }
 
-async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3) {
+const restingOn = new Map<string, string>();
+
+function supportSurface(supportId: string) {
+  const support = state?.objects.find((object) => object.id === supportId);
+  if (!support || support.props.destroyed) return null;
+  const mesh = objectGroup.children.find((child) => child.userData.objectId === supportId)
+    ?? christmasWorld?.group.children.find((child) => child.userData.objectId === supportId);
+  if (!mesh) return null;
+  mesh.updateWorldMatrix(true, true);
+  return new THREE.Box3().setFromObject(mesh).max.y;
+}
+
+function wakeResting(dt: number) {
+  if (!state || !restingOn.size) return;
+  for (const [id, supportId] of [...restingOn]) {
+    const object = state.objects.find((item) => item.id === id);
+    if (!object || object.props.destroyed) { restingOn.delete(id); continue; }
+    const top = supportSurface(supportId);
+    const floor = top ?? groundY(object.position.x, object.position.z);
+    if (object.position.y <= floor + 0.02) {
+      if (top == null) restingOn.delete(id);
+      continue;
+    }
+    const nextY = Math.max(floor, object.position.y - Math.max(1.2, (object.position.y - floor) * 8) * dt);
+    object.position.y = nextY;
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
+    if (mesh) mesh.position.y = nextY;
+    if (nextY <= floor + 0.02) {
+      const drop = { x: object.position.x, y: nextY, z: object.position.z };
+      if (role === "visitor") localPhysics.move(id, drop);
+      else void api("/api/objects/move", { id, position: drop, rotation: object.rotation, worldId: state.worldId });
+      if (top == null) restingOn.delete(id);
+    }
+  }
+}
+
+async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3, crusherId?: string) {
   const worldId=state?.worldId;
   if (kind==="torch" && burns.get(objectId)?.until) return;
+  if (kind==="crush") {
+    const crusher = state?.objects.find((object) => object.id === crusherId);
+    const target = state?.objects.find((object) => object.id === objectId);
+    if (!crusher || !target) return;
+    force = crushForce(crusher, target, force);
+    if (force <= 0) return;
+  }
   if (role === "visitor") {
     if (!state) return;
     localPhysics.hit(state, objectId, {kind, force, direction, point:impact},groundY);
@@ -2678,7 +2723,9 @@ const xrSystem = createXrSystem({
   toggleHeadlamp: () => setHeadlamp(!headlampOn),
   wireframeOn: () => wireframeOn(),
   toggleWireframe: () => setWireframeView(!wireframeOn()),
-  commitMove: async (id,position,q,supported=false) => {
+  commitMove: async (id,position,q,supported=false,supportId="") => {
+    if (supported && supportId) restingOn.set(id, supportId);
+    else restingOn.delete(id);
     quietArrivals.add(id);
     const held=state?.objects.find(o=>o.id===id);
     const resume = !supported && (id === runnerId || held?.templateId==="village-grey");
@@ -3178,6 +3225,7 @@ renderer.setAnimationLoop((time) => {
   if (!renderer.xr.isPresenting) animateCharacter(avatar, clock, Boolean(avatar.userData.moving), Number(avatar.userData.speed ?? 0));
   updatePeers(dt, clock);
   collapse.tick(dt,origin,groundY);
+  wakeResting(dt);
   if (state) {
     const seconds=patrolSeconds;
     for (const child of objectGroup.children) {

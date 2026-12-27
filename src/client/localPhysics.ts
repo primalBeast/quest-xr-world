@@ -7,8 +7,8 @@ import { BLAST_RADIUS } from "../shared/structure.ts";
 type Change = {rotation?: Quat; position?: Vec3; damage?: WorldObject["props"]};
 
 function damageFrom(object: WorldObject): WorldObject["props"] {
-  const { hp, maxHp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset, mass, material, flammable, grabbable, destructible } = object.props;
-  return { hp, maxHp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset, mass, material, flammable, grabbable, destructible };
+  const { hp, maxHp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset, mass, crushability, crush, material, flammable, grabbable, destructible } = object.props;
+  return { hp, maxHp, lean, burning, destroyed, brokenPosts, torchUntil, torchOffset, mass, crushability, crush, material, flammable, grabbable, destructible };
 }
 
 // Keep visitor gameplay separate from shared snapshots and builder API calls.
