@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.71 — 2026-12-26
+
+- Kept Christmas Café Island and its shoreline visible across the water. The distant village uses about 54,000 triangles for all 56 objects and follows edits to the actual models.
+- Added gradual transitions for trim, branches, shadows, lights and ground glow on approach and departure.
+- Closed tree segment ends, overlapped trunk joints and aligned seam vertices. Added regression checks for shoreline coverage, geometry transitions, distant triangle count and open tree edges.
+
 ## v0.5.70 — 2026-12-26
 
 - Capped world-object health at 5 HP and converted legacy health proportionally. Fixed visitor damage on newly placed objects and direct rocket hits on roaming aliens.

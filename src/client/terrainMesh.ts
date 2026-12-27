@@ -1,6 +1,19 @@
 import * as THREE from "three";
 import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type TerrainChunkDelta } from "../shared/schema.ts";
-import { biomeAt, biomeColor, sampleHeight } from "../shared/terrain.ts";
+import { cafe } from "../shared/cafe.ts";
+import { worldToChunk, biomeAt, biomeColor, sampleHeight } from "../shared/terrain.ts";
+
+export function terrainRegions(chunkX:number,chunkZ:number,starter:boolean){
+  // Keep the complete shoreline underneath the skyline even where the
+  // normal streaming square ends. Reuse the outer ring resolution at joins.
+  const regions=[[chunkX-4,chunkX+4,chunkZ-4,chunkZ+4]];
+  if(starter){
+    const lo=worldToChunk(cafe.x-cafe.radius,cafe.z-cafe.radius);
+    const hi=worldToChunk(cafe.x+cafe.radius,cafe.z+cafe.radius);
+    regions.push([lo.chunkX,hi.chunkX,lo.chunkZ,hi.chunkZ]);
+  }
+  return regions;
+}
 
 export function lodResolution(distanceChunks: number): number {
   if (distanceChunks <= 2) return CHUNK_RES;

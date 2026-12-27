@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.70**
+Current version: **0.5.71**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -13,6 +13,8 @@ Save and Load sit on the VR menu and the desktop builder panel. Save stores the 
 Choose **Y → Worlds → Christmas Café Island** on Quest or **Worlds → Christmas Café Island** on desktop and mobile. This jumps to the start of Holly Lane in the Starter Island world, east of the original Christmas Island. The Street map marks the entrance at X 112, Z 138.
 
 The shortcut sets local time to dusk and starts a flurry. On desktop it switches to first person. Use the clock, weather and camera controls to change the view. Follow the wheel tracks past the lanterns, step through the café entrance on the left or continue around the bend to the chapel.
+
+In clear weather, look east from the original Christmas Island or toward X 112, Z 158 from the main island to see the village across the water. Rooflines, snowy trees and lit windows stay in view as you approach. Fine branches, decorations and lantern glow appear gradually. Fog and snowfall still reduce visibility.
 
 The buildings, trees, fence sections and lamps are movable and destructible. Look for **Holly Lane** in the Object Mall or **Worlds → Browse Designs** to reuse any of the nine designs.
 

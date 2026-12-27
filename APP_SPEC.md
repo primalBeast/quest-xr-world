@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.70**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.71**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.70`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.71`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -163,7 +163,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.70"
+APP_VERSION = "0.5.71"
 SCHEMA_VERSION = 1
 ```
 
@@ -356,7 +356,8 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 - In the Starter Island preset, form a separate snow island centred at (112, 158) with a 46 m outer radius, a gently rolling rim and a level village plateau. Keep water between it and the existing Christmas Island. Place the `holly-lane` landmark at (112, 138) looking toward +Z.
 - Install 56 independent objects with stable IDs once per island save. Preserve existing object positions and respect portal transfers, later deletions, movement and damage. The landmark records installation. The nine designs belong to the shared Holly Lane department and remain available in other presets.
 - Compose the arrival around two garlanded picket fences, bows, snow banks, low lanterns, warm light pools and winding wheel tracks. Put the café on the left, with a walkable entrance, a sign, divided windows, a counter, an espresso machine, shelves and seating. Add a star-topped spruce and parcels, porch houses, inns, a chapel with a steeple, and snow-laden deciduous trees wrapped in lights.
-- Share indexed mesh buffers across copies. Use warm vertex lighting, luminous panes, animated point lights rendered as sprites, reduced geometry beyond 23 m, and a 52 m visibility limit. Keep snow footprints separate from the original village. Avoid random vegetation in the street.
+- Share indexed mesh buffers across copies. Keep the shoreline chunks under the village loaded at least at resolution 24 outside the normal streaming square in Starter Island. Render the actual placed objects across the water with normal weather fog. Preserve the Object Mall visibility rules.
+- Keep rooflines, main limbs, warm vertex lighting and luminous panes at long range. Use shared near, middle and skyline indices. Contract fine details over roughly 18–28 m and secondary pieces over 46–72 m before dropping their triangles at 29 and 73 m. Use the same horizontal player distance for both eyes and shadows. Fade light sprites over 28–54 m and ground glow over 16–24 m. Cap branches, overlap trunk joints and align duplicated seam vertices. Keep snow footprints separate from the original village. Avoid random vegetation in the street.
 - Both Worlds menus jump to the entrance, opening Starter Island first when needed. Apply blue hour based on local solar elevation, snow flurries and desktop first person. The normal clock and weather controls remain available.
 
 ### Multi-world manager
@@ -1069,7 +1070,7 @@ The rebuild is complete only when all of the following are true:
 10. An MCP spawn appears in the open VR session within about one second, with the transporter effect, no reload, and no XR session reset.
 11. `/api/world/revision` returns 200 and `Cache-Control: no-store`.
 12. Verify each elf animates a distinct task, responds to the front of a rotated booth and follows it when moved. Verify the four stalls survive save migration, moves, structural damage and restoration. Check that footprints alternate, fade and skip teleports. Test rocket contact, blast falloff, vegetation undo/redo, saved corner damage and collapse of a rotated cottage. Verify both hands start with Gravity after a reload, pick up a target at 27 m and stack it on a second prop. Test a release inside a solid and a fast throw at a thin wall. Destroy a visitor-placed alien in two Pulse hits, check that its own parts tumble and verify cleanup within ten seconds. Check event-only taps, analog pickup, one activation per combined trigger press, one rocket, kick and drum cycle per accepted trigger press, overlapping flights and the 500 ms cooldown, independent mechanical animations, claw alignment, independent hand vibration, steady aim and recoil recovery at 72 and 90 Hz, visible beams, visitor moves and damage after reload, wrist-only throws without a selection box, spatial device and destruction audio, mute, simultaneous independent controller assignments, two-handed rotation from either side, visible tendrils, gentle falls, saved landing position and rotation after reload, one-foot lift at the original reach, damage-free drops and throws, skidding and tumbling and menu selection without firing. Built-in and composite objects are detailed and can be damaged, burned, grabbed, destroyed into debris, and restored.
-13. Visit Christmas Café Island through both menus. Verify the entrance faces the café, the snowy route stays dry, the older island remains separate, all nine designs appear in the mall and edits survive revisits. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
+13. Visit Christmas Café Island through both menus. Check the village and complete shoreline from the main island and the original Christmas Island in clear weather. Approach and retreat without abrupt changes to the skyline. Inspect trunk joints and snow-covered branches from below for gaps. Verify the entrance faces the café, the snowy route stays dry, the older island remains separate, all nine designs appear in the mall and edits survive revisits. Check the preview from both sides, head parallax, XR framebuffer restoration on failure and preview disposal. Verify owner-only saved preview access and the one-time village repair with the mall active. Travel both ways by portal and via both menus. Test carrying one and two objects, release during loading, rejection of a bad second grip, preserved health and pose, and no duplicate displays after reload. Check room-scale arrival, no automatic return, no duplicate worlds, clear approaches, preserved placements and successful visitor travel without changing shared saves. Verify that live polling cannot reset solo travel and that reload rejoins the live session. Verify all departments, saved custom designs, owner-only mall creation, VR browsing and repeated placement across presets. Damage a display, then verify its original and new copies stay intact after a catalog reload. World Manager can create, open, close, rename, duplicate, and delete worlds, with thumbnails and a 3D preview.
 14. The MCP bearer token never appears in the browser.
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify in seeded simulations that both the village runner and new copies explore beyond 20 m without crossing water or colliding. Verify that the original runner covers all four sides of the village, stays put after builder relocation and survives save migration. Place an alien at fractional coordinates, check its initial pose, then block its route and verify a detour. Check that the runner takes a 0.9 m angled lane between chalet foundations without contact and goes around a 0.5 m gap. Check clear-night meteors, the Milky Way and the ocean at sunset and after dark. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
@@ -1081,4 +1082,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.70`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.71`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

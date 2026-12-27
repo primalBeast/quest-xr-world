@@ -48,7 +48,7 @@ import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
 import { animateCharacter } from "./avatar.ts";
 import { setTreeWind, treePrototype } from "./trees.ts";
-import { buildChunkGeometry, buildWaterRibbon, lodResolution, patchChunkMesh } from "./terrainMesh.ts";
+import { buildChunkGeometry, buildWaterRibbon, lodResolution, patchChunkMesh, terrainRegions } from "./terrainMesh.ts";
 import { makeSurfaceMaps, makeTerrainMaterial } from "./textures.ts";
 import { makeOceanMaterial } from "./waterMaterial.ts";
 import { createXrSystem } from "./xr.ts";
@@ -730,12 +730,14 @@ function refreshChunks(force = false) {
   }
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const needed = new Set<string>();
-  for (let z = chunkZ - 4; z <= chunkZ + 4; z++) {
-    for (let x = chunkX - 4; x <= chunkX + 4; x++) {
+  const regions=terrainRegions(chunkX,chunkZ,state.biomeRules.preset==="starter-island");
+  for(const [left,right,top,bottom] of regions){
+    for(let z=top;z<=bottom;z++)for(let x=left;x<=right;x++){
       const key = `${x},${z}`;
+      if(needed.has(key)) continue;
       needed.add(key);
       const dist = Math.max(Math.abs(x - chunkX), Math.abs(z - chunkZ));
-      const res = lodResolution(dist);
+      const res = lodResolution(Math.min(dist,4));
       const existing = chunks.get(key);
       if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x) continue;
       if (existing) {
@@ -3112,7 +3114,7 @@ renderer.setAnimationLoop((time) => {
   const patrolSeconds=Date.now()/1000;
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
   const cafeDistance=state?.biomeRules.preset==="starter-island"?Math.hypot(player.x-cafe.x,player.z-cafe.z):Infinity;
-  tickLane(clock);
+  tickLane(clock,player.x-origin.x,player.z-origin.z);
   cafeSnow.visible=cafeDistance<42;
   if(cafeSnow.visible){
     cafeSnow.position.set(cafe.x-origin.x,(state?.biomeRules.waterLevel??1.15)+2.9,cafe.z-origin.z);
@@ -3171,13 +3173,8 @@ renderer.setAnimationLoop((time) => {
     }
   }
   for (const child of objectGroup.children) {
-    if (child.userData.lane) {
-      const distance=Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
-      child.visible=distance<52;
-      if(child.visible)laneDetail(child,distance);
-      if(!child.visible) continue;
-    }
     const mallDistance = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
+    if (child.userData.lane) laneDetail(child,mallDistance);
     if (state?.biomeRules.preset==="object-mall") {
       child.visible = mallDistance<36 || xrSystem.manipulating(String(child.userData.objectId ?? ""));
       if (!child.visible) continue;
