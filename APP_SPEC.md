@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.74**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.75**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.74`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.75`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.74"
+APP_VERSION = "0.5.75"
 SCHEMA_VERSION = 1
 ```
 
@@ -336,7 +336,7 @@ On preset `starter-island` only:
 - Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A builder placement stops the run. A Gravity Gun release onto terrain returns him to (6, 166.4), grounds and uprights him, and resumes the run immediately. Keep moved and destroyed states across reloads.
 - Follow the shared closed Catmull-Rom route around the cottages and through the market at 3.15 m/s using Unix time. Use the moving position for blast distances. Clear procedural trees along the route, follow terrain, articulate knees and feet at 1.7 strides per second, suspend during VR manipulation and hide the running model beyond 75 m from the village centre.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
-- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island. `starlight-rowan-v2` is the same character at 7,856 near triangles and is available to Place and MCP without replacing the original `starlight-rowan`. Santa Claus is a sculpted `santa_claus` character with velvet, fur, leather, spectacles, a layered beard and a toy sack. Existing `custom_composite` objects named Santa Claus keep their id, position and rotation and upgrade to `santa_claus` on load.
+- A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island. `starlight-rowan-v2` is the same character at 7,856 near triangles and is available to Place and MCP without replacing the original `starlight-rowan`. `starlight-rowan-v3` is the ultra-low-tri version at 4,944 near triangles and 3,704 far triangles, also available to Place and MCP without replacing the earlier Rowans. Santa Claus is a sculpted `santa_claus` character with velvet, fur, leather, spectacles, a layered beard and a toy sack. Existing `custom_composite` objects named Santa Claus keep their id, position and rotation and upgrade to `santa_claus` on load.
 - Use the dedicated festive rendering and placement modules; preserve existing objects and avoid duplicate placements.
 - Stable object ids: `xmas-grey`, `xmas-market-0…3`, `xmas-tree`, `xmas-cottage-0…4`, `xmas-fire-0…3`.
 
@@ -1088,4 +1088,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.74`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.75`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

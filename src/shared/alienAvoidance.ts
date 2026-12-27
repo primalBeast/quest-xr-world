@@ -78,7 +78,7 @@ export function footprintRadius(object: Pick<FootprintSource, "id" | "templateId
   if (object.id.startsWith("xmas-lamp-") || id === "lantern") return 0.28 * span;
   if (object.id.startsWith("xmas-fire-")) return 0.72 * span;
   if (id === "village-grey") return 0.4 * span;
-  if (id === "santa_claus" || id === "starlight-rowan" || id === "starlight-rowan-v2" || id.startsWith("worker-") || name.includes("elf") || name.includes("santa")) return 0.5 * span;
+  if (id === "santa_claus" || id === "starlight-rowan" || id === "starlight-rowan-v2" || id === "starlight-rowan-v3" || id.startsWith("worker-") || name.includes("elf") || name.includes("santa")) return 0.5 * span;
   if (id === "cabin" || id.startsWith("cafe-") || id.startsWith("lodge-") || id.startsWith("booth-") || name.includes("cottage") || name.includes("cabin") || name.includes("chalet")) return 2.15 * span;
   if (id.includes("tree") || name.includes("tree")) return 0.9 * span;
   if (id.includes("rock") || name.includes("rock") || name.includes("boulder")) return 0.85 * span;

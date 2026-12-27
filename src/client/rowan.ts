@@ -70,8 +70,8 @@ class Tailor {
   indices = [[] as number[], [] as number[]];
   seams: [number, number][] = [];
   constructor(readonly far: boolean) {}
-  loft(rows: Section[], feature: "face" | "coat" | "plain" = "plain", segmentsPerHalf?: number) {
-    const n = this.far ? 6 : segmentsPerHalf ?? (feature === "face" ? 48 : 18);
+  loft(rows: Section[], feature: "face" | "coat" | "plain" = "plain", segmentsPerHalf?: number, farSegmentsPerHalf?: number) {
+    const n = this.far ? farSegmentsPerHalf ?? 6 : segmentsPerHalf ?? (feature === "face" ? 48 : 18);
     const stride = n + 1;
     const first = this.xyz.length / 3;
     for (const side of [0, 1]) {
@@ -139,14 +139,22 @@ class Tailor {
 
 // Near-LOD segment counts for starlight-rowan-v2. Far LOD stays at 6.
 export const ROWAN_V2_SEGMENTS = [16, 8, 10, 8, 6, 8, 10, 10, 8, 6, 8, 10, 36, 6, 6, 12, 8, 8] as const;
+export const ROWAN_V3_NEAR = [12, 6, 6, 6, 4, 6, 6, 6, 6, 4, 6, 6, 22, 4, 4, 8, 4, 6] as const;
+export const ROWAN_V3_FAR = [6, 6, 6, 6, 4, 6, 6, 6, 6, 4, 6, 6, 10, 4, 4, 6, 4, 6] as const;
 
-export function toymaker(far: boolean, lowTri = false) {
+export function toymaker(far: boolean, variant: boolean | "v2" | "v3" = false) {
+  const kind = variant === true || variant === "v2" ? "v2" : variant === "v3" ? "v3" : "v1";
   const group = new T.Group(),
     body = new Tailor(far),
     head = new Tailor(far);
   const materials = fabric();
   let loftIndex = 0;
-  const segments = () => (lowTri ? ROWAN_V2_SEGMENTS[loftIndex++] : undefined);
+  const detail = () => {
+    const index = loftIndex++;
+    if (kind === "v2") return [ROWAN_V2_SEGMENTS[index], undefined] as const;
+    if (kind === "v3") return [ROWAN_V3_NEAR[index], ROWAN_V3_FAR[index]] as const;
+    return [undefined, undefined] as const;
+  };
   const torso: Section[] = [
     [252, 505, 505, 0],
     [273, 422, 590, 102],
@@ -171,7 +179,9 @@ export function toymaker(far: boolean, lowTri = false) {
     [963, 330, 673, 167],
     [970, 503, 503, 0],
   ];
-  body.loft(torso, "coat", segments());
+  const coat = detail();
+  body.loft(kind === "v3" ? torso.filter((_, index) => index !== 16 && index !== 18) : torso, "coat", coat[0], coat[1]);
+  const neck = detail();
   body.loft([
     [223, 503, 503, 0],
     [236, 437, 575, 58],
@@ -180,12 +190,13 @@ export function toymaker(far: boolean, lowTri = false) {
     [315, 413, 601, 143],
     [336, 463, 564, 144],
     [341, 510, 510, 0],
-  ], "plain", segments());
+  ], "plain", neck[0], neck[1]);
   for (const right of [false, true]) {
     function pair(rows: Section[]) {
-      body.loft(rows.map(([y, l, r, d, z]) => (right ? [y, 1012 - r, 1012 - l, d, z] : [y, l, r, d, z])), "plain", segments());
+      const next = detail();
+      body.loft(rows.map(([y, l, r, d, z]) => (right ? [y, 1012 - r, 1012 - l, d, z] : [y, l, r, d, z])), "plain", next[0], next[1]);
     }
-    pair([
+    const sleeve: Section[] = [
       [331, 338, 338, 0],
       [350, 317, 372, 50],
       [394, 305, 373, 58],
@@ -201,7 +212,8 @@ export function toymaker(far: boolean, lowTri = false) {
       [725, 190, 271, 45],
       [749, 198, 260, 34],
       [760, 229, 229, 0],
-    ]);
+    ];
+    pair(kind === "v3" ? sleeve.filter((_, index) => index !== 3 && index !== 4 && index !== 9) : sleeve);
     pair([
       [733, 225, 225, 0],
       [745, 198, 257, 32],
@@ -266,22 +278,25 @@ export function toymaker(far: boolean, lowTri = false) {
       [269, 505, 505, 0, 88],
     ],
     "face",
-    segments(),
+    ...detail(),
   );
+  const earLeft = detail();
   head.loft([
     [158, 376, 376, 0],
     [166, 390, 437, 10],
     [181, 405, 444, 14],
     [206, 430, 441, 9],
     [212, 436, 436, 0],
-  ], "plain", segments());
+  ], "plain", earLeft[0], earLeft[1]);
+  const earRight = detail();
   head.loft([
     [144, 627, 627, 0],
     [155, 575, 613, 9],
     [175, 566, 598, 15],
     [197, 575, 581, 7],
     [201, 578, 578, 0],
-  ], "plain", segments());
+  ], "plain", earRight[0], earRight[1]);
+  const hat = detail();
   head.loft([
     [15, 465, 465, 0],
     [21, 433, 487, 35],
@@ -292,7 +307,8 @@ export function toymaker(far: boolean, lowTri = false) {
     [143, 402, 590, 109],
     [154, 426, 571, 95],
     [160, 500, 500, 0],
-  ], "plain", segments());
+  ], "plain", hat[0], hat[1]);
+  const tail = detail();
   head.loft([
     [48, 397, 397, 0],
     [73, 366, 414, 38],
@@ -301,7 +317,8 @@ export function toymaker(far: boolean, lowTri = false) {
     [162, 334, 366, 26],
     [190, 336, 361, 16],
     [213, 345, 345, 0],
-  ], "plain", segments());
+  ], "plain", tail[0], tail[1]);
+  const pom = detail();
   head.loft([
     [202, 339, 339, 0],
     [212, 311, 366, 27],
@@ -309,7 +326,7 @@ export function toymaker(far: boolean, lowTri = false) {
     [261, 304, 370, 33],
     [275, 320, 356, 18],
     [279, 338, 338, 0],
-  ], "plain", segments());
+  ], "plain", pom[0], pom[1]);
   const face = head.mesh(materials, 249);
   face.name = "rowan-head";
   face.userData.anim = true;
