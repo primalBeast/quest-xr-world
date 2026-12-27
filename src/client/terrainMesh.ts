@@ -32,6 +32,53 @@ function vertexHeight(x:number,z:number,ix:number,iz:number,res:number,rules:Bio
   return sampleHeight(x,z,rules,deltas);
 }
 
+export type ChunkNeighbors = { west?: number; east?: number; south?: number; north?: number };
+
+function chunkHeight(chunkX:number,chunkZ:number,ix:number,iz:number,res:number,rules:BiomeRules,deltas:Map<string,TerrainChunkDelta>){
+  const wx = chunkX * CHUNK_SIZE + (ix / res) * CHUNK_SIZE;
+  const wz = chunkZ * CHUNK_SIZE + (iz / res) * CHUNK_SIZE;
+  return vertexHeight(wx,wz,ix,iz,res,rules,deltas);
+}
+
+// A finer edge has to follow the coarser neighbour's straight segments.
+// Otherwise a steep mountain opens a crack wherever the two resolutions meet.
+function stitchEdge(
+  positions: THREE.BufferAttribute | Float32Array,
+  chunkX:number,
+  chunkZ:number,
+  resolution:number,
+  rules:BiomeRules,
+  deltas:Map<string,TerrainChunkDelta>,
+  neighbors:ChunkNeighbors,
+){
+  const verts = resolution + 1;
+  const setY = (i:number, y:number) => {
+    if (positions instanceof Float32Array) positions[i*3+1] = y;
+    else positions.setY(i, y);
+  };
+  const stitch = (neighborRes:number|undefined, edge:"west"|"east"|"south"|"north") => {
+    if (!neighborRes || neighborRes >= resolution) return;
+    const neighborX = chunkX + (edge==="west" ? -1 : edge==="east" ? 1 : 0);
+    const neighborZ = chunkZ + (edge==="south" ? -1 : edge==="north" ? 1 : 0);
+    for (let step = 0; step <= resolution; step++) {
+      const along = (step / resolution) * neighborRes;
+      const i0 = Math.min(neighborRes, Math.floor(along));
+      const i1 = Math.min(neighborRes, i0 + 1);
+      const t = along - i0;
+      const sample = (index:number) => edge==="west" || edge==="east"
+        ? chunkHeight(neighborX, neighborZ, edge==="west" ? neighborRes : 0, index, neighborRes, rules, deltas)
+        : chunkHeight(neighborX, neighborZ, index, edge==="south" ? neighborRes : 0, neighborRes, rules, deltas);
+      const y = sample(i0) * (1 - t) + sample(i1) * t;
+      const i = edge==="west" ? step * verts : edge==="east" ? step * verts + resolution : edge==="south" ? step : resolution * verts + step;
+      setY(i, y);
+    }
+  };
+  stitch(neighbors.west, "west");
+  stitch(neighbors.east, "east");
+  stitch(neighbors.south, "south");
+  stitch(neighbors.north, "north");
+}
+
 export function buildChunkGeometry(
   chunkX: number,
   chunkZ: number,
@@ -40,6 +87,7 @@ export function buildChunkGeometry(
   resolution: number,
   originX: number,
   originZ: number,
+  neighbors: ChunkNeighbors = {},
 ): THREE.BufferGeometry {
   const verts = resolution + 1;
   const positions = new Float32Array(verts * verts * 3);
@@ -83,6 +131,8 @@ export function buildChunkGeometry(
     }
   }
 
+  stitchEdge(positions, chunkX, chunkZ, resolution, rules, deltas, neighbors);
+
   const indices: number[] = [];
   for (let iz = 0; iz < resolution; iz++) {
     for (let ix = 0; ix < resolution; ix++) {
@@ -113,6 +163,7 @@ export function patchChunkMesh(
   originX: number,
   originZ: number,
   brush?: { x: number; z: number; radius: number },
+  neighbors: ChunkNeighbors = {},
 ): boolean {
   const geometry = mesh.geometry;
   const position = geometry.getAttribute("position");
@@ -144,6 +195,7 @@ export function patchChunkMesh(
       normal.setXYZ(i, nx / len, ny / len, nz / len);
     }
   }
+  stitchEdge(position as THREE.BufferAttribute, chunkX, chunkZ, resolution, rules, deltas, neighbors);
   position.needsUpdate = true;
   normal.needsUpdate = true;
   geometry.computeBoundingSphere();

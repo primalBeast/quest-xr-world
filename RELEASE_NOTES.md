@@ -1,5 +1,9 @@
 # Release Notes
 
+## v0.5.77 — 2026-12-27
+
+- Closed the tears on the starter-island mountain. Where a finer terrain chunk met a coarser neighbour, the shared edge now follows the coarser edge so the slope stays watertight.
+
 ## v0.5.76 — 2026-12-27
 
 - Added `starlight-rowan-v4`, Rowan v4 (Lite). It keeps the same textures, head animation and physics, with 3,320 near triangles and 2,296 far triangles. Earlier Rowans are unchanged.

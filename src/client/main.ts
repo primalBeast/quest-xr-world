@@ -738,19 +738,25 @@ function refreshChunks(force = false) {
       needed.add(key);
       const dist = Math.max(Math.abs(x - chunkX), Math.abs(z - chunkZ));
       const res = dist<=2 ? heightResolution(deltas.get(key)) : lodResolution(Math.min(dist,4));
+      const neighborRes = (nx:number, nz:number) => {
+        const nd = Math.max(Math.abs(nx - chunkX), Math.abs(nz - chunkZ));
+        return nd<=2 ? heightResolution(deltas.get(`${nx},${nz}`)) : lodResolution(Math.min(nd,4));
+      };
+      const neighbors = { west: neighborRes(x-1,z), east: neighborRes(x+1,z), south: neighborRes(x,z-1), north: neighborRes(x,z+1) };
+      const seam = `${neighbors.west},${neighbors.east},${neighbors.south},${neighbors.north}`;
       const existing = chunks.get(key);
-      if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x) continue;
+      if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x && existing.userData.seam === seam) continue;
       if (existing) {
         terrainGroup.remove(existing);
         existing.geometry.dispose();
       }
-      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z);
+      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z, neighbors);
       const mesh = new THREE.Mesh(geometry, terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z };
+      mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z, seam, neighbors };
       mesh.frustumCulled = false;
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
@@ -1437,12 +1443,12 @@ function patchSculpt(x: number, z: number, radius:number) {
     const res=heightResolution(deltas.get(chunkKey(mesh.userData.chunkX,mesh.userData.chunkZ)));
     if(mesh.userData.res===lodResolution(0) && res>mesh.userData.res){
       const old=mesh.geometry;
-      mesh.geometry=buildChunkGeometry(mesh.userData.chunkX,mesh.userData.chunkZ,state.biomeRules,deltas,res,origin.x,origin.z);
+      mesh.geometry=buildChunkGeometry(mesh.userData.chunkX,mesh.userData.chunkZ,state.biomeRules,deltas,res,origin.x,origin.z,mesh.userData.neighbors ?? {});
       mesh.userData.res=res;
       old.dispose();
       continue;
     }
-    if (!patchChunkMesh(mesh, state.biomeRules, deltas, origin.x, origin.z, brush)) {
+    if (!patchChunkMesh(mesh, state.biomeRules, deltas, origin.x, origin.z, brush, mesh.userData.neighbors ?? {})) {
       refreshChunks(true);
       break;
     }
