@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.5.73 — 2026-12-26
+
+- Centred the VR HUD between both eyes, brought the cards inward and lowered time and weather. Added high-contrast navy panels, larger text and a permanent eye toggle.
+- Added equipment selection directly from either hand card. Aim with either controller to change the targeted hand’s weapon or tool independently.
+- Changed Place to move six designs per stick push. Added page numbers and kept partial final pages aligned.
+
 ## v0.5.72 — 2026-12-26
 
 - Made debris hittable again. Follow-up shots scatter and split the original fragments without extending their lifetime. Reduced the Rocket Launcher blast radius from 7 m to 4 m.

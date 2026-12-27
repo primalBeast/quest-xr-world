@@ -2601,14 +2601,14 @@ const xrSystem = createXrSystem({
   selectedId: () => selectedId,
   setSelectedId: selectObject,
   displaySigns: () => arcade.children.filter(c=>c.userData.objectId),
-  applyTool: async (point, _held, amount, aim) => {
+  applyTool: async (point, _held, amount, aim, handTool=tool) => {
     if (!state) return;
     const originNow = origin;
     const x = point.x + originNow.x;
     const z = point.z + originNow.z;
-    if(tool==="place") return placeTemplate({x,y:point.y,z});
+    if(handTool==="place") return placeTemplate({x,y:point.y,z});
     const signed = typeof amount === "number" ? amount : 1.3;
-    if (tool === "carve") {
+    if (handTool === "carve") {
       carveAim = { y: point.y, dx: aim?.dx ?? 0, dy: aim?.dy ?? 0, dz: aim?.dz ?? 1, fill: signed < 0 };
       const modeName = signed < 0 ? "fill" : "carve";
       strokeLive = _held;
@@ -2619,7 +2619,7 @@ const xrSystem = createXrSystem({
       else if (role !== "visitor") await persistTool(x, z, modeName, Math.abs(signed));
       return;
     }
-    const modeName = tool === "raise" && signed < 0 ? "lower" : tool;
+    const modeName = handTool === "raise" && signed < 0 ? "lower" : handTool;
     const step = Math.abs(signed);
     strokeLive = _held;
     applyLocalTool(x, z, modeName, step);

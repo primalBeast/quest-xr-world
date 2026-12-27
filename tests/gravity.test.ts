@@ -306,24 +306,24 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       controller.rotateY(Math.PI);
     };
     setTemplateId.mockClear();
-    aimAt(left,-.665,.19);
+    aimAt(left,-.535,.175);
     click(0,0);
     expect(setTemplateId).toHaveBeenCalledExactlyOnceWith("starlight-stag");
     left.quaternion.identity();
     expect(applyTool).not.toHaveBeenCalled();
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);
-    expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false);
+    expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(1,0,-1),false,undefined,undefined,"place");
     writable=false;
     applyTool.mockClear();
     click(0,5);
     choose(263,245); // Carve
-    aimAt(right,-.109,-.53);
+    aimAt(right,-.095,-.49);
     pad(1).buttons[0].pressed=true;
     pad(1).axes[3]=-1;
     tick();
     expect(setPrecision).toHaveBeenLastCalledWith(4);
-    aimAt(right,.34,-.53);
+    aimAt(right,.29,-.49);
     tick();
     expect(setPrecision).toHaveBeenLastCalledWith(10);
     right.quaternion.identity();
@@ -399,6 +399,31 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     choose(753,179); // Unequip
     choose(753,47);
     expect(system.torches[1].visible).toBe(false);
+    // Change the opposite hand through the HUD. The pointing hand keeps
+    // its original equipment and its trigger cannot also shoot or build.
+    effect.mockClear();
+    applyTool.mockClear();
+    aimAt(left,.58,-.49);
+    click(0,0);
+    aimAt(left,.16,.104); // Right hand, weapon column, Pulse.
+    click(0,0);
+    expect(right.getObjectByName("Pulse")!.visible).toBe(true);
+    aimAt(right,-.58,-.49);
+    click(1,0);
+    aimAt(right,-.16,.205); // Left hand, tool column, Place.
+    click(1,0);
+    expect(right.getObjectByName("Pulse")!.visible).toBe(true);
+    expect(left.getObjectByName("Pulse")!.visible).toBe(false);
+    expect(effect).not.toHaveBeenCalled();
+    expect(applyTool).not.toHaveBeenCalled();
+    left.quaternion.identity();
+    raycastGround.mockReturnValue({x:-1,y:0,z:-1,distance:1});
+    click(0,0);
+    expect(applyTool).toHaveBeenCalledExactlyOnceWith(new THREE.Vector3(-1,0,-1),false,undefined,undefined,"place");
+    aimAt(right,0,.405);
+    click(1,0);
+    click(1,0);
+    expect(effect).not.toHaveBeenCalled();
     // A physical step away from the room origin must not offset world arrivals.
     camera.position.set(.7,1.6,-.2);
     Object.assign(player,{x:6,z:68,yaw:Math.PI});

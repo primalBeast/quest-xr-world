@@ -69,7 +69,7 @@ export interface XrContext {
   toggleSnap: () => void;
   selectedId: () => string | null;
   setSelectedId: (id: string | null) => void;
-  applyTool: (point: THREE.Vector3, held: boolean, amount?: number, aim?: { dx: number; dy: number; dz: number }) => Promise<void>;
+  applyTool: (point: THREE.Vector3, held: boolean, amount?: number, aim?: { dx: number; dy: number; dz: number }, handTool?:Tool) => Promise<void>;
   flushSculpt?: () => Promise<void>;
   playInteract: (objectId: string) => Promise<void>;
   explode: (point: THREE.Vector3, direct: string|null) => Promise<void>;
@@ -272,11 +272,33 @@ export function createXrSystem(ctx: XrContext) {
   ctx.scene.add(teleportLine, teleportRing);
 
   let vrConfig = defaultVrControllerConfig();
-  const hud=xrHud(ctx);
+  const hud=xrHud(ctx,equipHand);
   let menuOpen = false;
   let menuMessage = "";
   const readOnly = "Shared world read-only • Moves and damage saved in this tab";
   const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
+  // The Y menu retains its shared builder controls. A hand-card selection
+  // overrides just that controller, including the stick used for sculpting.
+  const handTools:Partial<Record<VrHand,Tool>>={};
+  function toolFor(hand:VrHand):Tool{
+    if(equipped[hand] || ctx.getMode()!=="building")return "select";
+    return handTools[hand]??ctx.getTool();
+  }
+  function equipHand(hand:VrHand,item:Weapon|Tool){
+    const state=controllerFor(hand);
+    if(state.handedness===hand && state.grabId)release(state,null);
+    const weapon=weapons.find(w=>w===item);
+    if(weapon){
+      equipped[hand]=weapon;
+      delete handTools[hand];
+    }else{
+      const other=hand==="left"?"right":"left";
+      if(!equipped[other] && !handTools[other])handTools[other]=toolFor(other);
+      equipped[hand]=null;
+      handTools[hand]=item as Tool;
+      if(item!=="select")ctx.setMode("building");
+    }
+  }
   let page: "main" | "departments" | "designs" | "worlds" | "weapons" | "hands" | "save" | "load" = "main";
   let saves: Array<{ id: string; name: string; createdAt: string }> = [];
   let saveOffset = 0;
@@ -455,7 +477,7 @@ export function createXrSystem(ctx: XrContext) {
     raycaster.set(rayOrigin, rayDir);
     const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
     const targets = collectRayTargets(rayOrigin,raycaster.far);
-    if (!menu.visible && !equipped.right && ctx.getTool()==="select" && controller===controllerFor("right").controller) {
+    if (!menu.visible && !equipped.right && toolFor("right")==="select" && controller===controllerFor("right").controller) {
       targets.push(...ctx.displaySigns());
     }
     const hits = menu.visible ? [] : raycaster.intersectObjects(targets, true);
@@ -464,8 +486,7 @@ export function createXrSystem(ctx: XrContext) {
     const terrainHit = menu.visible ? null : raycaster.intersectObjects(ctx.terrainGroup.children, false)[0] ?? null;
     // In Place mode the displayed reticle and the trigger use the same terrain
     // intersection. A nearer branch or prop must not change the aim.
-    const placing=ctx.getMode()==="building" && ctx.getTool()==="place" &&
-      !controllers.some(s=>s.controller===controller && s.handedness!=="none" && equipped[s.handedness]);
+    const placing=hand && hand!=="none" && toolFor(hand)==="place";
     const ground = menu.visible || (placing && terrainHit) ? null : ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
     let hit: { id?: string | null; object: THREE.Object3D | null; point: THREE.Vector3; distance: number } | null = placing ? null : objectHit;
     if (terrainHit && (!hit || terrainHit.distance < hit.distance)) {
@@ -558,15 +579,16 @@ export function createXrSystem(ctx: XrContext) {
       ctx.effect("gravity", worldPoint(origin));
       state.flashUntil = performance.now() + 140;
     }
-    if (!weapon && ctx.getMode() === "building" && ctx.getTool() !== "select") {
-      const placing=ctx.getTool()==="place";
+    const tool=toolFor(hand);
+    if (!weapon && ctx.getMode() === "building" && tool !== "select") {
+      const placing=tool==="place";
       const ground = placing ? null : ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
       const aim = placing ? hit?.point : terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
       if (!aim) return;
       pulse(state.controller);
-      if (ctx.getTool() === "raise" || ctx.getTool() === "carve") return;
-      if (ctx.getTool() === "speak") ctx.setSpeakPoint(worldPoint(aim));
-      else void ctx.applyTool(aim.clone(), false).catch(() => {
+      if (tool === "raise" || tool === "carve") return;
+      if (tool === "speak") ctx.setSpeakPoint(worldPoint(aim));
+      else void ctx.applyTool(aim.clone(),false,undefined,undefined,tool).catch(() => {
         menuMessage = "Edit failed • Check your connection and edit access";
         menuOpen = true;
         page = "main";
@@ -593,7 +615,7 @@ export function createXrSystem(ctx: XrContext) {
       return;
     }
     if (!id || pending.has(id) || controllers.some(c=>c.grabId===id)) return;
-    if (!weapon && id.startsWith("exhibit-") && ctx.getTool()==="select") {
+    if (!weapon && id.startsWith("exhibit-") && tool==="select") {
       ctx.setSelectedId(id);
       pulse(state.controller);
       return;
@@ -800,13 +822,16 @@ export function createXrSystem(ctx: XrContext) {
       choice = weapons.find(w => w === button) ?? null;
       page = "hands";
     } else if (button === "Left" || button === "Right") {
-      equipped[button === "Left" ? "left" : "right"] = choice;
+      const target=button==="Left"?"left":"right";
+      delete handTools[target];
+      equipped[target]=choice;
       page = "main";
       menuOpen = false;
     } else if (button === "Building" || button === "Playing") {
       ctx.setMode(button === "Building" ? "building" : "playing");
       menuMessage = button + " mode selected";
     } else if (["Select", "Place", "Raise/Lower", "Lower", "Carve", "Paint", "Water", "Speak"].includes(button)) {
+      delete handTools.left;delete handTools.right;
       ctx.setTool((button === "Raise/Lower" ? "raise" : button.toLowerCase()) as Tool);
       if (button !== "Select") {
         ctx.setMode("building");
@@ -1085,7 +1110,7 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   function actionFor(hand: VrHand, input: VrButtonInput): VrAction {
-    if (input === "trigger" && (equipped[hand] || menuOpen)) return "interact_select";
+    if (input === "trigger" && (equipped[hand] || handTools[hand] || menuOpen)) return "interact_select";
     if (hand === "left" && (input === "a_button" || input === "b_button")) return "none";
     if (hand === "right" && (input === "x_button" || input === "y_button")) return "none";
     return vrConfig[hand][input];
@@ -1147,24 +1172,26 @@ export function createXrSystem(ctx: XrContext) {
     return !!controllerFor(hand).grabId && (vrConfig[hand].thumbstick!=="move" || pressed(hand,"thumbstick_press"));
   }
 
-  let sculptAtMs = 0;
+  const sculptAtMs={left:0,right:0};
   let sculptStroke = false;
-  function sculptWithStick(pad: Gamepad | null, dt: number) {
-    if (!pad || equipped.right || menuOpen || ctx.getMode() !== "building" || (ctx.getTool() !== "raise" && ctx.getTool() !== "carve")) return false;
-    if (!pressed("right", "trigger")) return false;
+  function sculptWithStick(hand:VrHand,pad: Gamepad | null, dt: number) {
+    const tool=toolFor(hand);
+    if(!pad || menuOpen || (tool!=="raise" && tool!=="carve"))return false;
+    if(hand==="left" && !handTools.left)return false;
+    if(!pressed(hand,"trigger"))return false;
     const stick = stickAxes(pad.axes);
     if (Math.abs(stick.y) < 0.18) return true;
-    const right = controllerFor("right");
-    const { hit, origin, direction } = raycast(right.controller);
+    const state=controllerFor(hand);
+    const { hit, origin, direction } = raycast(state.controller);
     const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
     const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
     if (!aim) return false;
     const now = performance.now();
-    if (now - sculptAtMs > 70) {
-      sculptAtMs = now;
+    if (now - sculptAtMs[hand] > 70) {
+      sculptAtMs[hand] = now;
       // Quest stick Y is negative when pushed forward.
       const amount = Math.min(0.55, Math.abs(stick.y) * dt * 2.4);
-      void ctx.applyTool(aim.clone(), true, stick.y < 0 ? amount : -amount, { dx: direction.x, dy: direction.y, dz: direction.z }).catch(() => undefined);
+      void ctx.applyTool(aim.clone(), true, stick.y < 0 ? amount : -amount, { dx: direction.x, dy: direction.y, dz: direction.z },tool).catch(() => undefined);
     }
     return true;
   }
@@ -1219,7 +1246,9 @@ export function createXrSystem(ctx: XrContext) {
     if (summary !== lastSummary) drawMenu();
   }
 
-  function handLabel(hand:VrHand,toolName:string){
+  function handLabel(hand:VrHand){
+    const tool=toolFor(hand);
+    const toolName=tool==="select"?"Bare":tool==="raise"?"Raise / Lower":tool[0].toUpperCase()+tool.slice(1);
     const item=equipped[hand]??toolName;
     const id=controllerFor(hand).grabId;
     if(!id || !hud.enabled())return item;
@@ -1237,9 +1266,12 @@ export function createXrSystem(ctx: XrContext) {
     else launcher.clear();
     advanceFlights(dt);
     if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
-    const activeTool=ctx.getMode()==="building" && ctx.getTool()!=="select" ? ctx.getTool() : "";
-    const panelTool=(!equipped.left || !equipped.right) && (activeTool==="place" || activeTool==="carve") ? activeTool : "";
-    const buildingHint = !panelTool && presenting && !menuOpen && ctx.getMode() === "building" && ctx.getTool() !== "select";
+    const leftTool=toolFor("left"),rightTool=toolFor("right");
+    const place=leftTool==="place" || rightTool==="place";
+    const carve=leftTool==="carve" || rightTool==="carve";
+    const panelTool=place || carve;
+    const buildingHint=!panelTool && presenting && !menuOpen && !handTools.left && !handTools.right &&
+      (leftTool!=="select" || rightTool!=="select");
     if (buildingHint) showToolHint();
     hint.visible = presenting && !panelTool && (buildingHint || performance.now() < hintUntil);
     if (!presenting) {
@@ -1263,13 +1295,15 @@ export function createXrSystem(ctx: XrContext) {
     const rightPad = gamepad("right");
     readButtons("left", leftPad);
     readButtons("right", rightPad);
-    const toolName=activeTool ? activeTool[0].toUpperCase()+activeTool.slice(1) : "Bare";
-    hud.begin(menuOpen,panelTool,handLabel("left",toolName),handLabel("right",toolName));
+    hud.begin(menuOpen,place,carve,handLabel("left"),handLabel("right"));
     for(const hand of ["left","right"] as const){
       const state=controllerFor(hand),pad=hand==="left"?leftPad:rightPad;
       hud.aim(hand,state.handedness===hand && !state.grabId ? state.controller:null,
         stickAxes(pad?.axes??[]).y,pressed(hand,"trigger"),justPressed(hand,"trigger"));
-      if(hud.hits[hand] && justPressed(hand,"trigger"))pulse(state.controller);
+      if(hud.hits[hand] && justPressed(hand,"trigger")){
+        pulse(state.controller);
+        if(menuOpen)drawMenu();
+      }
     }
     hud.draw();
     rotateHeld();
@@ -1298,14 +1332,16 @@ export function createXrSystem(ctx: XrContext) {
       }
       if (!pressed(hand,"trigger")) release(state, launchVelocity(state.flick,ctx.xrRig.quaternion));
     }
-    if (!hud.busy("left") && !hud.scrolling.left && !adjustingReach("left")) applyStick("left", leftPad, dt);
-    const sculpting = !hud.busy("right") && sculptWithStick(rightPad, dt);
+    const leftStroke=!hud.busy("left") && sculptWithStick("left",leftPad,dt);
+    const rightStroke=!hud.busy("right") && sculptWithStick("right",rightPad,dt);
+    if (!leftStroke && !hud.busy("left") && !hud.scrolling.left && !adjustingReach("left")) applyStick("left", leftPad, dt);
+    const sculpting=leftStroke || rightStroke;
     if (!sculpting && sculptStroke) {
       sculptStroke = false;
       void ctx.flushSculpt?.();
     }
     if (sculpting) sculptStroke = true;
-    if (!sculpting && !hud.busy("right") && !hud.scrolling.right && !adjustingReach("right")) applyStick("right", rightPad, dt);
+    if (!rightStroke && !hud.busy("right") && !hud.scrolling.right && !adjustingReach("right")) applyStick("right", rightPad, dt);
     if ((!leftPad && !rightPad) || (hud.busy("left") && vrConfig.left.thumbstick==="move") || (hud.busy("right") && vrConfig.right.thumbstick==="move")) ctx.setVignette(false);
     else if (vrConfig.left.thumbstick !== "move" && vrConfig.right.thumbstick !== "move") ctx.setVignette(false);
 
@@ -1403,7 +1439,7 @@ export function createXrSystem(ctx: XrContext) {
       menu.position.set(menuAnchor.x - origin.x, menuAnchor.y, menuAnchor.z - origin.z);
       menu.updateMatrixWorld(true);
       const right = controllerFor("right");
-      const hoverHit = right.handedness === "right" ? raycast(right.controller).menuHit : null;
+      const hoverHit = right.handedness === "right" && !hud.busy("right") ? raycast(right.controller).menuHit : null;
       hoverButton = hoverHit?.uv ? menuCommand(hoverHit.uv.x, hoverHit.uv.y, buttons()) : null;
       if (hoverButton && justPressed("right", "trigger")) {
         pulse(right.controller);
@@ -1461,17 +1497,17 @@ export function createXrSystem(ctx: XrContext) {
       const flash = performance.now()<state.flashUntil;
       (state.ray.material as THREE.LineBasicMaterial).color.set(flash ? (hand && equipped[hand]==="Igniter" ? 0xff6725 : 0xbbeeff) : state.grabId ? 0x59ffdc : 0xffda90);
       const aiming = Boolean(hand && equipped[hand] !== "Torch" && (actionFor(hand, "trigger") === "interact_select" || actionFor(hand, "trigger") === "destroy_impulse"));
-      const building = Boolean(hand && !equipped[hand] && ctx.getMode() === "building" && ctx.getTool() !== "select");
+      const building = Boolean(hand && toolFor(hand)!=="select");
       const showRay = aiming || building || menuOpen;
       state.ray.visible = menuOpen ? hand === "right" : showRay && !tether;
-      const panelHit=hand && !menuOpen ? hud.hits[hand] : null;
-      const end = menuOpen ? menuHit : panelHit ?? hit;
+      const panelHit=hand ? hud.hits[hand] : null;
+      const end = panelHit ?? (menuOpen ? menuHit : hit);
       state.reticle.renderOrder=panelHit?1001:0;
       state.reticle.scale.setScalar(panelHit ? .27 : 1);
       (state.reticle.material as THREE.MeshBasicMaterial).depthTest=!panelHit;
       if(panelHit)state.ray.visible=true;
       state.reticle.visible = !tether && Boolean(end) && (showRay || teleportHeld || !!panelHit);
-      const rayLength = menuOpen ? (menuHit?.distance ?? 6) : state.grabId ? state.reach : end ? Math.max(0.05, end.distance) : 6;
+      const rayLength = panelHit ? panelHit.distance : menuOpen ? (menuHit?.distance ?? 6) : state.grabId ? state.reach : end ? Math.max(0.05, end.distance) : 6;
       const rayPos = state.ray.geometry.getAttribute("position");
       rayPos.setXYZ(1, 0, 0, -rayLength);
       rayPos.needsUpdate = true;
