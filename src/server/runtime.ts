@@ -293,11 +293,21 @@ async function bootStore(): Promise<void> {
   if (world && library) return;
   try {
     installIsland(await loadIsland(async (name) => {
-      try { return await readFile("public"+islandFolder+name); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        return await readFile("public/__cursor/assets/worlds/middle-earth/"+name);
+      const candidates = [
+        "public" + islandFolder + name,
+        "dist" + islandFolder + name,
+        "public/__cursor/assets/worlds/middle-earth/" + name,
+        "dist/__cursor/assets/worlds/middle-earth/" + name,
+      ];
+      let missing: unknown;
+      for (const path of candidates) {
+        try { return await readFile(path); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          missing = error;
+        }
       }
+      throw missing;
     }));
   } catch(error) {
     if ((error as NodeJS.ErrnoException).code!=="ENOENT") console.warn("Middle-earth unavailable",error);

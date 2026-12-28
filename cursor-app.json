@@ -1,4 +1,3 @@
 {
-  "database": "postgres",
-  "assets": "public/__cursor/assets"
+  "database": "postgres"
 }

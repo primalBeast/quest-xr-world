@@ -94,9 +94,11 @@ export class WorldLibrary {
   }
 
   openDefaultWorld(): void {
+    if (!island || this.meta("defaultStartup") === "middle-earth-0.6.4") return;
+    if (this.activeId && this.row(this.activeId)) this.saveActive();
     const id = this.ensureMiddleEarth();
-    if (!id || this.meta("defaultStartup") === "middle-earth-0.6.3") return;
-    this.setMeta("defaultStartup", "middle-earth-0.6.3");
+    if (!id) return;
+    this.setMeta("defaultStartup", "middle-earth-0.6.4");
     this.activeId = id;
     this.load(this.row(id)!);
     this.setMeta("activeWorldId", id);

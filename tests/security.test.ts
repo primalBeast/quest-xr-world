@@ -50,7 +50,7 @@ describe("live server locks", () => {
       "test-mcp-token", { OWNER_EMAIL: "dev@example.com" });
     onTestFinished(() => stopServer(child));
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.6.3");
+    expect(health.version).toBe("0.6.4");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -256,7 +256,7 @@ describe("live server locks", () => {
       const folder = "worlds/middle-earth";
       if (existsSync(join("public", folder))) {
         for (const name of ["metadata.json", "landmarks.json", "hydrology.json", "heightmap_16bit.png",
-          "albedo_map.png", "normal_map.png", "ao_map.png"]) {
+          "albedo_map.webp", "normal_map.webp", "ao_map.png"]) {
           const asset = await fetch(`http://127.0.0.1:${port}/${folder}/${name}`);
           expect(asset.status).toBe(200);
           expect(Buffer.from(await asset.arrayBuffer()).equals(readFileSync(join("public", folder, name))), name).toBe(true);

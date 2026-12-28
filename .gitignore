@@ -11,4 +11,5 @@ coverage/
 playwright-report/
 test-results/
 public/__cursor/assets/
-public/worlds/middle-earth/*.png
+public/worlds/middle-earth/albedo_map.png
+public/worlds/middle-earth/normal_map.png
