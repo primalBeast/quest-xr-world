@@ -1,3 +1,7 @@
+## v0.6.2 — 2026-12-28
+
+- Reduced Middle-earth fog density in proportion to world width above 6,144 m. The 24,576 m world now uses one quarter of the original density across weather conditions. Other presets are unchanged.
+
 ## v0.6.1 — 2026-12-28
 
 - Enabled normal Git tracking of the seven Middle-earth files and verified that the production build serves them unchanged.

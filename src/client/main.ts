@@ -1,5 +1,5 @@
 import { island } from "../shared/heightmap.ts";
-import { prepareIsland } from "./islandTerrain.ts";
+import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
 import { inlandMaterial } from "./hydrology.ts";
 import { placementAt, groundCrossing } from "./placement.ts";
 import { cafe, cafeName } from "../shared/cafe.ts";
@@ -672,7 +672,7 @@ function applyEnvironment(lightning = 0) {
     : weather === "light_rain" ? .012 : weather === "snow_flurry" ? .011 : .004+.0025*snap.daylight;
   const village = state?.biomeRules.preset==="starter-island"
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-cafe.x,player.z-cafe.z),30,46) : 0;
-  (scene.fog as THREE.FogExp2).density=onIsland() ? Math.min(.00045,.00013+fogDensity*.012) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
+  (scene.fog as THREE.FogExp2).density=onIsland() ? islandFogDensity(fogDensity,island?.grid.size) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);

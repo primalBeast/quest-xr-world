@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.1**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.2**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.1`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.2`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.6.2"
 SCHEMA_VERSION = 1
 ```
 
@@ -269,7 +269,7 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 
 - Share the decoded grid through `sampleHeight` and add existing sculpt deltas. Use constant-time bilinear samples and finite differences for walking, thrown bodies, placement, terrain following and editing. Index dock candidates separately. Check the 72 m radius against current positions every frame. Keep moving bodies active across the boundary. Sample support and water together and give each free body one vertical update. Release unsupported bodies from any height. Respect rotated bottom offsets. Patrols use live walker coordinates. Recheck stacks at any distance when either transform changes or the support is destroyed, including during the crush fade. Retain buoyancy in the ocean, rivers and lakes.
 - Track the seven runtime assets under `public/worlds/middle-earth/`. The production build must serve identical bytes. Test startup with a fresh production build, independent listening ports and confirmed process exits on restart.
-- Cover the 6,144 m square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. Scale fog for kilometre sight lines.
+- Cover the full heightmap square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. For Middle-earth only, multiply `min(0.00045, 0.00013 + fogDensity * 0.012)` by `6144 / worldSizeMeters` when the loaded grid exceeds 6,144 m. Keep the base density for smaller, equal or unknown sizes. Verify quarter density on the 24,576 m grid, including when the weather reaches the cap.
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
 
@@ -1098,4 +1098,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.1`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.2`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

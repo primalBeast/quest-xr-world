@@ -1,9 +1,10 @@
+import { readFile } from "node:fs/promises";
 import { expect,it } from "vitest";
 import { deflateSync,crc32 } from "node:zlib";
 import * as T from "three";
-import { decodeHeightPNG,HeightGrid,installIsland,loadIsland,parseHydrology } from "../src/shared/heightmap.ts";
+import { decodeHeightPNG,HeightGrid,installIsland,islandFolder,loadIsland,parseHydrology } from "../src/shared/heightmap.ts";
 import { buildHydrology } from "../src/client/hydrology.ts";
-import { IslandTerrain,tiles,tileIndices } from "../src/client/islandTerrain.ts";
+import { islandFogDensity,IslandTerrain,tiles,tileIndices } from "../src/client/islandTerrain.ts";
 import { openWorld } from "../src/server/world.ts";
 import { WorldLibrary } from "../src/server/library.ts";
 import { createMemoryStore } from "../src/server/store.ts";
@@ -29,6 +30,22 @@ const read=async(file:string)=>file.endsWith(".png")?fixture():Buffer.from(JSON.
   file==="metadata.json"?{worldSizeMeters:6144,minElevationMeters:-60,maxElevationMeters:920,seaLevelMeters:0}:
   file==="landmarks.json"?[{name:"Pass",position:[3,10,-5],cameraPosition:[1,2,3],lookAt:[3,10,-5]}]:
   {rivers:[],lakes:[]}));
+
+it.each([0,.003,.018,.04])("scales capped island fog for weather density %s",fogDensity=>{
+  const base=Math.min(.00045,.00013+fogDensity*.012);
+  expect(islandFogDensity(fogDensity,24576)).toBe(base*(6144/24576));
+  expect(islandFogDensity(fogDensity,6144)).toBe(base);
+  expect(islandFogDensity(fogDensity,3072)).toBe(base);
+  expect(islandFogDensity(fogDensity)).toBe(base);
+});
+
+it("loads the Middle-earth heightmap, hydrology and landmarks",async()=>{
+  const {grid,water,landmarks}=await loadIsland(name=>readFile("public"+islandFolder+name));
+  expect(grid).toMatchObject({size:24576,width:4096,height:4096,min:-80,max:1400});
+  expect(water.rivers).toHaveLength(44);
+  expect(water.lakes).toHaveLength(5);
+  expect(landmarks.map(m=>m.name)).toEqual(expect.arrayContaining(["The Shire","Rivendell"]));
+});
 
 it("decodes all PNG filters, split IDAT and full precision without canvas",()=>{
   expect([...decodeHeightPNG(fixture()).samples]).toEqual(Array(5).fill([4660,4863]).flat());

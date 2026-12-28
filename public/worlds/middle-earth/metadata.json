@@ -1,0 +1,161 @@
+{
+  "width": 4096,
+  "height": 4096,
+  "worldSizeMeters": 24576,
+  "seaLevelMeters": 0,
+  "minElevationMeters": -80,
+  "maxElevationMeters": 1400,
+  "seed": 75,
+  "encoding": "PNG grayscale uint16 or identical row-major Uint16LE heightmap.bin. y = code * 1480 / 65535 - 80.",
+  "coordinates": "Three.js metres centered at origin. +X east, +Y up, -Z north. x=24576*(col/4095-0.5), z=24576*(row/4095-0.5). Row 0 north. Sample at texel centres ((col+0.5)/4096,(row+0.5)/4096) with flipY=false.",
+  "source": {
+    "path": "data/Arda/data/rasters/10k/dem.jpg",
+    "crs": "EPSG:32631 treated as Cartesian metres",
+    "boundsWSEN": [
+      90000,
+      10000,
+      1830000,
+      1750000
+    ],
+    "transform": "E=90000+1740000*col/4095, N=1750000-1740000*row/4095. Source pixel centres col=(E+900)/200.1, row=(2001100-N)/200.1.",
+    "toneTable": [
+      [
+        0,
+        0
+      ],
+      [
+        15,
+        5166
+      ],
+      [
+        17,
+        6063
+      ],
+      [
+        18,
+        6479
+      ],
+      [
+        51,
+        17575
+      ],
+      [
+        80,
+        25596
+      ],
+      [
+        101,
+        30393
+      ],
+      [
+        180,
+        48800
+      ],
+      [
+        220,
+        56300
+      ],
+      [
+        255,
+        64727
+      ]
+    ],
+    "method": "Arda docs 8 to 16 bit knots plus estimated endpoint, DEM crest envelope, local summit gain, D8 contributing-area incision, compact Orodruin crater. ME-GIS coast with synthetic northern, eastern and southern closure."
+  },
+  "textureSizes": {
+    "albedo_map": [
+      4096,
+      4096
+    ],
+    "normal_map": [
+      4096,
+      4096
+    ],
+    "ao_map": [
+      2048,
+      2048
+    ],
+    "biome_map": [
+      2048,
+      2048
+    ]
+  },
+  "textures": {
+    "normal_map": "Linear RGB OpenGL tangent normal, decode 2*rgb-1 and normalize. R east, G north, B up. Use north-facing UV +V tangent frame.",
+    "albedo_map": "sRGB diffuse, no lighting",
+    "ao_map": "linear grayscale visibility, white open",
+    "biome_map": "Linear RGBA normalized weights: vegetated soil, exposed stone, snow/ice, ash or littoral sand (use shore proximity). Disable premultiplication. Renormalize after sampling."
+  },
+  "hydrology": "Metres. River points [x,y,z,fullWidth] upstream to downstream. Full widths include bankOverlapMeters per side for depth-tested shore contact. Use bevel joins and rounded ends. Extend lake edges by bankOverlapMeters under the banks when meshing. Depth test against terrain. downstream is receiving reach ID, negative lake ID or zero sea. sourceLake is ID or null. Lakes use closed [x,z] rings (exterior then holes) at constant y. Terminal lakes have no outlet. Scaled polished ME-GIS paths with graded headwaters. Heights are artistic. Lake interiors flattened 1.45 m below water.",
+  "integration": "Use indexed quadtree patches with stitched edges, frustum culling and screen-space error LOD. Preserve full resolution along visible water margins. Water can be batched by material.",
+  "counts": {
+    "riverReaches": 44,
+    "riverPoints": 3289,
+    "lakes": 5,
+    "landmarks": 19
+  },
+  "attribution": "J.R.R. Tolkien geography. Arda by bburns (https://github.com/bburns/Arda), ME-DEM 10k by monks and Redrobes, ME-GIS by monks, SeerBlue and Redrobes (https://github.com/jvangeld/ME-GIS). Tone reference from Arda docs based on Pete Lewis 32k comparison. Original 10k and vector licenses uncertain. Fan work, no rights to Tolkien IP implied.",
+  "validationNotes": "Centerline clearance entries are min, median, p95, max from 20 bilinear samples per segment. Lake interiors exclude one pixel at shore.",
+  "validation": {
+    "percentAlpineSlope30to55At90mScale": 58.11,
+    "landWidthFraction": 0.92039,
+    "slopeDegreesAbove200mP10MedianP90": [
+      25.35,
+      41.34,
+      54.65
+    ],
+    "slopeDegreesAbove300mP10MedianP90": [
+      26.0,
+      42.8,
+      56.44
+    ],
+    "peakMeters": {
+      "Caradhras": 1400.0,
+      "Mindolluin": 1132.91,
+      "White Mountains": 1179.99,
+      "Mount Doom": 1140.0,
+      "Erebor": 1119.99
+    },
+    "maxBorderMeters": -80.0,
+    "largestLandFraction": 1.0,
+    "rangeMeters": [
+      -80.0,
+      1400.0
+    ],
+    "allSeaOutletsConnected": true,
+    "allReachesNonIncreasing": true,
+    "centerlineClearanceMeters": [
+      1.223,
+      1.45,
+      1.458,
+      2.008
+    ],
+    "lakeSurfaceAndInteriorBedMinMax": {
+      "Sea of Rhûn": [
+        7,
+        5.545738220214844,
+        5.545738220214844
+      ],
+      "Sea of Nurnen": [
+        37,
+        35.55901336669922,
+        35.55901336669922
+      ],
+      "Long Lake": [
+        26,
+        24.56092071533203,
+        24.56092071533203
+      ],
+      "Nen Hithoel": [
+        15,
+        13.540245056152344,
+        13.540245056152344
+      ],
+      "Lake Evendim": [
+        14,
+        12.546577453613281,
+        12.546577453613281
+      ]
+    }
+  }
+}

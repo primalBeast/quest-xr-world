@@ -4,6 +4,11 @@ import { sampleDeltaHeight,samplePaint } from "../shared/terrain.ts";
 import { CHUNK_SIZE,type TerrainChunkDelta } from "../shared/schema.ts";
 import { buildHydrology } from "./hydrology.ts";
 
+export function islandFogDensity(fogDensity:number,worldSizeMeters=6144){
+  const baseDensity=Math.min(.00045,.00013+fogDensity*.012);
+  return worldSizeMeters>6144 ? baseDensity*(6144/worldSizeMeters) : baseDensity;
+}
+
 const segments=24;
 const paintColors=[[0,0,0,0],[.18,.38,.09,1],[.22,.21,.2,1],[.9,.93,.96,1],[.67,.58,.32,1],[.08,.08,.09,1]];
 function overlaps(t:Tile,deltas:Map<string,TerrainChunkDelta>){
