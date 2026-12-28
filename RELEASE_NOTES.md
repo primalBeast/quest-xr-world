@@ -1,3 +1,7 @@
+## v0.6.3 — 2026-12-28
+
+- Fresh sessions, visitors, and default startup open Middle-earth. Starter Island stays in the world library.
+
 ## v0.6.2 — 2026-12-28
 
 - Reduced Middle-earth fog density in proportion to world width above 6,144 m. The 24,576 m world now uses one quarter of the original density across weather conditions. Other presets are unchanged.

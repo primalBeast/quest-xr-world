@@ -50,7 +50,7 @@ describe("live server locks", () => {
       "test-mcp-token", { OWNER_EMAIL: "dev@example.com" });
     onTestFinished(() => stopServer(child));
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.6.2");
+    expect(health.version).toBe("0.6.3");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -143,11 +143,11 @@ describe("live server locks", () => {
     const entered=await mall.json() as {worldId:string,worldName:string};
     expect(entered.worldName).toBe("Object Mall");
     const preview=await fetch(`http://127.0.0.1:${port}/api/play/preset?destination=starter-island&saved=1`,{headers:{cookie:ownerCookie}});
-    expect(await preview.json()).toMatchObject({worldId:worlds.activeId,buildRequests:[]});
+    expect(await preview.json()).toMatchObject({worldId:"starter-island",buildRequests:[]});
     const item={id:"exhibit-starlight-stag",offset:{x:1,y:2,z:4},rotation:{x:0,y:0,z:0,w:1}};
     const back=await travel(ownerCookie,entered.worldId,"starter-island",[item]);
     const received=await back.json() as {worldId:string,objects:{id:string}[]};
-    expect(received.worldId).toBe(worlds.activeId);
+    expect(received.worldId).toBe("starter-island");
     expect(received.objects.filter(o=>o.id===item.id)).toHaveLength(1);
     const staleMove=await fetch(`http://127.0.0.1:${port}/api/objects/move`,{
       method:"POST",headers:{"content-type":"application/json",cookie:ownerCookie},

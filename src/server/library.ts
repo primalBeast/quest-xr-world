@@ -18,6 +18,7 @@ export interface WorldCard {
 const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean", "object-mall", "middle-earth"];
 const MAX_WORLDS = 24;
 export const STARTER_WORLD_ID = "starter-island";
+export const MIDDLE_EARTH_WORLD_ID = "middle-earth";
 
 export class WorldLibrary {
   activeId = "";
@@ -65,6 +66,7 @@ export class WorldLibrary {
       this.activeId = id;
       this.setMeta("activeWorldId", id);
       this.world.worldId = id;
+      this.openDefaultWorld();
       return;
     }
     this.upgradeIsland();
@@ -72,6 +74,33 @@ export class WorldLibrary {
     const row = this.row(this.activeId);
     if (row) this.load(row);
     this.world.repairStarterIsland();
+    this.openDefaultWorld();
+  }
+
+  private ensureMiddleEarth(): string | null {
+    if (!island) return null;
+    const existing = this.row(MIDDLE_EARTH_WORLD_ID) ?? this.list().find((world) => world.preset === "middle-earth");
+    if (existing) return existing.id;
+    if (this.activeId && this.row(this.activeId)) this.saveActive();
+    this.world.resetToPreset("middle-earth");
+    this.world.worldId = MIDDLE_EARTH_WORLD_ID;
+    this.world.worldName = "Middle-earth";
+    const state = this.world.getState();
+    state.worldId = MIDDLE_EARTH_WORLD_ID;
+    state.worldName = "Middle-earth";
+    state.startPreset = "middle-earth";
+    this.writeRecord(MIDDLE_EARTH_WORLD_ID, "Middle-earth", "middle-earth", state, null);
+    return MIDDLE_EARTH_WORLD_ID;
+  }
+
+  openDefaultWorld(): void {
+    const id = this.ensureMiddleEarth();
+    if (!id || this.meta("defaultStartup") === "middle-earth-0.6.3") return;
+    this.setMeta("defaultStartup", "middle-earth-0.6.3");
+    this.activeId = id;
+    this.load(this.row(id)!);
+    this.setMeta("activeWorldId", id);
+    this.world.announce();
   }
 
   list(): WorldCard[] {

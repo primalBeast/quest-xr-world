@@ -2434,6 +2434,9 @@ async function boot() {
   const world = await api("/api/world");
   if(world.biomeRules.preset==="middle-earth")await ensureIsland().catch(error=>setStatus(String(error)));
   applyState(world, world.waterPaths);
+  if (!owner && world.biomeRules.preset !== "middle-earth") {
+    await visit("middle-earth").catch((error) => setStatus(String(error)));
+  }
   try {
     applyVrControllerConfig(await api("/api/vr-controller-config"));
   } catch {

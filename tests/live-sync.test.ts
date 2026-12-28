@@ -27,7 +27,7 @@ describe("live sync", () => {
       b = second.child;
       const portB = second.port;
       const health = await fetch(`http://127.0.0.1:${portA}/api/health`).then((res) => res.json()) as Record<string, unknown>;
-      expect(health).toEqual({ ok: true, version: "0.6.2" });
+      expect(health).toEqual({ ok: true, version: "0.6.3" });
 
       const session = await fetch(`http://127.0.0.1:${portA}/api/session`);
       const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0];
@@ -83,7 +83,7 @@ describe("live sync", () => {
       ({ child, port } = await startServer(sqlite, "sync-token"));
       const after = await mcp(port, "get_player_pose");
       expect(after.worldId).toBe(before.worldId);
-      expect(after.worldId).toBe("starter-island");
+      expect(after.worldId).toBe("middle-earth");
       expect(after.connected).toBe(true);
       expect(after.x).toBeCloseTo(6);
       expect(after.z).toBeCloseTo(68);

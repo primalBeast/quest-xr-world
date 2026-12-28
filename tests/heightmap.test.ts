@@ -73,8 +73,11 @@ it("loads the baker contract, separates edits from Starter Island and restores t
   installIsland(data);
   const db=createMemoryStore(),world=openWorld(db),lib=new WorldLibrary(db,world);
   lib.migrate();
-  const home=lib.activeId,original=world.objects.size;
-  const other=lib.travel("middle-earth",home);
+  const other=lib.preview(lib.activeId);
+  const home=lib.list().find(world=>world.preset==="starter-island")!.id;
+  const original=lib.preview(home).objects.length;
+  expect(lib.activeId).toBe(other.worldId);
+  expect(other.biomeRules.preset).toBe("middle-earth");
   expect(other.objects).toEqual([]);
   expect(other.landmarks[0].position.x).toBe(3);
   world.sculptTerrain(3,-5,6,1,"raise");

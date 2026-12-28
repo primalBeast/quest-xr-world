@@ -419,6 +419,7 @@ async function hydrateFromPostgres(): Promise<void> {
   try {
     world.ensureIslandPreset();
     world.repairStarterIsland();
+    library.openDefaultWorld();
     if (library.activeId) library.saveActive();
   } catch (error) {
     console.error("[hydrate] island repair failed", error);
