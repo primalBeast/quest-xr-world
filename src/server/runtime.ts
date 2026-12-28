@@ -2,6 +2,8 @@ import { island, installIsland, islandFolder, loadIsland } from "../shared/heigh
 import { destinations, type PortalGrip } from "../shared/portal.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ForceKind } from "../shared/physics.ts";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
@@ -289,28 +291,76 @@ async function openStore(): Promise<WorldStore> {
   return openSqlite(process.env.WORLD_SQLITE_PATH ?? "data/world.sqlite");
 }
 
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+let islandLoad: Promise<void> | null = null;
+
+async function readIslandFile(name: string): Promise<Uint8Array> {
+  const roots = [process.cwd(), appRoot];
+  const folders = [
+    "public" + islandFolder,
+    "dist" + islandFolder,
+    "public/__cursor/assets/worlds/middle-earth/",
+    "dist/__cursor/assets/worlds/middle-earth/",
+  ];
+  for (const root of roots) {
+    for (const folder of folders) {
+      try { return await readFile(join(root, folder, name)); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
+  const port = process.env.PORT ?? "3000";
+  const urls = [
+    `http://127.0.0.1:${port}${islandFolder}${name}`,
+    `http://127.0.0.1:${port}/__cursor/assets/worlds/middle-earth/${name}`,
+    `https://quest-xr-world.apps.grok.bot${islandFolder}${name}`,
+    `https://quest-xr-world.apps.grok.bot/__cursor/assets/worlds/middle-earth/${name}`,
+  ];
+  let last: unknown;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        last = new Error(`${name} ${response.status}`);
+        continue;
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw last ?? Object.assign(new Error(name), { code: "ENOENT" });
+}
+
+async function ensureIsland(): Promise<void> {
+  if (island) return;
+  islandLoad ??= loadIsland(readIslandFile).then((data) => { installIsland(data); }).catch((error) => {
+    islandLoad = null;
+    throw error;
+  });
+  await islandLoad;
+}
+
+export async function activateIslandWorld(): Promise<void> {
+  await ensureRuntime();
+  try { await ensureIsland(); }
+  catch (error) {
+    console.warn("Middle-earth unavailable", error);
+    return;
+  }
+  if (!library) return;
+  const before = library.activeId;
+  library.openDefaultWorld();
+  if (library.activeId) library.saveActive();
+  if (library.activeId !== before) await persistPostgres();
+}
+
 async function bootStore(): Promise<void> {
   if (world && library) return;
-  try {
-    installIsland(await loadIsland(async (name) => {
-      const candidates = [
-        "public" + islandFolder + name,
-        "dist" + islandFolder + name,
-        "public/__cursor/assets/worlds/middle-earth/" + name,
-        "dist/__cursor/assets/worlds/middle-earth/" + name,
-      ];
-      let missing: unknown;
-      for (const path of candidates) {
-        try { return await readFile(path); }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          missing = error;
-        }
-      }
-      throw missing;
-    }));
-  } catch(error) {
-    if ((error as NodeJS.ErrnoException).code!=="ENOENT") console.warn("Middle-earth unavailable",error);
+  try { await ensureIsland(); }
+  catch (error) {
+    console.warn("Middle-earth unavailable", error);
   }
   const db = await openStore();
   worldDb = db;
@@ -395,6 +445,7 @@ async function hydrateFromPostgres(): Promise<void> {
   const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
   let upgradedIsland = false;
   let restored = false;
+  const beforeActive = library.activeId;
   if (imported?.worlds?.length) {
     try {
       upgradedIsland = library.importCatalog(imported);
@@ -439,7 +490,7 @@ async function hydrateFromPostgres(): Promise<void> {
   } catch (error) {
     console.error("[hydrate] controller config load failed", error);
   }
-  if (!main || upgradedIsland) await persistPostgres();
+  if (!main || upgradedIsland || library.activeId !== beforeActive) await persistPostgres();
   lastBlobStamp = await blobStamp();
   lastHydrateAt = Date.now();
 }
@@ -1242,6 +1293,19 @@ export async function handleAppRequest(req: IncomingMessage, res: ServerResponse
     return;
   }
   await ensureRuntime();
+  if (!island) {
+    try {
+      await ensureIsland();
+      if (library) {
+        const before = library.activeId;
+        library.openDefaultWorld();
+        if (library.activeId) library.saveActive();
+        if (library.activeId !== before) await persistPostgres();
+      }
+    } catch (error) {
+      console.warn("Middle-earth unavailable", error);
+    }
+  }
   if (url.pathname === "/mcp" || url.pathname === "/api/mcp") {
     await handleMcp(req, res);
     return;

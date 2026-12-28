@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { APP_VERSION } from "../shared/version.ts";
-import { ensureRuntime, handleAppRequest, attachSockets } from "./runtime.ts";
+import { ensureRuntime, handleAppRequest, attachSockets, activateIslandWorld } from "./runtime.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -76,6 +76,7 @@ async function main(): Promise<void> {
   server.listen(PORT, HOST, () => {
     const address = server.address();
     console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${address && typeof address === "object" ? address.port : PORT}`);
+    void activateIslandWorld().catch((error) => console.warn("Middle-earth startup failed", error));
   });
 }
 

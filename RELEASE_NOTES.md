@@ -1,3 +1,7 @@
+## v0.6.5 — 2026-12-28
+
+- Loaded the Middle-earth heightmap even when the production server cannot read the published map files from disk, then opened Middle-earth on startup. Starter Island stays in the world library.
+
 ## v0.6.4 — 2026-12-28
 
 - Served Middle-earth from the app itself. The lossless 16-bit heightmap stays a PNG. Albedo and the normal map ship as high-fidelity WebP so the server can read the maps from disk and open Middle-earth on startup.
