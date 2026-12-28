@@ -1041,6 +1041,7 @@ export function createXrSystem(ctx: XrContext) {
   }
 
   let jumpOffset = 0;
+  let xrFall = 0;
   let jumpVel = 0;
   let hintUntil = 0;
   const hint = makeHint();
@@ -1415,10 +1416,20 @@ export function createXrSystem(ctx: XrContext) {
     const worldZ = foot.z + origin.z;
     const ground = ctx.groundY(worldX, worldZ);
     const desktopLift = ctx.camera.position.y > 3 ? ctx.camera.position.y : 0;
-    ctx.xrRig.position.y = groundedRigY(ground, jumpOffset, ctx.localFloor(), desktopLift);
+    const feet = ctx.getPlayer().y;
+    if (feet > ground + 0.03 && jumpOffset === 0) {
+      xrFall = xrFall - 9.81 * dt;
+      const next = Math.max(ground, feet + xrFall * dt);
+      if (next <= ground) xrFall = 0;
+      ctx.xrRig.position.y = groundedRigY(next, 0, ctx.localFloor(), desktopLift);
+      ctx.setPlayer({ x: worldX, z: worldZ, y: next, yaw: ctx.getPlayer().yaw });
+    } else {
+      xrFall = 0;
+      ctx.xrRig.position.y = groundedRigY(ground, jumpOffset, ctx.localFloor(), desktopLift);
+      ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
+    }
     ctx.xrRig.rotation.y = ctx.getPlayer().yaw;
     ctx.xrRig.updateMatrixWorld(true);
-    ctx.setPlayer({ x: worldX, z: worldZ, y: ground + jumpOffset, yaw: ctx.getPlayer().yaw });
 
     menuCursor.visible = false;
     if (menuOpen && !menu.visible) {

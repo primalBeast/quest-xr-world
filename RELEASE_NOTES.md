@@ -1,3 +1,9 @@
+## v0.5.81 — 2026-12-28
+
+- Walkers stand on the dock and fall under gravity when they step off, including in water that is no longer a walking surface.
+- Water now has a wading floor, sinking for dense objects, and buoyancy for boats and other floating props.
+- The shore dock and cove rowboat are separate objects.
+
 ## v0.5.80 — 2026-12-28
 
 - Quieted the HUD toggle on desktop, mobile, and in VR, and kept it clear on hover, focus, and aim.

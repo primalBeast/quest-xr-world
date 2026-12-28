@@ -68,6 +68,7 @@ const STARTER_NAMES = new Set([
   "Camp Rock",
   "Shore Rock",
   "Shore Dock",
+  "Cove Rowboat",
   "Pine",
   "Oak",
 ]);
@@ -168,7 +169,8 @@ export class WorldEngine {
     const addedActors = this.ensureVillageActors();
     const addedSanta = this.ensureSanta();
     const leftoverTunnels = (metaMap.get("tunnels") ?? "[]") !== "[]";
-    if (this.installDesigns() || addedActors || addedFigures || addedSanta || leftoverTunnels) this.persistAll();
+    const separated = this.separateShoreCraft();
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta || leftoverTunnels || separated) this.persistAll();
     this.loadAccess();
   }
 
@@ -287,7 +289,7 @@ export class WorldEngine {
     this.putObject(this.makeObject("crate", "Supply Crate", { x: 2.2, y: spawn.y + 0.4, z: 54 }));
     this.putObject(this.makeObject("granite-rock", "Shore Rock", { x: 8, y: sampleHeight(8, 74, this.biomeRules, this.terrain), z: 74 }));
     this.putObject(this.makeObject("dock", "Shore Dock", { x: 0, y: dockY, z: 84 }));
-    this.putObject(this.makeObject("crate", "Cove Rowboat", { x: 4, y: this.biomeRules.waterLevel + 0.15, z: 92 }));
+    this.putObject(this.makeObject("rowboat", "Cove Rowboat", { x: 3.4, y: this.biomeRules.waterLevel - 0.18, z: 86 }));
     this.scatterStarterTrees();
     this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: spawn });
     this.landmarks.set("cabin", { id: "cabin", name: "Shore Cabin", position: { x: -2, y: cabinY, z: 46 } });
@@ -486,7 +488,39 @@ export class WorldEngine {
       if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
     }
+    this.separateShoreCraft();
     this.persistAll();
+  }
+
+  separateShoreCraft(): boolean {
+    let changed = false;
+    if (!this.templates.has("rowboat")) {
+      const boat = catalog.find((item) => item.id === "rowboat");
+      if (boat) this.templates.set("rowboat", structuredClone(boat));
+    }
+    for (const object of this.objects.values()) {
+      if (object.name === "Cove Rowboat" && object.templateId !== "rowboat") {
+        object.templateId = "rowboat";
+        object.position.y = this.biomeRules.waterLevel - 0.18;
+        writePhysics(object, defaultPhysics("rowboat", object.name));
+        changed = true;
+      }
+    }
+    const boats = [...this.objects.values()].filter((object) => object.templateId === "rowboat" && object.props.destroyed !== true);
+    for (const dock of this.objects.values()) {
+      if (dock.templateId !== "dock" || dock.props.destroyed === true) continue;
+      const beside = boats.some((boat) => Math.hypot(boat.position.x - dock.position.x, boat.position.z - dock.position.z) < 8);
+      if (beside || this.objects.size >= MAX_OBJECTS) continue;
+      const boat = this.makeObject("rowboat", "Cove Rowboat", {
+        x: dock.position.x + 3.4,
+        y: this.biomeRules.waterLevel - 0.18,
+        z: dock.position.z + 2,
+      });
+      this.putObject(boat);
+      boats.push(boat);
+      changed = true;
+    }
+    return changed;
   }
 
   private ensureFestiveFigures(): boolean {

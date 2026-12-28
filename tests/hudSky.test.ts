@@ -15,7 +15,7 @@ it("changes time and weather when the HUD controls are clicked", () => {
   const source = readFileSync("src/client/main.ts", "utf8");
   expect(source).toContain('$("random-time").onclick=()=>changeSky("time")');
   expect(source).toContain('$("random-weather").onclick=()=>changeSky("weather")');
-  let atmosphere = { ...createAtmosphere(), timeOfDay: 10.5, weather: "clear" as const, targetWeather: "clear" as const, blend: 1 };
+  let atmosphere: ReturnType<typeof createAtmosphere> = { ...createAtmosphere(), timeOfDay: 10.5, weather: "clear", targetWeather: "clear", blend: 1 };
   const beforeTime = atmosphere.timeOfDay;
   atmosphere = randomizeSky(atmosphere, "time", () => 0);
   expect(atmosphere.timeOfDay).not.toBe(beforeTime);

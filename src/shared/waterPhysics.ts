@@ -1,0 +1,134 @@
+import { scaledMass } from "./physics.ts";
+import type { WorldObject } from "./schema.ts";
+
+export const WADE_DEPTH = 0.9144;
+export const WATER_DENSITY = 1000;
+export const DOCK_DECK = 0.61;
+export const DOCK_HALF_X = 1.25;
+export const DOCK_HALF_Z = 1.75;
+export const STEP_UP = 1.9;
+
+export function seabedHeight(terrain: number, waterLevel: number) {
+  if (terrain >= waterLevel) return terrain;
+  return Math.min(terrain, waterLevel - WADE_DEPTH);
+}
+
+export function dockDeckTop(dock: WorldObject) {
+  return dock.position.y + DOCK_DECK * dock.scale.y;
+}
+
+export function onDock(dock: WorldObject, x: number, z: number) {
+  if (dock.templateId !== "dock" || dock.props.destroyed === true) return false;
+  const yaw = Math.atan2(2 * dock.rotation.y * dock.rotation.w, 1 - 2 * dock.rotation.y * dock.rotation.y);
+  const dx = x - dock.position.x;
+  const dz = z - dock.position.z;
+  const lx = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+  const lz = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+  return Math.abs(lx) <= DOCK_HALF_X * dock.scale.x && Math.abs(lz) <= DOCK_HALF_Z * dock.scale.z;
+}
+
+export function supportHeight(
+  x: number,
+  z: number,
+  feetY: number,
+  terrain: number,
+  waterLevel: number,
+  objects: readonly WorldObject[],
+) {
+  let support = seabedHeight(terrain, waterLevel);
+  for (const object of objects) {
+    if (!onDock(object, x, z)) continue;
+    const top = dockDeckTop(object);
+    if (feetY >= top - STEP_UP) support = Math.max(support, top);
+  }
+  return support;
+}
+
+export function stepWalker(y: number, vy: number, support: number, dt: number, waterLevel: number) {
+  if (y > support + 0.025) {
+    let nextVy = vy - 9.81 * dt;
+    if (y < waterLevel) nextVy *= Math.exp(-3.4 * dt);
+    let nextY = y + nextVy * dt;
+    if (nextY <= support) return { y: support, vy: 0 };
+    return { y: nextY, vy: nextVy };
+  }
+  return { y: support, vy: 0 };
+}
+
+export function objectDensity(object: WorldObject) {
+  const key = `${object.templateId} ${object.name}`.toLowerCase();
+  if (object.templateId === "rowboat" || key.includes("boat")) return 380;
+  if (key.includes("crate") || key.includes("log") || object.templateId === "crate") return 620;
+  if (key.includes("rock") || key.includes("stone") || key.includes("granite") || object.templateId === "granite-rock") return 2500;
+  if (key.includes("metal") || key.includes("lantern")) return 7800;
+  if (/rowan|santa|elf|alien|grey|worker|snowman/.test(key)) return 1050;
+  return 700;
+}
+
+export function bodyHeight(object: WorldObject) {
+  if (object.templateId === "rowboat") return 0.55 * object.scale.y;
+  if (object.templateId === "granite-rock") return 0.9 * object.scale.y;
+  return Math.max(0.35, 0.8 * object.scale.y);
+}
+
+export function buoyant(object: WorldObject) {
+  return objectDensity(object) < WATER_DENSITY * 0.98;
+}
+
+export function equilibriumY(object: WorldObject, waterLevel: number, floor: number) {
+  const height = bodyHeight(object);
+  const density = objectDensity(object);
+  if (density >= WATER_DENSITY) return floor;
+  const submerged = Math.min(height * 0.92, height * (density / WATER_DENSITY));
+  return Math.max(floor, waterLevel - submerged);
+}
+
+export function stepWaterBody(
+  object: WorldObject,
+  waterLevel: number,
+  floor: number,
+  dt: number,
+  time: number,
+  velocity = { x: 0, y: 0, z: 0 },
+  angular = { x: 0, y: 0, z: 0 },
+) {
+  const height = bodyHeight(object);
+  const density = objectDensity(object);
+  const mass = Math.max(0.2, scaledMass(object));
+  const bottom = object.position.y;
+  const submerged = Math.max(0, Math.min(height, waterLevel - bottom));
+  const fraction = submerged / height;
+  const volume = Math.max(0.02, mass / density);
+  const displaced = volume * fraction;
+  const weight = mass * 9.81;
+  const buoyancy = displaced * WATER_DENSITY * 9.81;
+  let vy = velocity.y + ((buoyancy - weight) / mass) * dt;
+  const wet = fraction > 0.02;
+  if (wet) {
+    const drag = Math.exp(-(density >= WATER_DENSITY ? 2.2 : 1.4) * dt);
+    vy *= drag;
+    velocity.x *= drag;
+    velocity.z *= drag;
+    angular.x *= Math.exp(-2.8 * dt);
+    angular.y *= Math.exp(-2.4 * dt);
+    angular.z *= Math.exp(-2.8 * dt);
+  } else {
+    vy -= 9.81 * dt;
+  }
+  let y = bottom + vy * dt;
+  if (y < floor) {
+    y = floor;
+    vy = Math.max(0, vy) * -0.05;
+  }
+  if (buoyant(object) && wet) {
+    const target = equilibriumY(object, waterLevel, floor);
+    y += (target - y) * Math.min(1, 3.2 * dt);
+    y += Math.sin(time * 1.7 + object.position.x) * 0.025 * fraction;
+    vy *= 0.86;
+  }
+  return {
+    y,
+    velocity: { x: velocity.x, y: vy, z: velocity.z },
+    angular,
+  };
+}

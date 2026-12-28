@@ -45,6 +45,7 @@ import {
 import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { crushForce } from "../shared/physics.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
+import { seabedHeight, stepWalker, stepWaterBody, supportHeight } from "../shared/waterPhysics.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -870,12 +871,12 @@ function driveAlien(mesh: THREE.Object3D, object: { id: string; templateId?: str
   if(obstacleFrame!==seconds){refreshStaticObstacles();obstacleFrame=seconds;}
   const body=patrolAlien(object,dt,alienObstacles(object.id),elevationAboveWater);
   if(body.pause>0){
-    mesh.position.set(body.x-origin.x,body.goal?groundY(body.x,body.z):object.position.y,body.z-origin.z);
+    mesh.position.set(body.x-origin.x,body.goal?settleWalker(object.id, body.x, body.z, mesh.position.y, dt):object.position.y,body.z-origin.z);
     mesh.updateMatrix();
     return;
   }
   const ahead = { x: body.x + Math.sin(body.heading) * 0.2, z: body.z + Math.cos(body.heading) * 0.2 };
-  runGrey(mesh, body.exploration?.stride ?? seconds, origin.x, origin.z, groundY, { x: body.x, z: body.z }, ahead);
+  runGrey(mesh, body.exploration?.stride ?? seconds, origin.x, origin.z, (x, z) => settleWalker(object.id, x, z, mesh.position.y, dt), { x: body.x, z: body.z }, ahead);
 }
 
 function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:number;z:number},
@@ -1290,13 +1291,49 @@ function meshHeightAt(x: number, z: number) {
   return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
 }
 
-function groundY(x: number, z: number, _currentY = player.y) {
+function groundY(x: number, z: number, currentY = player.y) {
   if (!state) return 0;
-  return Math.max(meshHeightAt(x, z), state.biomeRules.waterLevel);
+  return supportHeight(x, z, currentY, meshHeightAt(x, z), state.biomeRules.waterLevel, state.objects);
 }
 
+let playerVy = 0;
+const walkerVy = new Map<string, number>();
+
 function standOnGround() {
-  player.y = groundY(player.x, player.z, player.y);
+  player.y = groundY(player.x, player.z, Math.max(player.y, groundY(player.x, player.z, player.y + 2)));
+  playerVy = 0;
+}
+
+function settlePlayer(dt: number) {
+  if (!state) return;
+  const support = groundY(player.x, player.z, player.y);
+  const next = stepWalker(player.y, playerVy, support, dt, state.biomeRules.waterLevel);
+  player.y = next.y;
+  playerVy = next.vy;
+}
+
+function settleWalker(id: string, x: number, z: number, y: number, dt: number) {
+  if (!state) return y;
+  const support = groundY(x, z, y);
+  const next = stepWalker(y, walkerVy.get(id) ?? 0, support, dt, state.biomeRules.waterLevel);
+  walkerVy.set(id, next.vy);
+  return next.y;
+}
+
+function tickWaterBodies(dt: number, time: number) {
+  if (!state) return;
+  for (const object of state.objects) {
+    if (object.props.destroyed === true || object.templateId === "dock" || object.templateId === "cabin") continue;
+    if (xrSystem.manipulating(object.id)) continue;
+    const terrain = meshHeightAt(object.position.x, object.position.z);
+    if (terrain >= state.biomeRules.waterLevel && object.position.y >= state.biomeRules.waterLevel) continue;
+    const floor = seabedHeight(terrain, state.biomeRules.waterLevel);
+    if (object.position.y > state.biomeRules.waterLevel + 0.8 && object.templateId !== "rowboat") continue;
+    const stepped = stepWaterBody(object, state.biomeRules.waterLevel, floor, dt, time);
+    object.position.y = stepped.y;
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id);
+    if (mesh) mesh.position.y = stepped.y;
+  }
 }
 
 function resetMapView() {
@@ -2586,7 +2623,8 @@ function tickMove(dt: number) {
       sendPose(true);
     }
   }
-  const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt;
+  const wading = Boolean(state && player.y < state.biomeRules.waterLevel - 0.05);
+  const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt * (wading ? 0.48 : 1);
   let forward = 0;
   let strafe = 0;
   if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
@@ -2603,7 +2641,7 @@ function tickMove(dt: number) {
   }
   avatar.userData.moving = Boolean(forward || strafe || glide);
   avatar.userData.speed = Math.hypot(forward, strafe) * (speed / Math.max(dt, 0.001));
-  if (!renderer.xr.isPresenting && (loco !== "fly" || mode === "playing")) standOnGround();
+  if (!renderer.xr.isPresenting && (loco !== "fly" || mode === "playing")) settlePlayer(dt);
   else if (keys.has("Space")) player.y += speed;
   else if (keys.has("ShiftLeft")) player.y -= speed;
   maybeShiftOrigin();
@@ -3197,15 +3235,11 @@ renderer.setAnimationLoop((time) => {
   last = time;
   tickMove(dt);
   xrSystem.update(dt);
+  tickWaterBodies(dt, time * 0.001);
   checkDoor(time);
   updateCamera();
   sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
   waterMaterial.uniforms.uTime.value = time * 0.001;
-  const boat = objectGroup.getObjectByName("rowboat");
-  if (boat) {
-    boat.matrixAutoUpdate = true;
-    boat.position.y = 0.15 + Math.sin(time * 0.002) * 0.06;
-  }
   const cam = camera;
   if (renderer.xr.isPresenting) {
     const head = renderer.xr.getCamera();
