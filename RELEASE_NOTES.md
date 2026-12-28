@@ -1,3 +1,8 @@
+## v0.5.83 — 2026-12-28
+
+- Heavy impacts dent crushable ground and leave light drops unchanged.
+- Horizontal carving cuts a real cave or pass-through tunnel with a walkable floor and an intact roof.
+
 ## v0.5.82 — 2026-12-28
 
 - Lowered ground now brings hovering props, village objects, and trees down with it.

@@ -139,7 +139,10 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
       for(let j=0;j<60;j++) tick();
       expect(commitMove).toHaveBeenCalledWith("building"+i,
         expect.objectContaining({x:i?81:79,y:expect.closeTo(.5,5),z:expect.closeTo(-97,4)}),
-        expect.objectContaining({y:expect.closeTo(Math.sin(.25),5)}));
+        expect.objectContaining({y:expect.closeTo(Math.sin(.25),5)}),
+        false,
+        "",
+        expect.any(Number));
       expect(applyForce).not.toHaveBeenCalled();
       // Return the fixtures to eye level for the shooting and throw tests.
       objectGroup.children[i].quaternion.identity();
@@ -158,7 +161,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(1,1);
     pad(1).buttons[0].pressed=false;
     for(let frame=0;frame<400;frame++) tick();
-    expect(commitMove).toHaveBeenCalledWith("projectile",expect.objectContaining({z:expect.any(Number)}),expect.any(THREE.Quaternion));
+    expect(commitMove).toHaveBeenCalledWith("projectile",expect.objectContaining({z:expect.any(Number)}),expect.any(THREE.Quaternion),false,"",expect.any(Number));
     expect(applyForce.mock.calls.map(call=>call.slice(0,2))).toEqual([["building1","throw"]]);
     projectile.position.set(1,1.6,-1.5);
     projectile.quaternion.identity();
@@ -239,7 +242,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     tick();
     expect(projectile.position.z).toBeCloseTo(original.z);
     for(let j=0;j<60;j++) tick();
-    expect(commitMove).toHaveBeenCalledWith("projectile", expect.objectContaining({y:expect.closeTo(.5,5),z:projectile.position.z-70}),expect.any(THREE.Quaternion));
+    expect(commitMove).toHaveBeenCalledWith("projectile", expect.objectContaining({y:expect.closeTo(.5,5),z:projectile.position.z-70}),expect.any(THREE.Quaternion),false,"",expect.any(Number));
     projectile.position.y=1.6;
     projectile.updateMatrixWorld(true);
     expect(scene.children.some(c=>c instanceof THREE.BoxHelper)).toBe(false);

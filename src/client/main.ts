@@ -46,6 +46,8 @@ import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt,
 import { crushForce } from "../shared/physics.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
 import { seabedHeight, stepWalker, stepWaterBody, supportHeight } from "../shared/waterPhysics.ts";
+import { caveMesh, caveSample } from "../shared/caves.ts";
+import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -200,9 +202,10 @@ ocean.updateMatrix();
 ocean.matrixAutoUpdate = false;
 ocean.receiveShadow = false;
 ocean.castShadow = false;
+const caveGroup = new THREE.Group();
 const vegGroup = new THREE.Group();
 const christmasGroup = new THREE.Group();
-scene.add(arcade, terrainGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
+scene.add(arcade, terrainGroup, caveGroup, objectGroup, waterGroup, vegGroup, christmasGroup, ocean);
 let christmasWorld: ChristmasWorld | null = null;
 let interact: ForceKind | "grab" | "throw" | "restore" = "punch";
 let heldId: string | null = null;
@@ -486,7 +489,8 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     $("mall-help").textContent = "Select an exhibit or its sign. Switch worlds and use Place to make a copy.";
   }
   if(!arriving)syncDestruction(previous,next);
-  state = { ...next, tunnels: [] };
+  state = { ...next, tunnels: next.tunnels ?? [] };
+  rebuildCaves();
   terrainMaterial.userData.laneEnabled.value=next.biomeRules.preset==="starter-island";
   syncArcade(next);
   $("mall-help").hidden = next.biomeRules.preset !== "object-mall";
@@ -768,7 +772,7 @@ function refreshChunks(force = false) {
         terrainGroup.remove(existing);
         existing.geometry.dispose();
       }
-      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z, neighbors);
+      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z, neighbors, state.tunnels ?? []);
       const mesh = new THREE.Mesh(geometry, terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -1334,9 +1338,32 @@ function meshHeightAt(x: number, z: number) {
   return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
 }
 
+function rebuildCaves() {
+  for (const child of [...caveGroup.children]) {
+    caveGroup.remove(child);
+    const mesh = child as THREE.Mesh;
+    mesh.geometry?.dispose();
+  }
+  const material = new THREE.MeshStandardMaterial({ color: "#6d6258", roughness: 0.92, metalness: 0.04, side: THREE.DoubleSide });
+  for (const tunnel of state?.tunnels ?? []) {
+    const data = caveMesh(tunnel);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(data.positions, 3));
+    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(data.normals, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(data.uvs, 2));
+    geometry.setIndex(data.indices);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(-origin.x, 0, -origin.z);
+    caveGroup.add(mesh);
+  }
+}
+
 function groundY(x: number, z: number, currentY = player.y) {
   if (!state) return 0;
-  return supportHeight(x, z, currentY, meshHeightAt(x, z), state.biomeRules.waterLevel, state.objects);
+  const terrain = meshHeightAt(x, z);
+  const cave = caveSample(state.tunnels ?? [], x, z, currentY, terrain);
+  const floor = cave ? cave.floor : terrain;
+  return supportHeight(x, z, currentY, floor, state.biomeRules.waterLevel, state.objects);
 }
 
 let playerVy = 0;
@@ -1578,7 +1605,7 @@ function patchSculpt(x: number, z: number, radius:number) {
     const res=heightResolution(deltas.get(chunkKey(mesh.userData.chunkX,mesh.userData.chunkZ)));
     if(mesh.userData.res===lodResolution(0) && res>mesh.userData.res){
       const old=mesh.geometry;
-      mesh.geometry=buildChunkGeometry(mesh.userData.chunkX,mesh.userData.chunkZ,state.biomeRules,deltas,res,origin.x,origin.z,mesh.userData.neighbors ?? {});
+      mesh.geometry=buildChunkGeometry(mesh.userData.chunkX,mesh.userData.chunkZ,state.biomeRules,deltas,res,origin.x,origin.z,mesh.userData.neighbors ?? {}, state.tunnels ?? []);
       mesh.userData.res=res;
       old.dispose();
       continue;
@@ -1652,6 +1679,10 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z, modeName==="carve" || modeName==="fill" ? carveRadius(carvePrecision) : 6);
   else {
+    refreshChunks(true);
+  }
+  if (modeName === "carve" || modeName === "fill") {
+    rebuildCaves();
     refreshChunks(true);
   }
   if (modeName === "raise" || modeName === "lower" || modeName === "smooth" || modeName === "carve" || modeName === "fill") settleSculptedObjects(previousGround);
@@ -2838,7 +2869,17 @@ const xrSystem = createXrSystem({
   toggleHeadlamp: () => setHeadlamp(!headlampOn),
   wireframeOn: () => wireframeOn(),
   toggleWireframe: () => setWireframeView(!wireframeOn()),
-  commitMove: async (id,position,q,supported=false,supportId="") => {
+  commitMove: async (id,position,q,supported=false,supportId="", speed=0) => {
+    const landed = state?.objects.find((object) => object.id === id);
+    if (!supported && landed && state) {
+      const mass = Number(landed.props.mass ?? 0);
+      const dent = impactDent(mass, speed, Math.max(landed.scale.x, landed.scale.z) * 0.6, groundCrushability(position.x, position.z, state.biomeRules, deltas));
+      if (dent) {
+        if (role === "visitor") localBuild.sculpt(state, position.x, position.z, "lower", state.biomeRules, dent.depth);
+        else await api("/api/terrain/dent", { x: position.x, z: position.z, mass, speed, footprint: Math.max(landed.scale.x, landed.scale.z) * 0.6 });
+        position.y -= dent.depth * 0.65;
+      }
+    }
     if (supported && supportId) restingOn.set(id, supportId);
     else restingOn.delete(id);
     quietArrivals.add(id);

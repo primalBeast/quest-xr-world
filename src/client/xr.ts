@@ -78,7 +78,7 @@ export interface XrContext {
   restoreWorld: () => Promise<void>;
   unloadedInstance: (id: string, position: THREE.Vector3) => boolean;
   rotationFor: (id: string) => THREE.Quaternion;
-  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion, supported?:boolean, supportId?:string) => Promise<void>;
+  commitMove: (id: string, position: THREE.Vector3, rotation: THREE.Quaternion, supported?:boolean, supportId?:string, speed?:number) => Promise<void>;
   takeMallCopy?: (id: string) => Promise<string>;
   headlampOn?: () => boolean;
   toggleHeadlamp?: () => void;
@@ -646,11 +646,11 @@ export function createXrSystem(ctx: XrContext) {
     startGrab(id);
   }
 
-  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion,supported:boolean,supportId="") {
+  async function settle(id: string, position: THREE.Vector3, rotation: THREE.Quaternion,supported:boolean,supportId="", speed=0) {
     pending.add(id);
     try {
       if(supported)await ctx.commitMove(id,position.clone(),rotation,true,supportId);
-      else await ctx.commitMove(id,position.clone(),rotation);
+      else await ctx.commitMove(id,position.clone(),rotation,false,"",speed);
     } catch (error) {
       console.error("VR move failed",error);
       await ctx.refresh();
@@ -748,7 +748,7 @@ export function createXrSystem(ctx: XrContext) {
       const live=movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
       if (!live || resting) {
         flights.delete(id);
-        if (live) void settle(id,position,rotation,flight.supported,flight.supportId);
+        if (live) void settle(id,position,rotation,flight.supported,flight.supportId, Math.hypot(flight.velocity.x, flight.velocity.y, flight.velocity.z));
       }
     }
   }

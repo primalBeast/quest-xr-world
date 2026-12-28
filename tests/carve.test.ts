@@ -42,14 +42,14 @@ it("carves a hillside by lowering the terrain instead of spawning a tunnel", () 
     }
     const roof = heightAt(hill.x, hill.z);
     world.carveTerrain({ x: hill.x, y: roof, z: hill.z, dx: 1, dy: 0, dz: 0, amount: 1.4 });
-    expect(world.tunnels).toEqual([]);
-    expect(world.getState().tunnels ?? []).toEqual([]);
-    expect(heightAt(hill.x, hill.z)).toBeLessThan(roof - 0.3);
+    expect(world.tunnels.length).toBe(1);
+    expect(world.getState().tunnels ?? []).toHaveLength(1);
+    expect(heightAt(hill.x, hill.z)).toBeCloseTo(roof);
     const saved = world.createSnapshot("Carve");
-    world.carveTerrain({ x: hill.x, y: heightAt(hill.x, hill.z), z: hill.z, dx: 1, dy: 0, dz: 0, amount: 1.2, fill: true });
+    world.carveTerrain({ x: hill.x, y: roof, z: hill.z, dx: 0, dy: -1, dz: 0, amount: 1.2 });
     world.restoreSnapshot(saved.id);
-    expect(world.getState().tunnels ?? []).toEqual([]);
-    expect(heightAt(hill.x, hill.z)).toBeLessThan(roof - 0.3);
+    expect(world.getState().tunnels ?? []).toHaveLength(1);
+    expect(heightAt(hill.x, hill.z)).toBeCloseTo(roof);
   } finally {
     db.close();
   }
@@ -69,8 +69,8 @@ it("keeps visitor carve edits on the terrain surface", () => {
   build.carve(world, { x: 18, y: before, z: -8 }, { x: 1, y: 0, z: 0 }, 1.3, false);
   const merged = build.merge(world);
   const deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
-  expect(sampleHeight(18, -8, rules, deltas)).toBeLessThan(before - 0.3);
-  expect(merged.tunnels ?? []).toEqual([]);
+  expect(sampleHeight(18, -8, rules, deltas)).toBeCloseTo(before);
+  expect(merged.tunnels ?? []).toHaveLength(2);
 });
 
 it("keeps a carved chunk key stable", () => {

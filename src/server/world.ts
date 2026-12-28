@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
+import { addCarve } from "../shared/caves.ts";
+import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
@@ -123,7 +125,7 @@ export class WorldEngine {
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
     this.portalAway = new Set(JSON.parse(metaMap.get("portalAway") ?? "[]"));
     this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
-    this.tunnels = [];
+    this.tunnels = JSON.parse(metaMap.get("tunnels") ?? "[]") as Tunnel[];
 
     this.templates.clear();
     for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
@@ -168,9 +170,8 @@ export class WorldEngine {
     const addedFigures = this.ensureFestiveFigures();
     const addedActors = this.ensureVillageActors();
     const addedSanta = this.ensureSanta();
-    const leftoverTunnels = (metaMap.get("tunnels") ?? "[]") !== "[]";
     const separated = this.separateShoreCraft();
-    if (this.installDesigns() || addedActors || addedFigures || addedSanta || leftoverTunnels || separated) this.persistAll();
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta || separated) this.persistAll();
     this.loadAccess();
   }
 
@@ -395,7 +396,7 @@ export class WorldEngine {
       landmarks: [...this.landmarks.values()],
       waterSources: [...this.waterSources.values()],
       terrainChunks: [...this.terrain.values()],
-      tunnels: [],
+      tunnels: this.tunnels,
       buildRequests: [...this.buildRequests.values()],
       destroyedVeg: [...this.destroyedVeg],
       portalAway: [...this.portalAway],
@@ -654,7 +655,7 @@ export class WorldEngine {
     this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
     this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
     this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
-    this.tunnels = [];
+    this.tunnels = state.tunnels ?? [];
     this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
@@ -718,7 +719,7 @@ export class WorldEngine {
       );
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "tunnels",
-        "[]",
+        JSON.stringify(this.tunnels),
       );
     });
     tx();
@@ -1017,13 +1018,31 @@ export class WorldEngine {
     const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
     const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
     return this.mutate(() => {
-      this.tunnels = [];
+      const direction = {
+        x: Number.isFinite(input.dx) ? Number(input.dx) : 0,
+        y: Number.isFinite(input.dy) ? Number(input.dy) : -1,
+        z: Number.isFinite(input.dz) ? Number(input.dz) : 0,
+      };
+      const horizontal = Math.hypot(direction.x, direction.z) > Math.abs(direction.y) * 0.85;
+      if (!input.fill && horizontal) {
+        addCarve(this.tunnels, { x: point.x, y: point.y, z: point.z }, direction, amount, input.precision);
+        return { chunks: [], tunnels: this.tunnels };
+      }
       const prior = new Map([...this.objects.values()].map((object) => [`${object.position.x}:${object.position.z}`, sampleHeight(object.position.x, object.position.z, this.biomeRules, this.terrain)]));
       const chunks = sculptAt(this.terrain, point.x, point.z, carveRadius(input.precision), amount, input.fill ? "raise" : "lower", this.biomeRules);
       followTerrain([...this.objects.values()], (x, z) => prior.get(`${x}:${z}`) ?? sampleHeight(x, z, this.biomeRules, this.terrain), (x, z) => sampleHeight(x, z, this.biomeRules, this.terrain));
       this.compactTerrain();
-      return { chunks, tunnels: [] };
+      return { chunks, tunnels: this.tunnels };
     });
+  }
+
+  deformGround(x: number, z: number, mass: number, speed: number, footprint: number) {
+    const crushability = groundCrushability(x, z, this.biomeRules, this.terrain);
+    const dent = impactDent(mass, speed, footprint, crushability);
+    if (!dent) return null;
+    this.sculptTerrain(x, z, dent.radius, dent.depth, "lower");
+    this.sculptTerrain(x, z, dent.radius * 1.35, dent.rim, "raise");
+    return dent;
   }
 
   sculptTerrain(x: number, z: number, radius: number, amount: number, mode: "raise" | "lower" | "smooth"): TerrainChunkDelta[] {
