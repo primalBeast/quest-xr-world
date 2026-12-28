@@ -231,13 +231,22 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
     y: Math.max(0.4, dir.y) * force / Math.max(1, body.mass),
     z: dir.z * force / Math.max(1, body.mass),
   };
-  const debris = destroyed
+  if (kind === "crush" && damage > 0) {
+    body.crush = 1;
+    object.props.crushed = true;
+    body.destroyed = true;
+    body.hp = 0;
+  }
+  const debris = kind === "crush"
+    ? []
+    : destroyed
     ? makeDebris(object.id, input.point ?? object.position, body, { ...input, force }, object.templateId.includes("tree") ? 10 : 8)
     : makeDebris(object.id, input.point ?? object.position, body, { ...input, force: force * 0.25 }, 2);
-  if (damage > 0) body.crush = Math.min(1, Math.max(body.crush, 1 - body.hp / Math.max(1, body.maxHp)));
+  if (kind !== "crush" && damage > 0) body.crush = Math.min(1, Math.max(body.crush, 1 - body.hp / Math.max(1, body.maxHp)));
   writePhysics(object, body);
+  if (kind === "crush" && object.props.crushed) object.props.crushed = true;
   object.updatedAt = new Date().toISOString();
-  return { body, damage, destroyed, debris, impulse };
+  return { body, damage, destroyed: body.destroyed, debris, impulse };
 }
 
 // Heavy, hard bodies crush lighter, softer ones. A light drop cannot crush stone.

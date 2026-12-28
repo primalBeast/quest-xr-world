@@ -319,7 +319,10 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   const crush = Math.max(0, Math.min(1, Number(object.props.crush ?? 0)));
-  mesh.scale.set(object.scale.x, object.scale.y * (1 - crush * 0.72), object.scale.z);
+  const pancake = object.props.crushed === true || crush >= 0.98;
+  const squash = pancake ? 0.12 : 1 - crush * 0.72;
+  const spread = pancake ? 1.45 : 1 + crush * 0.18;
+  mesh.scale.set(object.scale.x * spread, object.scale.y * squash, object.scale.z * spread);
   mesh.updateMatrix();
   if (object.props.open) {
     const leaf = mesh.getObjectByName("door-leaf");
@@ -503,6 +506,8 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     const vegetation = (w: WorldState) => JSON.stringify([w.portalAway,w.destroyedVeg,w.objects.filter(o=>o.id.startsWith("veg:")).map(o=>o.id)]);
     if (vegetation(previous) !== vegetation(next)) rebuildVegetation();
     else syncVillage();
+  } else if (terrainChanged) {
+    rebuildVegetation();
   }
   if (!hot || terrainChanged) {
     rebuildWater();
@@ -992,8 +997,12 @@ function syncDestruction(previous:WorldState|null,next:WorldState){
   for(const o of next.objects){
     if(!o.props.destroyed || !intact.has(o.id))continue;
     const root=(villageOnly(o)?christmasWorld?.group:objectGroup)?.children.find(c=>c.userData.objectId===o.id);
-    if(root)collapse.drop(root,Number(o.props.brokenPosts??0),origin);
-    audio.effect("break",livePosition(o,groundY));
+    if(o.props.crushed){
+      if(root){
+        root.userData.crushFade = performance.now() + 900;
+      }
+    } else if(root) collapse.drop(root,Number(o.props.brokenPosts??0),origin);
+    if(!o.props.crushed) audio.effect("break",livePosition(o,groundY));
   }
   const removed=new Set(previous.destroyedVeg);
   for(const id of next.destroyedVeg??[]){
@@ -1067,7 +1076,41 @@ function supportSurface(supportId: string) {
     ?? christmasWorld?.group.children.find((child) => child.userData.objectId === supportId);
   if (!mesh) return null;
   mesh.updateWorldMatrix(true, true);
-  return new THREE.Box3().setFromObject(mesh).max.y;
+  mesh.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(mesh);
+  const ray = new THREE.Raycaster();
+  const x = support.position.x - origin.x;
+  const z = support.position.z - origin.z;
+  ray.set(new THREE.Vector3(x, box.max.y + 2, z), new THREE.Vector3(0, -1, 0));
+  const hit = ray.intersectObject(mesh, true)[0];
+  return hit ? hit.point.y : box.max.y;
+}
+
+function fadeCrushed() {
+  const now = performance.now();
+  for (const group of [objectGroup, christmasWorld?.group]) {
+    if (!group) continue;
+    for (const child of group.children) {
+      const until = Number(child.userData.crushFade ?? 0);
+      if (!until) continue;
+      if (now < until) child.visible = true;
+      else child.visible = false;
+    }
+  }
+}
+
+function settleHovering(dt: number) {
+  if (!state) return;
+  for (const object of state.objects) {
+    if (object.props.destroyed || xrSystem.manipulating(object.id) || restingOn.has(object.id)) continue;
+    const support = groundY(object.position.x, object.position.z, object.position.y);
+    if (object.position.y <= support + 0.04 || object.position.y > support + 2.6) continue;
+    const nextY = Math.max(support, object.position.y - Math.max(1.4, (object.position.y - support) * 7) * dt);
+    object.position.y = nextY;
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id)
+      ?? christmasWorld?.group.children.find((child) => child.userData.objectId === object.id);
+    if (mesh) mesh.position.y = nextY;
+  }
 }
 
 function wakeResting(dt: number) {
@@ -3294,6 +3337,8 @@ renderer.setAnimationLoop((time) => {
   updatePeers(dt, clock);
   collapse.tick(dt,origin,groundY);
   wakeResting(dt);
+  settleHovering(dt);
+  fadeCrushed();
   if (state) {
     const seconds=patrolSeconds;
     for (const child of objectGroup.children) {

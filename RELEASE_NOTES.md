@@ -1,3 +1,8 @@
+## v0.5.82 — 2026-12-28
+
+- Lowered ground now brings hovering props, village objects, and trees down with it.
+- Stacked drops rest on the real mesh surface, fallen aliens bounce and right themselves, and a heavy crush flattens an elf instead of shattering it.
+
 ## v0.5.81 — 2026-12-28
 
 - Walkers stand on the dock and fall under gravity when they step off, including in water that is no longer a walking surface.

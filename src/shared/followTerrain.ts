@@ -1,6 +1,6 @@
 import type { WorldObject } from "./schema.ts";
 
-const GROUND_BAND = 0.45;
+const GROUND_BAND = 2.4;
 const STACK_RADIUS = 1.45;
 
 export function followTerrain(
@@ -28,8 +28,10 @@ export function followTerrain(
     }
     const previous = previousGround(object.position.x, object.position.z);
     const next = nextGround(object.position.x, object.position.z);
-    if (Math.abs(y - previous) <= GROUND_BAND) object.position.y = next;
+    const standing = y >= previous - 0.35 && y <= previous + GROUND_BAND;
+    if (standing) object.position.y = next;
     else if (y < next) object.position.y = next;
+    else if (next < previous - 0.02 && y > next + 0.05 && y <= previous + GROUND_BAND) object.position.y = next;
   }
   return objects;
 }
