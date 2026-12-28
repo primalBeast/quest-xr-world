@@ -310,6 +310,7 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     click(0,0);
     expect(setTemplateId).toHaveBeenCalledExactlyOnceWith("starlight-stag");
     left.quaternion.identity();
+    right.quaternion.identity();
     expect(applyTool).not.toHaveBeenCalled();
     raycastGround.mockReturnValue({x:1,y:0,z:-1,distance:1});
     click(1,0);

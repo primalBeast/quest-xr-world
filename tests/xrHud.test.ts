@@ -81,3 +81,25 @@ it("uses the stereo midpoint and keeps a readable toggle when the other cards ar
     expect(visible()).toHaveLength(1);
   }finally{vi.unstubAllGlobals();}
 });
+
+it("randomizes time or weather when a HUD card is triggered",()=>{
+  const g=new Proxy({},{get:()=>()=>{}});
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>g})});
+  try{
+    const changeSky=vi.fn();
+    const camera=new T.PerspectiveCamera();
+    camera.position.set(0,1.6,0);
+    const ctx={xrRig:new T.Group(),renderer:{xr:{isPresenting:true,getCamera:()=>camera}},
+      menuStatus:()=>({time:"10:30",weather:"Clear"}),changeSky} as unknown as XrContext;
+    const hud=xrHud(ctx);
+    hud.toggle();
+    hud.begin(false,false,false,"Gravity","Gravity");
+    const wand=new T.Group();
+    wand.position.set(0,1.6,0);
+    wand.lookAt(-.58,2.005,-1.35);wand.rotateY(Math.PI);
+    hud.aim("right",wand,0,true,true);
+    wand.lookAt(.58,2.005,-1.35);wand.rotateY(Math.PI);
+    hud.aim("left",wand,0,true,true);
+    expect(changeSky.mock.calls).toEqual([["time"],["weather"]]);
+  }finally{vi.unstubAllGlobals();}
+});

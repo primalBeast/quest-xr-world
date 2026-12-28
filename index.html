@@ -27,12 +27,13 @@
       <span class="chev e">▶</span>
       <div id="move-knob"></div>
     </div>
-    <div id="sky-badge" role="group" aria-label="Local sky controls">
-      <button type="button" id="random-time" title="Randomize game time">
+    <button type="button" id="btn-hud" aria-pressed="true" aria-controls="sky-badge" title="Hide HUD">HUD</button>
+    <div id="sky-badge" role="group" aria-label="Sky controls">
+      <button type="button" id="random-time" title="Click for random time" aria-label="Click for random time">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
         <span id="sky-time">10:30</span>
       </button>
-      <button type="button" id="random-weather" title="Randomize weather">
+      <button type="button" id="random-weather" title="Click for random weather" aria-label="Click for random weather">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a4.5 4.5 0 0 1-.6-9A6.5 6.5 0 0 1 18 11a4 4 0 0 1 0 8Z"/></svg>
         <span id="sky-weather">Clear</span>
       </button>
@@ -44,7 +45,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.5.79</span>
+        <span id="version-badge" class="badge">v0.5.80</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>

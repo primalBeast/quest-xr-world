@@ -39,7 +39,7 @@ function card(parent:T.Group,w:number,h:number,x:number,y:number,width:number){
   texture.generateMipmaps=false;
   texture.minFilter=T.LinearFilter;
   const mesh=new T.Mesh(new T.PlaneGeometry(width,width*h/w),new T.MeshBasicMaterial({
-    map:texture,transparent:true,depthTest:false,depthWrite:false,toneMapped:false,fog:false
+    map:texture,transparent:true,opacity:1,depthTest:false,depthWrite:false,toneMapped:false,fog:false
   }));
   mesh.position.set(x,y,-1.35);
   mesh.renderOrder=1000;
@@ -158,7 +158,7 @@ export function xrHud(ctx:XrContext,equip?:(hand:VrHand,choice:Weapon|BuildTool)
     previous=place;
     targets.length=0;
     targets.push(icon.mesh);
-    if(enabled && !menu)targets.push(cards[2].mesh,cards[3].mesh);
+    if(enabled && !menu)targets.push(cards[0].mesh,cards[1].mesh,cards[2].mesh,cards[3].mesh);
     if(picker.mesh.visible)targets.push(picker.mesh);
     if(list.mesh.visible)targets.push(list.mesh);
     if(slider.mesh.visible)targets.push(slider.mesh);
@@ -184,6 +184,8 @@ export function xrHud(ctx:XrContext,equip?:(hand:VrHand,choice:Weapon|BuildTool)
     if(press)capture[hand]=hit.object;
     if(hit.object===icon.mesh){
       if(press)toggle();
+    }else if(hit.object===cards[0].mesh || hit.object===cards[1].mesh){
+      if(press)ctx.changeSky(hit.object===cards[0].mesh?"time":"weather");
     }else if(hit.object===cards[2].mesh || hit.object===cards[3].mesh){
       const target=hit.object===cards[2].mesh?"left":"right";
       if(press)picking=picking===target?null:target;
@@ -218,15 +220,17 @@ export function xrHud(ctx:XrContext,equip?:(hand:VrHand,choice:Weapon|BuildTool)
     }
   }
   function draw(){
-    if(icon.redraw(String(enabled),hot.has(icon.mesh))){
+    const iconHot=hot.has(icon.mesh);
+    icon.mesh.material.opacity=iconHot?1:0.38;
+    if(icon.redraw(String(enabled),iconHot)){
       const g=icon.g;
-      g.strokeStyle=enabled?mint:ice;g.lineWidth=6;
+      g.strokeStyle=iconHot?(enabled?mint:ice):"rgba(169,220,255,0.55)";g.lineWidth=iconHot?5:3;
       g.beginPath();
       g.moveTo(34,48);g.quadraticCurveTo(73,5,112,48);g.quadraticCurveTo(73,91,34,48);
       g.moveTo(85,48);g.arc(73,48,12,0,Math.PI*2);
       if(!enabled){g.moveTo(41,76);g.lineTo(105,20);}
       g.stroke();
-      icon.label("HUD",38,106,31);
+      icon.label("HUD",38,106,iconHot?28:22,iconHot?white:"rgba(247,252,255,0.62)");
     }
     if(enabled)cards.forEach((c,i)=>badge(c,i,values[i],hot.has(c.mesh)));
     if(picking){

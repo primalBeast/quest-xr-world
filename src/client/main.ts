@@ -40,6 +40,7 @@ import {
   type Vec3,
   type WorldObject,
   type WorldState,
+  type EnvironmentState,
 } from "../shared/schema.ts";
 import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { crushForce } from "../shared/physics.ts";
@@ -635,6 +636,14 @@ function applyEnvironment(lightning = 0) {
 function changeSky(field:"time"|"weather") {
   atmosphere=randomizeSky(atmosphere,field);
   applyEnvironment();
+  if (!state) return;
+  state.environment = { ...state.environment, timeOfDay: atmosphere.timeOfDay, weather: atmosphere.weather };
+  if (role === "visitor" || play.active) return;
+  void api("/api/environment", { timeOfDay: atmosphere.timeOfDay, weather: atmosphere.weather }).then((environment: EnvironmentState) => {
+    if (!state) return;
+    state.environment = { ...state.environment, ...environment };
+    seenAtmosphereEpoch = environment.atmosphereEpoch ?? seenAtmosphereEpoch;
+  }).catch(() => undefined);
 }
 
 function adoptServerAtmosphere() {
@@ -2304,10 +2313,23 @@ function bindUi() {
   // Accommodate the toolbar wrapping after fonts load or the viewport changes.
   const topbar=$("topbar");
   new ResizeObserver(()=>{
-    $("sky-badge").style.top=(topbar.getBoundingClientRect().bottom+6)+"px";
+    const top=(topbar.getBoundingClientRect().bottom+6)+"px";
+    $("sky-badge").style.top=top;
+    $("btn-hud").style.top=top;
   }).observe(topbar);
   $("random-time").onclick=()=>changeSky("time");
   $("random-weather").onclick=()=>changeSky("weather");
+  const hudButton = $("btn-hud");
+  const setHud = (on: boolean) => {
+    document.body.classList.toggle("hud-hidden", !on);
+    hudButton.setAttribute("aria-pressed", on ? "true" : "false");
+    hudButton.title = on ? "Hide HUD" : "Show HUD";
+    try { localStorage.setItem("quest.skyHud", on ? "on" : "off"); } catch {}
+  };
+  let skyHud = true;
+  try { skyHud = localStorage.getItem("quest.skyHud") !== "off"; } catch {}
+  setHud(skyHud);
+  hudButton.onclick = () => setHud(document.body.classList.contains("hud-hidden"));
   $("mode-toggle").onclick = () => {
     mode = mode === "building" ? "playing" : "building";
     document.body.classList.toggle("playing", mode === "playing");

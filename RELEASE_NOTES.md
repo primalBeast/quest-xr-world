@@ -1,3 +1,8 @@
+## v0.5.80 — 2026-12-28
+
+- Quieted the HUD toggle on desktop, mobile, and in VR, and kept it clear on hover, focus, and aim.
+- Made the HUD time and weather readouts clickable so each tap picks a different time or weather and syncs the shared world.
+
 ## v0.5.79 — 2026-12-28
 
 - Grounded objects and anything stacked on them now rise and fall with terrain sculpting, carving, smoothing, undo, and redo.
