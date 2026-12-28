@@ -14,9 +14,9 @@ export function impactDent(mass: number, speed: number, footprint: number, crush
   if (mass < 120 || speed < 3.2 || crushability < 0.2) return null;
   const energy = mass * speed * speed * crushability;
   if (energy < 1800) return null;
-  const depth = Math.min(1.8, 0.08 + energy / 28000);
-  const radius = Math.min(4.5, Math.max(0.8, footprint * 1.4 + depth));
-  return { depth, radius, rim: depth * 0.28 };
+  const depth = Math.min(0.55, 0.04 + energy / 90000);
+  const radius = Math.max(0.18, footprint);
+  return { depth, radius, rim: Math.min(0.06, depth * 0.12) };
 }
 
 export function dentHeights(

@@ -88,7 +88,6 @@ export function buildChunkGeometry(
   originX: number,
   originZ: number,
   neighbors: ChunkNeighbors = {},
-  tunnels: { ax: number; ay: number; az: number; bx: number; by: number; bz: number; radius: number }[] = [],
 ): THREE.BufferGeometry {
   const verts = resolution + 1;
   const positions = new Float32Array(verts * verts * 3);
@@ -141,16 +140,6 @@ export function buildChunkGeometry(
       const b = a + 1;
       const c = a + verts;
       const d = c + 1;
-      const carved = (index: number) => tunnels.some((tunnel) => {
-        const x = positions[index * 3] + originX;
-        const y = positions[index * 3 + 1];
-        const z = positions[index * 3 + 2] + originZ;
-        const abx = tunnel.bx - tunnel.ax, aby = tunnel.by - tunnel.ay, abz = tunnel.bz - tunnel.az;
-        const lengthSq = abx * abx + aby * aby + abz * abz || 1;
-        const t = Math.max(0, Math.min(1, ((x - tunnel.ax) * abx + (y - tunnel.ay) * aby + (z - tunnel.az) * abz) / lengthSq));
-        return Math.hypot(x - (tunnel.ax + abx * t), y - (tunnel.ay + aby * t), z - (tunnel.az + abz * t)) <= tunnel.radius;
-      });
-      if (tunnels.length && (carved(a) || carved(b) || carved(c) || carved(d))) continue;
       indices.push(a, c, b, b, c, d);
     }
   }

@@ -8,6 +8,7 @@ import { xrHud } from "./xrHud.ts";
 import { rockets } from "./rockets.ts";
 import { Flight, nearbySolids, bodyBounds, grabOffset, launchVelocity, preview, targetId, weapons, type Weapon } from "./gravity.ts";
 import { runnerId } from "../shared/runner.ts";
+import { seatOnMesh } from "./contact.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
@@ -736,13 +737,9 @@ export function createXrSystem(ctx: XrContext) {
         if (support && falling) {
           support.updateWorldMatrix(true,true);
           falling.updateWorldMatrix(true,true);
-          const foot = new THREE.Box3().setFromObject(falling);
-          const ray = new THREE.Raycaster(new THREE.Vector3(position.x-origin.x, foot.max.y+1, position.z-origin.z), new THREE.Vector3(0,-1,0));
-          const hit = ray.intersectObject(support, true)[0];
-          if (hit) {
-            const bottom = foot.min.y;
-            position.y += hit.point.y - bottom;
-          }
+          falling.position.set(position.x-origin.x, position.y, position.z-origin.z);
+          seatOnMesh(falling, support);
+          position.y = falling.position.y;
         }
       }
       const live=movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);

@@ -1,7 +1,5 @@
 import {defaultPhysics} from "../shared/physics.ts";
 import { carveRadius, paintAt, sculptAt } from "../shared/terrain.ts";
-import { addCarve } from "../shared/caves.ts";
-import type { Tunnel } from "../shared/schema.ts";
 import { PAINT_INDEX, type BiomeRules, type PaintKind, type TerrainChunkDelta, type Vec3, type WaterSource, type WorldObject, type WorldState } from "../shared/schema.ts";
 import { chunkKey } from "../shared/terrain.ts";
 
@@ -22,7 +20,6 @@ export class LocalBuild {
   private objects: WorldObject[] = [];
   private removed = new Set<string>();
   private water: WaterSource[] = [];
-  private caves: Tunnel[] | null = null;
 
   adopt(saved: WorldState, shared: WorldState) {
     this.terrain.clear();
@@ -69,11 +66,11 @@ export class LocalBuild {
       terrainChunks: [...chunks.values()],
       objects: [...kept, ...extras],
       waterSources: [...world.waterSources, ...this.water],
-      tunnels: this.caves ?? world.tunnels ?? [],
+      tunnels: [],
     };
   }
 
-  sculpt(world: WorldState, x: number, z: number, mode: "raise" | "lower" | "smooth", rules: BiomeRules, amount = 1.3) {
+  sculpt(world: WorldState, x: number, z: number, mode: "raise" | "lower" | "smooth", rules: BiomeRules, amount = 1.3, radius = 6) {
     const deltas = new Map(world.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, {
       chunkX: chunk.chunkX,
       chunkZ: chunk.chunkZ,
@@ -81,7 +78,7 @@ export class LocalBuild {
       paint: chunk.paint ? [...chunk.paint] : null,
     }]));
     for (const [key, delta] of this.terrain) deltas.set(key, delta);
-    sculptAt(deltas, x, z, 6, amount, mode, rules);
+    sculptAt(deltas, x, z, radius, amount, mode, rules);
     this.terrain = deltas;
   }
 
@@ -93,11 +90,6 @@ export class LocalBuild {
       paint: chunk.paint ? [...chunk.paint] : null,
     }]));
     for (const [key, delta] of this.terrain) deltas.set(key, delta);
-    const horizontal = Math.hypot(_direction.x, _direction.z) > Math.abs(_direction.y) * 0.85;
-    if (!fill && horizontal) {
-      this.caves = addCarve([...(this.caves ?? world.tunnels ?? [])], hit, _direction, amount, precision);
-      return;
-    }
     sculptAt(deltas, hit.x, hit.z, carveRadius(precision), amount, fill ? "raise" : "lower", world.biomeRules);
     this.terrain = deltas;
   }

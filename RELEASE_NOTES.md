@@ -1,3 +1,9 @@
+## v0.5.84 — 2026-12-28
+
+- A thrown alien stays where it lands instead of teleporting home.
+- Removed the cave cylinder meshes and restored heightmap carving.
+- Boulder dents follow the visible contact footprint, and stacked objects seat on real mesh surfaces.
+
 ## v0.5.83 — 2026-12-28
 
 - Heavy impacts dent crushable ground and leave light drops unchanged.

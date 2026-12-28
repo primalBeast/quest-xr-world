@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
-import { addCarve } from "../shared/caves.ts";
 import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
@@ -1018,21 +1017,12 @@ export class WorldEngine {
     const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
     const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
     return this.mutate(() => {
-      const direction = {
-        x: Number.isFinite(input.dx) ? Number(input.dx) : 0,
-        y: Number.isFinite(input.dy) ? Number(input.dy) : -1,
-        z: Number.isFinite(input.dz) ? Number(input.dz) : 0,
-      };
-      const horizontal = Math.hypot(direction.x, direction.z) > Math.abs(direction.y) * 0.85;
-      if (!input.fill && horizontal) {
-        addCarve(this.tunnels, { x: point.x, y: point.y, z: point.z }, direction, amount, input.precision);
-        return { chunks: [], tunnels: this.tunnels };
-      }
+      this.tunnels = [];
       const prior = new Map([...this.objects.values()].map((object) => [`${object.position.x}:${object.position.z}`, sampleHeight(object.position.x, object.position.z, this.biomeRules, this.terrain)]));
       const chunks = sculptAt(this.terrain, point.x, point.z, carveRadius(input.precision), amount, input.fill ? "raise" : "lower", this.biomeRules);
       followTerrain([...this.objects.values()], (x, z) => prior.get(`${x}:${z}`) ?? sampleHeight(x, z, this.biomeRules, this.terrain), (x, z) => sampleHeight(x, z, this.biomeRules, this.terrain));
       this.compactTerrain();
-      return { chunks, tunnels: this.tunnels };
+      return { chunks, tunnels: [] };
     });
   }
 
@@ -1041,7 +1031,7 @@ export class WorldEngine {
     const dent = impactDent(mass, speed, footprint, crushability);
     if (!dent) return null;
     this.sculptTerrain(x, z, dent.radius, dent.depth, "lower");
-    this.sculptTerrain(x, z, dent.radius * 1.35, dent.rim, "raise");
+    if (dent.rim > 0.01) this.sculptTerrain(x, z, dent.radius + 0.12, dent.rim, "raise");
     return dent;
   }
 
