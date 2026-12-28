@@ -1,5 +1,9 @@
 import * as THREE from "three";
 
+const vertex=new THREE.Vector3(),ray=new THREE.Raycaster();
+const supportBounds = new THREE.Box3();
+ray.ray.direction.set(0,-1,0);
+
 function visibleMesh(object: THREE.Object3D) {
   if (!(object instanceof THREE.Mesh) || !object.visible) return false;
   const material = object.material as THREE.Material | undefined;
@@ -16,7 +20,6 @@ export function visibleBottom(root: THREE.Object3D) {
     const mesh = child as THREE.Mesh;
     const position = mesh.geometry.getAttribute("position");
     if (!position) return;
-    const vertex = new THREE.Vector3();
     for (let i = 0; i < position.count; i++) {
       vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
       bottom = Math.min(bottom, vertex.y);
@@ -28,7 +31,6 @@ export function visibleBottom(root: THREE.Object3D) {
 export function contactFootprint(root: THREE.Object3D) {
   const bottom = visibleBottom(root);
   let radius = 0.18;
-  const vertex = new THREE.Vector3();
   root.traverse((child) => {
     if (!visibleMesh(child)) return;
     const mesh = child as THREE.Mesh;
@@ -44,7 +46,7 @@ export function contactFootprint(root: THREE.Object3D) {
 }
 
 export function supportTopAt(support: THREE.Object3D, x: number, z: number, fromY: number) {
-  const ray = new THREE.Raycaster(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0));
+  ray.ray.origin.set(x,fromY,z);
   const hits = ray.intersectObject(support, true).filter((hit) => visibleMesh(hit.object));
   return hits[0]?.point.y ?? null;
 }
@@ -60,14 +62,46 @@ export function seatOnMesh(upper: THREE.Object3D, support: THREE.Object3D) {
     [upper.position.x, upper.position.z + 0.12],
     [upper.position.x, upper.position.z - 0.12],
   ];
+  // A terrain raise can move the supporting surface above the old bottom.
+  const fromY = Math.max(bottom, supportBounds.setFromObject(support).max.y) + 1;
   let top = -Infinity;
   for (const [x, z] of samples) {
-    const hit = supportTopAt(support, x, z, bottom + 4);
+    const hit = supportTopAt(support, x, z, fromY);
     if (hit != null) top = Math.max(top, hit);
   }
-  if (!Number.isFinite(top)) return 0;
+  if (!Number.isFinite(top)) return null;
   const gap = bottom - top;
   upper.position.y -= gap;
   upper.updateMatrix();
   return gap;
+}
+
+// A fading crushed mesh can outlive its physical support. Validate the
+// object before consulting cached transforms, even for distant stacks.
+export class StackContacts {
+  private seated = new Map<string, { upper: THREE.Matrix4; lower: THREE.Matrix4 }>();
+
+  clear() { this.seated.clear(); }
+  delete(id: string) { this.seated.delete(id); }
+
+  resolve(id: string, live: boolean, upper?: THREE.Object3D, lower?: THREE.Object3D) {
+    if (!live) {
+      this.delete(id);
+      return false;
+    }
+    if (!upper || !lower) return true; // Wait for the scene to finish rebuilding.
+    upper.updateMatrix();
+    lower.updateMatrix();
+    const prior = this.seated.get(id);
+    if (prior?.lower.equals(lower.matrix) && prior.upper.equals(upper.matrix)) return true;
+    if (seatOnMesh(upper, lower) === null) {
+      this.delete(id);
+      return false;
+    }
+    const entry = prior ?? { upper: new THREE.Matrix4(), lower: new THREE.Matrix4() };
+    entry.upper.copy(upper.matrix);
+    entry.lower.copy(lower.matrix);
+    this.seated.set(id, entry);
+    return true;
+  }
 }

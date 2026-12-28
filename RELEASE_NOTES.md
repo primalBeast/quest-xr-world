@@ -1,3 +1,16 @@
+## v0.6.1 — 2026-12-28
+
+- Enabled normal Git tracking of the seven Middle-earth files and verified that the production build serves them unchanged.
+- Rechecked ground and water as bodies move, kept falls active across the simulation boundary and refreshed stacked contacts after movement or crushing at any distance.
+- Isolated live server tests with OS-assigned ports, confirmed shutdowns and a fresh production bundle for the static asset check.
+- Checked meteor visibility at fixed short, typical and long durations to cover the full documented range.
+
+## v0.6.0 — 2026-12-28
+
+- Added optional Middle-earth travel on desktop, mobile and VR, using the same world library, visitor scenes, terrain edits and save slots. The 6,144 m island starts with only terrain and water.
+- Added lossless height sampling, pooled and stitched terrain rings, baked lighting detail, reflective river and lake surfaces and altitude-aware shadows.
+- Scoped physics to nearby bodies, reused collision scratch buffers and switched controller ground aiming to sampled terrain.
+
 ## v0.5.84 — 2026-12-28
 
 - A thrown alien stays where it lands instead of teleporting home.

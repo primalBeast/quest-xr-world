@@ -1,3 +1,6 @@
+import { island } from "../shared/heightmap.ts";
+import { prepareIsland } from "./islandTerrain.ts";
+import { inlandMaterial } from "./hydrology.ts";
 import { placementAt, groundCrossing } from "./placement.ts";
 import { cafe, cafeName } from "../shared/cafe.ts";
 import { sunElevation } from "../shared/atmosphere.ts";
@@ -45,8 +48,10 @@ import {
 import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { crushForce } from "../shared/physics.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
-import { seabedHeight, stepWalker, stepWaterBody, supportHeight } from "../shared/waterPhysics.ts";
-import { contactFootprint, seatOnMesh, visibleBottom } from "./contact.ts";import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
+import { BodyMotion } from "./bodyMotion.ts";
+import { equilibriumY, stepWalker, supportHeight } from "../shared/waterPhysics.ts";
+import { contactFootprint, StackContacts, visibleBottom } from "./contact.ts";
+import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -110,7 +115,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType("local-floor");
 renderer.xr.addEventListener("sessionstart", () => {
@@ -417,17 +422,58 @@ function hotSyncObjects(next: WorldState) {
   }
 }
 
+let landscape:Awaited<ReturnType<typeof prepareIsland>>|undefined;
+let loading:ReturnType<typeof prepareIsland>|undefined;
+let inland:THREE.Mesh|undefined;
+let stateSerial=0;
+async function ensureIsland(){
+  if(landscape)return;
+  try{
+    landscape=await (loading??=prepareIsland(terrainMaterial.userData.cliff));
+    inland??=new THREE.Mesh(landscape.water.geometry,inlandMaterial(waterMaterial));
+  }catch{
+    loading=undefined;
+    throw Error("Middle-earth unavailable. Check /worlds/middle-earth/ assets.");
+  }
+}
+function onIsland(){return state?.biomeRules.preset==="middle-earth";}
+function waterAt(x:number,z:number){
+  const sea=state?.biomeRules.waterLevel??0;
+  return onIsland() && landscape ? landscape.water.level(x,z,sea) : sea;
+}
+
 function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=false) {
   if (play.active && !respawn && next!==sharedSnapshot) return;
+  const serial=++stateSerial;
+  const large=next.biomeRules.preset==="middle-earth";
+  if(large && !landscape){
+    void ensureIsland().then(()=>{
+      if(serial===stateSerial)applyState(next,paths,hot,respawn);
+    }).catch(error=>setStatus(String(error)));
+    return;
+  }
   const arriving=respawn || !state || state.worldId!==next.worldId;
   if (arriving) {
+    if(state?.worldId!==next.worldId){
+      localBuild=new LocalBuild();
+      pendingStroke.length=0;
+      strokeLive=false;
+    }
+    restingOn.clear();
+    motion.clear();
+    walkerVy.clear();
+    camera.far=large ? island!.grid.size*1.65 : 1200;
+    camera.near=large ? .25 : .12;
+    camera.updateProjectionMatrix();
+    ocean.scale.setScalar(large ? island!.grid.size/1200 : 1);
     // Build chunks at the destination, even when arriving by socket or polling.
     travelEpoch++;
     const spawn=next.landmarks.find(mark=>mark.id==="spawn") ?? next.landmarks[0];
     player.x=spawn?.position.x ?? 0;
     player.z=spawn?.position.z ?? 8;
-    player.yaw=Math.PI;
-    player.pitch=-.12;
+    const peak=large ? next.landmarks.find(mark=>mark.name==="Caradhras")?.position : undefined;
+    player.yaw=peak?Math.atan2(player.x-peak.x,player.z-peak.z):Math.PI;
+    player.pitch=large ? .22 : -.12;
     glide=null;
     dragging=false;
     heldId=selectedId=null;
@@ -488,9 +534,11 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   }
   if(!arriving)syncDestruction(previous,next);
   state = { ...next, tunnels: [] };
+  resetBodies();
   terrainMaterial.userData.laneEnabled.value=next.biomeRules.preset==="starter-island";
   syncArcade(next);
   $("mall-help").hidden = next.biomeRules.preset !== "object-mall";
+  mapCache=undefined;
   deltas = new Map(next.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
   waterPaths = paths ?? computeAllFlows(next.waterSources, next.biomeRules, deltas);
   ocean.position.y = next.biomeRules.waterLevel;
@@ -510,10 +558,10 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
   } else if (terrainChanged) {
     rebuildVegetation();
   }
-  if (!hot || terrainChanged) {
+  if (terrainChanged) {
     rebuildWater();
     refreshChunks(true);
-  } else if (previous && previous.waterSources.length !== next.waterSources.length) {
+  } else if (!hot || (previous && previous.waterSources.length !== next.waterSources.length)) {
     rebuildWater();
   }
   if (arriving) {
@@ -522,6 +570,10 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     resetMapView();
   }
   syncBurns(next);
+  if(arriving && (large || previous?.biomeRules.preset==="middle-earth")){
+    seenAtmosphereEpoch=-1;
+    atmosphereReady=true;
+  }
   adoptServerAtmosphere();
   applyEnvironment();
   applyMallQuality();
@@ -567,8 +619,8 @@ function applyMallQuality() {
 function applyXrPresentation(presenting: boolean) {
   const quality = xrQuality(presenting, desktopPixelRatio);
   renderer.setPixelRatio(quality.pixelRatio);
-  renderer.xr.setFoveation(quality.foveation);
-  renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.xr.setFoveation?.(quality.foveation);
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   shadowMapSize = quality.shadowMapSize;
   shadowSpan = quality.shadowSpan;
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -601,8 +653,8 @@ function applyEnvironment(lightning = 0) {
   const texel = (shadowSpan * 2) / shadowMapSize;
   const sx = Math.round((player.x - origin.x) / texel) * texel;
   const sz = Math.round((player.z - origin.z) / texel) * texel;
-  sun.target.position.set(sx, 0, sz);
-  sun.position.set(sx + toward.x * 140, toward.y * 140, sz + toward.z * 140);
+  sun.target.position.set(sx, player.y, sz);
+  sun.position.set(sx + toward.x * 140, player.y + toward.y * 140, sz + toward.z * 140);
   sun.shadow.camera.updateProjectionMatrix();
   sun.castShadow = snap.directional > 0.05 || lightning > 0;
   sun.intensity = snap.directional + lightning * 1.4;
@@ -620,7 +672,7 @@ function applyEnvironment(lightning = 0) {
     : weather === "light_rain" ? .012 : weather === "snow_flurry" ? .011 : .004+.0025*snap.daylight;
   const village = state?.biomeRules.preset==="starter-island"
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-cafe.x,player.z-cafe.z),30,46) : 0;
-  (scene.fog as THREE.FogExp2).density=THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
+  (scene.fog as THREE.FogExp2).density=onIsland() ? Math.min(.00045,.00013+fogDensity*.012) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
@@ -715,7 +767,12 @@ function rebuildObjects() {
 }
 
 function rebuildWater() {
+  for(const mesh of waterGroup.children)if(mesh instanceof THREE.Mesh && mesh!==inland)mesh.geometry.dispose();
   waterGroup.clear();
+  if(onIsland() && inland){
+    inland.position.set(-origin.x,0,-origin.z);
+    waterGroup.add(inland);
+  }
   const allPoints: Vec3[] = [];
   for (const path of waterPaths) {
     const ribbon = new THREE.Mesh(buildWaterRibbon(path.points, origin.x, origin.z), streamMaterial);
@@ -735,12 +792,30 @@ function rebuildWater() {
   audio.setWater(allPoints);
 }
 
+const freeChunks=new Map<number,THREE.Mesh[]>();
+function recycleChunk(mesh:THREE.Mesh){
+  terrainGroup.remove(mesh);
+  const res=mesh.userData.res;
+  let pool=freeChunks.get(res);
+  if(!pool)freeChunks.set(res,pool=[]);
+  if(pool.length<32)pool.push(mesh);
+  else mesh.geometry.dispose();
+}
+
 function refreshChunks(force = false) {
   if (!state) return;
-  if (state.biomeRules.preset === "object-mall") {
+  if(landscape && !onIsland())terrainGroup.remove(landscape.terrain.group);
+  if (onIsland() || state.biomeRules.preset === "object-mall") {
+    if(onIsland() && landscape){
+      const {terrain}=landscape;
+      if(!terrain.group.parent)terrainGroup.add(terrain.group);
+      terrain.group.position.set(-origin.x,0,-origin.z);
+      terrain.update(player.x,player.z,deltas,force);
+      if(force || wireframeOn())applyWireframe(terrain.group);
+      if(!force)return;
+    }
     for (const mesh of chunks.values()) {
-      terrainGroup.remove(mesh);
-      mesh.geometry.dispose();
+      recycleChunk(mesh);
     }
     chunks.clear();
     rebuildVegetation();
@@ -750,33 +825,34 @@ function refreshChunks(force = false) {
   const { chunkX, chunkZ } = worldToChunk(player.x, player.z);
   const needed = new Set<string>();
   const regions=terrainRegions(chunkX,chunkZ,state.biomeRules.preset==="starter-island");
+  const resolutionAt=(x:number,z:number)=>{
+    const d=Math.max(Math.abs(x-chunkX),Math.abs(z-chunkZ));
+    const village=regions[1];
+    if(d<=2 || (village && x>=village[0] && x<=village[1] && z>=village[2] && z<=village[3]))
+      return heightResolution(deltas.get(chunkKey(x,z)));
+    return lodResolution(d);
+  };
   for(const [left,right,top,bottom] of regions){
     for(let z=top;z<=bottom;z++)for(let x=left;x<=right;x++){
       const key = `${x},${z}`;
       if(needed.has(key)) continue;
       needed.add(key);
-      const dist = Math.max(Math.abs(x - chunkX), Math.abs(z - chunkZ));
-      const res = dist<=2 ? heightResolution(deltas.get(key)) : lodResolution(Math.min(dist,4));
-      const neighborRes = (nx:number, nz:number) => {
-        const nd = Math.max(Math.abs(nx - chunkX), Math.abs(nz - chunkZ));
-        return nd<=2 ? heightResolution(deltas.get(`${nx},${nz}`)) : lodResolution(Math.min(nd,4));
-      };
+      const res=resolutionAt(x,z);
+      const neighborRes=resolutionAt;
       const neighbors = { west: neighborRes(x-1,z), east: neighborRes(x+1,z), south: neighborRes(x,z-1), north: neighborRes(x,z+1) };
       const seam = `${neighbors.west},${neighbors.east},${neighbors.south},${neighbors.north}`;
       const existing = chunks.get(key);
-      if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x && existing.userData.seam === seam) continue;
-      if (existing) {
-        terrainGroup.remove(existing);
-        existing.geometry.dispose();
-      }
-      const geometry = buildChunkGeometry(x, z, state.biomeRules, deltas, res, origin.x, origin.z, neighbors);
-      const mesh = new THREE.Mesh(geometry, terrainMaterial);
+      if (existing && !force && existing.userData.res === res && existing.userData.originX === origin.x && existing.userData.originZ === origin.z && existing.userData.seam === seam) continue;
+      if(existing)recycleChunk(existing);
+      const reused=freeChunks.get(res)?.pop();
+      const geometry=buildChunkGeometry(x,z,state.biomeRules,deltas,res,origin.x,origin.z,neighbors,reused?.geometry);
+      const mesh=reused??new THREE.Mesh(geometry,terrainMaterial);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      mesh.userData = { res, originX: origin.x, chunkX: x, chunkZ: z, seam, neighbors };
-      mesh.frustumCulled = false;
+      mesh.userData = { res, originX: origin.x, originZ: origin.z, chunkX: x, chunkZ: z, seam, neighbors };
+      mesh.frustumCulled = true;
       terrainGroup.add(mesh);
       chunks.set(key, mesh);
       if (wireframeOn()) applyWireframe(mesh);
@@ -784,8 +860,7 @@ function refreshChunks(force = false) {
   }
   for (const [key, mesh] of chunks) {
     if (!needed.has(key)) {
-      terrainGroup.remove(mesh);
-      mesh.geometry.dispose();
+      recycleChunk(mesh);
       chunks.delete(key);
     }
   }
@@ -805,7 +880,7 @@ function rebuildVegetation() {
     gate={...gate,y:groundY(gate.x,gate.z)};
     door.root.position.set(gate.x-origin.x,gate.y,gate.z-origin.z);
   }
-  if (state.biomeRules.preset === "object-mall") {
+  if (onIsland() || state.biomeRules.preset === "object-mall") {
     rebuildChristmas();
     cacheVegObstacles();
     return;
@@ -1070,26 +1145,26 @@ function animateBurns(clock:number) {
 
 const restingOn = new Map<string, string>();
 
+const docks: WorldObject[] = [];
+const motion = new BodyMotion();
+const seated = new StackContacts();
+const bottomOffsets = new Map<string, number>();
+
+function resetBodies() {
+  docks.length = 0;
+  for (const object of state?.objects ?? []) if (object.templateId === "dock") docks.push(object);
+  seated.clear();
+  bottomOffsets.clear();
+}
+
 function topSurfaceExists(supportId: string) {
   const support = state?.objects.find((object) => object.id === supportId);
   return Boolean(support && !support.props.destroyed);
 }
 
-function supportSurface(supportId: string) {
-  const support = state?.objects.find((object) => object.id === supportId);
-  if (!support || support.props.destroyed) return null;
-  const mesh = objectGroup.children.find((child) => child.userData.objectId === supportId)
-    ?? christmasWorld?.group.children.find((child) => child.userData.objectId === supportId);
-  if (!mesh) return null;
-  mesh.updateWorldMatrix(true, true);
-  mesh.updateWorldMatrix(true, true);
-  const box = new THREE.Box3().setFromObject(mesh);
-  const ray = new THREE.Raycaster();
-  const x = support.position.x - origin.x;
-  const z = support.position.z - origin.z;
-  ray.set(new THREE.Vector3(x, box.max.y + 2, z), new THREE.Vector3(0, -1, 0));
-  const hit = ray.intersectObject(mesh, true).find((item) => item.object.visible);
-  return hit ? hit.point.y : box.max.y;
+function bodyMesh(id: string) {
+  return objectGroup.children.find(child => child.userData.objectId === id)
+    ?? christmasWorld?.group.children.find(child => child.userData.objectId === id);
 }
 
 function fadeCrushed() {
@@ -1105,49 +1180,70 @@ function fadeCrushed() {
   }
 }
 
-function settleHovering(dt: number) {
+function tickBodies(dt: number, time: number) {
   if (!state) return;
   for (const object of state.objects) {
-    if (object.props.destroyed || xrSystem.manipulating(object.id) || restingOn.has(object.id)) continue;
-    const support = groundY(object.position.x, object.position.z, object.position.y);
-    if (object.position.y <= support + 0.04 || object.position.y > support + 2.6) continue;
-    const nextY = Math.max(support, object.position.y - Math.max(1.4, (object.position.y - support) * 7) * dt);
-    object.position.y = nextY;
-    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id)
-      ?? christmasWorld?.group.children.find((child) => child.userData.objectId === object.id);
-    if (mesh) mesh.position.y = nextY;
+    const { id, templateId, position, rotation } = object;
+    if (!motion.active(object, player)) continue;
+    if (heldId === id || xrSystem.manipulating(id)) continue;
+    if (object.props.destroyed || restingOn.has(id)) {
+      motion.stop(id);
+      continue;
+    }
+    // Docks provide a deck, and patrols sample water at their live coordinates
+    // in settleWalker, independent of the saved home position.
+    if (templateId === "dock" || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
+      motion.stop(id);
+      continue;
+    }
+    let offset = 0;
+    if (rotation.x || rotation.z) {
+      const mesh = bodyMesh(id);
+      if (mesh) {
+        offset = bottomOffsets.get(id) ?? (visibleBottom(mesh) - mesh.position.y);
+        bottomOffsets.set(id, offset);
+      }
+    }
+    const { x, y, z } = position;
+    const next = motion.step(object, meshHeightAt(x,z), waterAt(x,z), docks, dt, time, offset);
+    if (next === y) continue;
+    position.y = next;
+    const mesh = bodyMesh(id);
+    if (mesh) {
+      mesh.position.y = next;
+      mesh.updateMatrix();
+    }
   }
 }
 
 function wakeResting(dt: number) {
   if (!state || !restingOn.size) return;
-  for (const [id, supportId] of [...restingOn]) {
+  for (const [id, supportId] of restingOn) {
     const object = state.objects.find((item) => item.id === id);
-    if (!object || object.props.destroyed) { restingOn.delete(id); continue; }
-    const mesh = objectGroup.children.find((child) => child.userData.objectId === id)
-      ?? christmasWorld?.group.children.find((child) => child.userData.objectId === id);
-    const supportMesh = objectGroup.children.find((child) => child.userData.objectId === supportId)
-      ?? christmasWorld?.group.children.find((child) => child.userData.objectId === supportId);
-    if (mesh && supportMesh && topSurfaceExists(supportId)) {
-      seatOnMesh(mesh, supportMesh);
-      object.position.y = mesh.position.y;
+    if (!object || object.props.destroyed) { restingOn.delete(id); seated.delete(id);continue; }
+    if (heldId === id || xrSystem.manipulating(id)) { seated.delete(id); continue; }
+    const mesh = bodyMesh(id);
+    const supportMesh = bodyMesh(supportId);
+    if (seated.resolve(id, topSurfaceExists(supportId), mesh, supportMesh)) {
+      if (mesh && supportMesh) object.position.y = mesh.position.y;
       continue;
     }
-    const top = supportSurface(supportId);
-    const floor = top ?? groundY(object.position.x, object.position.z);
+    const { x, y, z } = object.position;
+    const ground = groundY(x, z, y);
+    const level = waterAt(x, z);
+    const floor = ground < level ? equilibriumY(object, level, ground) : ground;
     const bottom = mesh ? visibleBottom(mesh) : object.position.y;
-    if (bottom <= floor + 0.02) {
-      if (top == null) restingOn.delete(id);
-      continue;
-    }
-    const nextY = object.position.y - Math.min(bottom - floor, Math.max(1.2, (bottom - floor) * 8) * dt);
+    const gap = Math.max(0, bottom - floor);
+    const fall = Math.min(gap, Math.max(1.2, gap * 8) * dt);
+    const nextY = object.position.y - fall;
     object.position.y = nextY;
-    if (mesh) mesh.position.y = nextY;
-    if (visibleBottom(mesh ?? objectGroup) <= floor + 0.02) {
+    if (mesh) { mesh.position.y = nextY; mesh.updateMatrix(); }
+    if (fall === gap) {
+      restingOn.delete(id);
+      motion.wake(id);
       const drop = { x: object.position.x, y: nextY, z: object.position.z };
       if (role === "visitor") localPhysics.move(id, drop);
       else void api("/api/objects/move", { id, position: drop, rotation: object.rotation, worldId: state.worldId });
-      if (top == null) restingOn.delete(id);
     }
   }
 }
@@ -1227,7 +1323,7 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   if(interact!=="grab" && interact!=="throw" && collapse.targets.length){
     const shard=raycaster.intersectObjects(collapse.targets,false)[0];
     if(shard && shard.distance<(hit?.distance??Infinity) &&
-        shard.distance<(raycaster.intersectObjects(terrainGroup.children,false)[0]?.distance??Infinity))
+        shard.distance<(raycaster.intersectObjects(terrainGroup.children,true)[0]?.distance??Infinity))
       return collapse.strike(shard.object,raycaster.ray.direction,origin);
   }
   if (!hit) return false;
@@ -1320,7 +1416,7 @@ function maybeShiftOrigin() {
   origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
   ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
   ocean.updateMatrix();
-  refreshChunks(true);
+  refreshChunks(!onIsland());
   rebuildObjects();
   rebuildWater();
 }
@@ -1328,7 +1424,8 @@ function maybeShiftOrigin() {
 function meshHeightAt(x: number, z: number) {
   if (!state) return 0;
   const sampled = sampleHeight(x, z, state.biomeRules, deltas);
-  const { chunkX, chunkZ } = worldToChunk(x, z);
+  if(onIsland())return sampled;
+  const chunkX=Math.floor(x/CHUNK_SIZE),chunkZ=Math.floor(z/CHUNK_SIZE);
   const mesh = chunks.get(`${chunkX},${chunkZ}`);
   const position = mesh?.geometry.getAttribute("position");
   const res = Number(mesh?.userData.res ?? 0);
@@ -1342,16 +1439,16 @@ function meshHeightAt(x: number, z: number) {
   const tx = gx - x0;
   const tz = gz - z0;
   const verts = res + 1;
-  const heightAt = (ix: number, iz: number) => position.getY(iz * verts + ix);
-  const a = heightAt(x0, z0) * (1 - tx) + heightAt(x0 + 1, z0) * tx;
-  const b = heightAt(x0, z0 + 1) * (1 - tx) + heightAt(x0 + 1, z0 + 1) * tx;
+  const i=z0*verts+x0;
+  const a=position.getY(i)*(1-tx)+position.getY(i+1)*tx;
+  const b=position.getY(i+verts)*(1-tx)+position.getY(i+verts+1)*tx;
   const meshY = a * (1 - tz) + b * tz;
   return Number.isFinite(meshY) ? Math.max(sampled, meshY) : sampled;
 }
 
 function groundY(x: number, z: number, currentY = player.y) {
   if (!state) return 0;
-  return supportHeight(x, z, currentY, meshHeightAt(x, z), state.biomeRules.waterLevel, state.objects);
+  return supportHeight(x, z, currentY, meshHeightAt(x, z), waterAt(x,z), docks);
 }
 
 let playerVy = 0;
@@ -1365,7 +1462,7 @@ function standOnGround() {
 function settlePlayer(dt: number) {
   if (!state) return;
   const support = groundY(player.x, player.z, player.y);
-  const next = stepWalker(player.y, playerVy, support, dt, state.biomeRules.waterLevel);
+  const next = stepWalker(player.y, playerVy, support, dt, waterAt(player.x,player.z));
   player.y = next.y;
   playerVy = next.vy;
 }
@@ -1373,30 +1470,14 @@ function settlePlayer(dt: number) {
 function settleWalker(id: string, x: number, z: number, y: number, dt: number) {
   if (!state) return y;
   const support = groundY(x, z, y);
-  const next = stepWalker(y, walkerVy.get(id) ?? 0, support, dt, state.biomeRules.waterLevel);
+  const next = stepWalker(y, walkerVy.get(id) ?? 0, support, dt, waterAt(x,z));
   walkerVy.set(id, next.vy);
   return next.y;
 }
 
-function tickWaterBodies(dt: number, time: number) {
-  if (!state) return;
-  for (const object of state.objects) {
-    if (object.props.destroyed === true || object.templateId === "dock" || object.templateId === "cabin") continue;
-    if (xrSystem.manipulating(object.id)) continue;
-    const terrain = meshHeightAt(object.position.x, object.position.z);
-    if (terrain >= state.biomeRules.waterLevel && object.position.y >= state.biomeRules.waterLevel) continue;
-    const floor = seabedHeight(terrain, state.biomeRules.waterLevel);
-    if (object.position.y > state.biomeRules.waterLevel + 0.8 && object.templateId !== "rowboat") continue;
-    const stepped = stepWaterBody(object, state.biomeRules.waterLevel, floor, dt, time);
-    object.position.y = stepped.y;
-    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id);
-    if (mesh) mesh.position.y = stepped.y;
-  }
-}
-
 function resetMapView() {
   mapPan = { x: 0, z: 0 };
-  mapScale = 0.65;
+  mapScale = onIsland()?280/island!.grid.size:0.65;
   drawMap();
 }
 
@@ -1419,9 +1500,10 @@ function updateCamera() {
     const yaw = player.yaw + rig.azimuth;
     const cx = player.x - origin.x + Math.sin(yaw) * dist + Math.cos(player.yaw) * rig.shoulder;
     const cz = player.z - origin.z + Math.cos(yaw) * dist - Math.sin(player.yaw) * rig.shoulder;
-    const cy = player.y + eye + rig.elevation * 2.4;
+    const desiredY = player.y + eye + rig.elevation * 2.4;
+    const cy=onIsland()?Math.max(desiredY,meshHeightAt(cx+origin.x,cz+origin.z)+.65):desiredY;
     camera.position.set(cx, cy, cz);
-    camera.lookAt(player.x - origin.x, player.y + 1.35, player.z - origin.z);
+    camera.lookAt(player.x - origin.x, player.y + (onIsland()?eye+rig.elevation*2.4+dist*.24:1.35), player.z - origin.z);
   }
 }
 
@@ -1437,6 +1519,8 @@ function sizeMapCanvas(map: HTMLCanvasElement) {
   return true;
 }
 
+let mapCache:ImageData|undefined;
+let mapKey="";
 function drawMap() {
   if (!state) return;
   const map = $("jump-map") as HTMLCanvasElement;
@@ -1453,42 +1537,47 @@ function drawMap() {
   const w = map.width;
   const h = map.height;
   if (w < 2 || h < 2) return;
-  const image = ctx.createImageData(w, h);
   const span = 280 / mapScale;
-  const waterLevel = state.biomeRules.waterLevel;
-  for (let py = 0; py < h; py++) {
-    for (let px = 0; px < w; px++) {
-      const wx = mapPan.x + ((px / w) - 0.5) * span;
-      const wz = mapPan.z + ((py / h) - 0.5) * span;
-      const info = biomeAt(wx, wz, state.biomeRules, deltas);
-      let r = 13, g = 61, b = 110;
-      if (mapView === "satellite") {
-        if (info.biome === "water") {
-          const deep = info.height < waterLevel - 2.2;
-          r = deep ? 13 : 31; g = deep ? 61 : 143; b = deep ? 110 : 154;
-        } else if (info.biome === "sand") { r = 226; g = 201; b = 138; }
-        else if (info.biome === "grass") { r = 111; g = 154; b = 74; }
-        else if (info.biome === "forest") { r = 44; g = 90; b = 52; }
-        else if (info.biome === "alpine" || info.biome === "rock") { r = 125; g = 117; b = 108; }
-        else if (info.biome === "snow") { r = 238; g = 243; b = 247; }
-        else { r = 90; g = 120; b = 70; }
-      } else if (mapView === "terrain") {
-        const t = THREE.MathUtils.clamp((info.height + 4) / 60, 0, 1);
-        r = 40 + t * 180; g = 70 + t * 80; b = 50 + (1 - t) * 40;
-        if (info.biome === "water") { r = 20; g = 80; b = 130; }
-      } else if (info.biome === "water") {
-        r = 110; g = 160; b = 190;
-      } else {
-        r = 228; g = 220; b = 200;
+  const key=[w,h,mapView,mapPan.x,mapPan.z,span].join(",");
+  if(!mapCache || mapKey!==key){
+    mapKey=key;
+    const image=mapCache=ctx.createImageData(w,h);
+    const waterLevel = state.biomeRules.waterLevel;
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        const wx = mapPan.x + ((px / w) - 0.5) * span;
+        const wz = mapPan.z + ((py / h) - 0.5) * span;
+        const info = biomeAt(wx, wz, state.biomeRules, deltas);
+        if(onIsland() && info.height<waterAt(wx,wz))info.biome="water";
+        let r = 13, g = 61, b = 110;
+        if (mapView === "satellite") {
+          if (info.biome === "water") {
+            const deep = info.height < waterLevel - 2.2;
+            r = deep ? 13 : 31; g = deep ? 61 : 143; b = deep ? 110 : 154;
+          } else if (info.biome === "sand") { r = 226; g = 201; b = 138; }
+          else if (info.biome === "grass") { r = 111; g = 154; b = 74; }
+          else if (info.biome === "forest") { r = 44; g = 90; b = 52; }
+          else if (info.biome === "alpine" || info.biome === "rock") { r = 125; g = 117; b = 108; }
+          else if (info.biome === "snow") { r = 238; g = 243; b = 247; }
+          else { r = 90; g = 120; b = 70; }
+        } else if (mapView === "terrain") {
+          const t = THREE.MathUtils.clamp((info.height + 4) / (onIsland()?island!.grid.max:60), 0, 1);
+          r = 40 + t * 180; g = 70 + t * 80; b = 50 + (1 - t) * 40;
+          if (info.biome === "water") { r = 20; g = 80; b = 130; }
+        } else if (info.biome === "water") {
+          r = 110; g = 160; b = 190;
+        } else {
+          r = 228; g = 220; b = 200;
+        }
+        const i = (py * w + px) * 4;
+        image.data[i] = r;
+        image.data[i + 1] = g;
+        image.data[i + 2] = b;
+        image.data[i + 3] = 255;
       }
-      const i = (py * w + px) * 4;
-      image.data[i] = r;
-      image.data[i + 1] = g;
-      image.data[i + 2] = b;
-      image.data[i + 3] = 255;
     }
   }
-  ctx.putImageData(image, 0, 0);
+  ctx.putImageData(mapCache, 0, 0);
   if (mapView === "terrain") {
     ctx.strokeStyle = "rgba(255,255,255,0.25)";
     ctx.beginPath();
@@ -1553,7 +1642,7 @@ function pick(event: PointerEvent) {
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  if(mode==="building" && tool==="place") return raycaster.intersectObjects(terrainGroup.children,false)[0] ?? null;
+  if(mode==="building" && tool==="place") return raycaster.intersectObjects(terrainGroup.children,true)[0] ?? null;
   const signs = tool === "select" ? arcade.children.filter(c=>c.userData.objectId) : [];
   const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...signs, ...terrainGroup.children], true);
   return hits[0] ?? null;
@@ -1585,6 +1674,10 @@ const pendingStroke: Array<{ precision?:number; x: number; y: number; z: number;
 
 function patchSculpt(x: number, z: number, radius:number) {
   if (!state) return;
+  if(onIsland()){
+    landscape?.terrain.patch(x,z,radius,deltas);
+    return;
+  }
   const brush = { x, z, radius };
   for (const mesh of chunks.values()) {
     const cx = Number(mesh.userData.chunkX) * CHUNK_SIZE;
@@ -1615,7 +1708,7 @@ function settleSculptedObjects(previousGround?: (x: number, z: number) => number
   for (const object of state.objects) {
     const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id)
       ?? christmasWorld?.group.children.find((child) => child.userData.objectId === object.id);
-    if (mesh) mesh.position.y = object.position.y;
+    if (mesh) {mesh.position.y = object.position.y;mesh.updateMatrix();}
     if (role === "visitor" && Math.abs((priorY.get(object.id) ?? object.position.y) - object.position.y) > 0.001) localPhysics.move(object.id, object.position, object.rotation);
   }
 }
@@ -1641,6 +1734,7 @@ async function placeTemplate(point: Vec3) {
   if(role==="visitor"){
     localBuild.place(localObject(templateId,templateId,position));
     state=localBuild.merge(state);
+    resetBodies();
     hotSyncObjects(state);
     noteLocalEdit();
   }else{
@@ -1664,8 +1758,12 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   }
   const merged = localBuild.merge(state);
   state = merged;
+  resetBodies();
+  mapCache=undefined;
   deltas = new Map(merged.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), chunk]));
-  if (strokeLive && (modeName === "raise" || modeName === "lower" || modeName === "carve" || modeName === "fill")) patchSculpt(x, z, modeName==="carve" || modeName==="fill" ? carveRadius(carvePrecision) : 6);
+  const carving=modeName==="carve" || modeName==="fill";
+  if(onIsland() || (strokeLive && (carving || modeName==="raise" || modeName==="lower")))
+    patchSculpt(x,z,carving ? carveRadius(carvePrecision) : 6);
   else {
     refreshChunks(true);
   }
@@ -1876,6 +1974,7 @@ async function switchWorld(request:()=>Promise<WorldState>) {
   setStatus("Travelling…");
   try {
     const next=await request();
+    if(next.biomeRules.preset==="middle-earth")await ensureIsland();
     applyState(next,undefined,false,true);
     sendPose(true);
     setStatus((next.worldName ?? "World opened") + (play.active ? " • Solo" : ""));
@@ -1922,6 +2021,7 @@ async function visitCafe(){
 function visit(destination:Destination,carry:PortalGrip[]=[]) {
   return switchWorld(async()=>{
     if (!state) throw new Error("World still loading");
+    if(destination==="middle-earth")await ensureIsland();
     if (owner) {
       try {
         return await api("/api/worlds/travel",{destination,from:state.worldId,carry});
@@ -2030,6 +2130,7 @@ async function takeMallCopy(id: string): Promise<string> {
     localBuild.place(copy);
     const merged = localBuild.merge(state);
     state = merged;
+    resetBodies();
     hotSyncObjects(merged);
     noteLocalEdit();
     return copy.id;
@@ -2054,10 +2155,11 @@ function setHeadlamp(on: boolean) {
   if (button) button.textContent = on ? "Headlamp: On" : "Headlamp: Off";
 }
 
+const lampPosition=new THREE.Vector3(),lampDirection=new THREE.Vector3();
 function updateHeadlamp() {
   if (!headlampOn) return;
-  const position = new THREE.Vector3();
-  const direction = new THREE.Vector3();
+  const position = lampPosition;
+  const direction = lampDirection;
   if (renderer.xr.isPresenting) {
     const head = renderer.xr.getCamera();
     position.copy(head.position).applyQuaternion(xrRig.quaternion).add(xrRig.position);
@@ -2147,11 +2249,18 @@ async function loadProgress(id: string) {
   } else {
     world = await readLocalSave(id);
   }
+  if(world.biomeRules.preset==="middle-earth")await ensureIsland();
+  if(localSlot && world.worldId!==state?.worldId && (world.biomeRules.preset==="middle-earth" || onIsland())){
+    const destination=world.biomeRules.preset;
+    if(destination!=="middle-earth" && destination!=="starter-island" && destination!=="object-mall")
+      throw Error("Open the saved world before loading this slot");
+    await visit(destination);
+  }
   collapse.clear();
   localBuild = new LocalBuild();
   localPhysics = new LocalPhysics(role === "visitor" || localSlot);
   if (role === "visitor" || localSlot) {
-    const shared = sharedSnapshot ?? await api("/api/world").catch(() => world);
+    const shared = sharedSnapshot?.worldId===world.worldId && sharedSnapshot ? sharedSnapshot : world;
     localPhysics.clear(world.worldId);
     localBuild.adopt(world, shared);
     localPhysics.adopt(world, shared);
@@ -2223,6 +2332,8 @@ async function openWorldManager() {
 async function showWorldPreview(id: string) {
   const state = await api(`/api/worlds/preview?id=${encodeURIComponent(id)}`);
   if (id!==selectedWorldId || !($("world-manager") as HTMLDialogElement).open) return;
+  if(state.biomeRules.preset==="middle-earth")await ensureIsland();
+  if(id!==selectedWorldId)return;
   worldPreview?.show(state);
   $("world-preview-label").textContent = `${state.worldName ?? "World"} · ${state.objects?.length ?? 0} objects`;
 }
@@ -2321,6 +2432,7 @@ async function boot() {
   const version = await api("/api/version");
   $("version-badge").textContent = `v${version.version}`;
   const world = await api("/api/world");
+  if(world.biomeRules.preset==="middle-earth")await ensureIsland().catch(error=>setStatus(String(error)));
   applyState(world, world.waterPaths);
   try {
     applyVrControllerConfig(await api("/api/vr-controller-config"));
@@ -2490,6 +2602,7 @@ function bindUi() {
   };
   $("open-mall").onclick = () => visit("object-mall").catch(console.error);
   $("open-cafe").onclick = () => visitCafe().catch(error=>setStatus(String(error)));
+  $("open-middle-earth").onclick = () => visit("middle-earth").catch(console.error);
   $("open-island").onclick = () => visit("starter-island").catch(console.error);
   $("btn-worlds").onclick = () => openWorldManager();
   $("btn-worlds-close").onclick = () => {
@@ -2547,7 +2660,7 @@ function bindUi() {
     });
   });
   $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
-  $("map-zoom-out").onclick = () => { mapScale = Math.max(0.25, mapScale / 1.25); drawMap(); };
+  $("map-zoom-out").onclick = () => { mapScale = Math.max(onIsland() ? .03 : .25, mapScale / 1.25); drawMap(); };
   $("map-center").onclick = () => resetMapView();
   $("btn-undo").onclick = async () => { await api("/api/undo"); await refreshWorld(); };
   $("btn-redo").onclick = async () => { await api("/api/redo"); await refreshWorld(); };
@@ -2573,6 +2686,7 @@ function bindUi() {
     if (!selectedId || !state) return;
     localBuild.remove(selectedId);
     state = localBuild.merge(state);
+    resetBodies();
     hotSyncObjects(state);
     noteLocalEdit();
     if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
@@ -2681,7 +2795,7 @@ function tickMove(dt: number) {
       sendPose(true);
     }
   }
-  const wading = Boolean(state && player.y < state.biomeRules.waterLevel - 0.05);
+  const wading = Boolean(state && player.y < waterAt(player.x,player.z) - 0.05);
   const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt * (wading ? 0.48 : 1);
   let forward = 0;
   let strafe = 0;
@@ -2720,6 +2834,8 @@ window.visualViewport?.addEventListener("resize", resizeRenderer);
 new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
+const interactionGroups=[christmasGroup,vegGroup];
+function localTerrain(x:number,z:number){return meshHeightAt(x+origin.x,z+origin.z);}
 const xrSystem = createXrSystem({
   debris:collapse,
   objectName:id=>state?.objects.find(o=>o.id===id)?.name,
@@ -2734,7 +2850,6 @@ const xrSystem = createXrSystem({
   scene,
   camera,
   xrRig,
-  terrainGroup,
   objectGroup,
   getMode: () => mode,
   setMode: (next) => {
@@ -2866,6 +2981,9 @@ const xrSystem = createXrSystem({
         position.y -= dent.depth * 0.65;
       }
     }
+    seated.delete(id);
+    bottomOffsets.delete(id);
+    motion.wake(id);
     if (supported && supportId) restingOn.set(id, supportId);
     else restingOn.delete(id);
     quietArrivals.add(id);
@@ -2909,9 +3027,8 @@ const xrSystem = createXrSystem({
     const world = await api("/api/world");
     applyState(world, world.waterPaths, true);
   },
-  interactRoots: () => [christmasWorld?.group ?? christmasGroup, vegGroup],
-  raycastGround: (ox,oy,oz,dx,dy,dz) => groundCrossing(ox,oy,oz,dx,dy,dz,
-    (x,z)=>groundY(x+origin.x,z+origin.z)),
+  interactRoots: () => {interactionGroups[0]=christmasWorld?.group??christmasGroup;return interactionGroups;},
+  raycastGround: (ox,oy,oz,dx,dy,dz) => groundCrossing(ox,oy,oz,dx,dy,dz,localTerrain),
   localFloor: () => xrLocalFloor,
   playInteract: async (id) => {
     const object = state?.objects.find((item) => item.id === id);
@@ -2936,6 +3053,7 @@ const xrSystem = createXrSystem({
     if (!object || !state) throw new Error("Select a placed object first");
     localBuild.place(localObject(object.templateId, `${object.name} copy`, { ...object.position, x: object.position.x + 1.5 }));
     state = localBuild.merge(state);
+    resetBodies();
     hotSyncObjects(state);
     noteLocalEdit();
     if (role !== "visitor") await api("/api/objects", { templateId: object.templateId, position: { ...object.position, x: object.position.x + 1.5 }, name: `${object.name} copy` });
@@ -2944,6 +3062,7 @@ const xrSystem = createXrSystem({
     if (!selectedId || !state) return;
     localBuild.remove(selectedId);
     state = localBuild.merge(state);
+    resetBodies();
     hotSyncObjects(state);
     noteLocalEdit();
     if (role !== "visitor") await api("/api/objects/delete", { id: selectedId });
@@ -2963,6 +3082,7 @@ const xrSystem = createXrSystem({
   },
   visitMall: ()=>visit("object-mall"),
   visitCafe,
+  visitMiddleEarth: ()=>visit("middle-earth"),
   visitIsland: ()=>visit("starter-island"),
   cycleWorld: () => !owner ? visit(portalTarget(state?.biomeRules.preset) ?? "starter-island") : switchWorld(async () => {
     const data = await api("/api/worlds");
@@ -2990,7 +3110,7 @@ function applyVrControllerConfig(raw: unknown) {
 
 let last = performance.now();
 let mapTimer = 0;
-let lastChunk = "";
+let lastChunkX=NaN,lastChunkZ=NaN;
 let poseTimer = 0;
 const knownObjects = new Set<string>();
 const quietArrivals = new Set<string>();
@@ -3120,7 +3240,7 @@ function updatePeers(dt: number, clock: number) {
   }
 }
 
-let lastPosePost = 0;
+let lastPosePost = -Infinity;
 let lastWorldStamp = "";
 let lastTap = { t: 0, x: 0, y: 0 };
 let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: number } | null = null;
@@ -3157,7 +3277,7 @@ function sendPose(force = false) {
   };
   if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
   const now = performance.now();
-  if (force || now - lastPosePost > 350) {
+  if (now - lastPosePost >= (force ? 220 : 350)) {
     lastPosePost = now;
     void fetch("/api/pose", {
       method: "POST",
@@ -3305,10 +3425,10 @@ renderer.setAnimationLoop((time) => {
   last = time;
   tickMove(dt);
   xrSystem.update(dt);
-  tickWaterBodies(dt, time * 0.001);
+  tickBodies(dt, time * 0.001);
   checkDoor(time);
   updateCamera();
-  sun.target.position.set(player.x - origin.x, player.y, player.z - origin.z);
+
   waterMaterial.uniforms.uTime.value = time * 0.001;
   const cam = camera;
   if (renderer.xr.isPresenting) {
@@ -3320,7 +3440,7 @@ renderer.setAnimationLoop((time) => {
   }
 
   const clock = time * 0.001;
-  atmosphere = stepAtmosphere(atmosphere, dt);
+  atmosphere = stepAtmosphere(atmosphere, dt, Math.random, atmosphere);
   const patrolSeconds=Date.now()/1000;
   const winterDistance=christmasWorld ? Math.hypot(player.x-CHRISTMAS_ISLAND.x,player.z-CHRISTMAS_ISLAND.z) : Infinity;
   const cafeDistance=state?.biomeRules.preset==="starter-island"?Math.hypot(player.x-cafe.x,player.z-cafe.z):Infinity;
@@ -3364,7 +3484,6 @@ renderer.setAnimationLoop((time) => {
   updatePeers(dt, clock);
   collapse.tick(dt,origin,groundY);
   wakeResting(dt);
-  settleHovering(dt);
   fadeCrushed();
   if (state) {
     const seconds=patrolSeconds;
@@ -3374,6 +3493,7 @@ renderer.setAnimationLoop((time) => {
       if (xrSystem.manipulating(id)) { dropAlienBody(id); continue; }
       const homeAt=child.userData.patrolHome as {x:number;y?:number;z:number} | undefined;
       if (!homeAt) continue;
+      if((homeAt.x-player.x)**2+(homeAt.z-player.z)**2>96**2)continue;
       child.visible=true;
       driveAlien(child, {id, templateId:"village-grey", position:{x:homeAt.x, y:homeAt.y ?? 0, z:homeAt.z}}, seconds, dt);
     }
@@ -3413,11 +3533,11 @@ renderer.setAnimationLoop((time) => {
     drawMap();
     mapTimer = 0;
   }
-  const chunk = worldToChunk(player.x, player.z);
-  const chunkId = `${chunk.chunkX},${chunk.chunkZ},${origin.x},${origin.z}`;
-  if (chunkId !== lastChunk) {
+  const stride=onIsland()?6:CHUNK_SIZE;
+  const cx=Math.floor(player.x/stride),cz=Math.floor(player.z/stride);
+  if(cx!==lastChunkX || cz!==lastChunkZ){
     refreshChunks();
-    lastChunk = chunkId;
+    lastChunkX=cx;lastChunkZ=cz;
   }
   sendPose();
 });

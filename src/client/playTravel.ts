@@ -2,7 +2,7 @@ import { defaultPhysics } from "../shared/physics.ts";
 import { portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import type { WorldState } from "../shared/schema.ts";
 
-// Each tab visits its own two scenes. Start with the player's current view,
+// Each tab visits its own scenes. Start with the player's current view,
 // including local physics edits, and fetch only missing built-in destinations.
 export class PlayTravel {
   private scenes = new Map<Destination,WorldState>();
@@ -39,7 +39,7 @@ export class PlayTravel {
       next.portalAway = next.portalAway?.filter(away=>away!==id);
       outgoing.add(id);
     }
-    if (from==="starter-island" || from==="object-mall") {
+    if (from==="starter-island" || from==="object-mall" || from==="middle-earth") {
       this.scenes.set(from,{...source,objects:source.objects.filter(o=>!outgoing.has(o.id)),
         portalAway:[...new Set([...(source.portalAway??[]),...outgoing])]});
     }

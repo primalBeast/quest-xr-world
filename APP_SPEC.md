@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.84**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.1**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.84`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.1`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.84"
+APP_VERSION = "0.6.1"
 SCHEMA_VERSION = 1
 ```
 
@@ -263,6 +263,16 @@ Azimuth `-3.14…3.14`, elevation `-0.2…1.2`, shoulder `-1.5…1.5`, distance 
 
 ## 4. Default world, terrain, grounding, and map
 
+### Optional Middle-earth environment
+
+Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds.md). Create a separate schema 1 scene with only geographic landmarks, the heightfield, sea and solved hydrology. Never seed procedural vegetation, ground scatter, a portal, festive scenery or mall exhibits. Use the existing catalog for subsequent placement. Owner travel opens or creates a saved world. Visitors use their tab's scene cache and local slots. Keep snapshots and local edits isolated across switches.
+
+- Share the decoded grid through `sampleHeight` and add existing sculpt deltas. Use constant-time bilinear samples and finite differences for walking, thrown bodies, placement, terrain following and editing. Index dock candidates separately. Check the 72 m radius against current positions every frame. Keep moving bodies active across the boundary. Sample support and water together and give each free body one vertical update. Release unsupported bodies from any height. Respect rotated bottom offsets. Patrols use live walker coordinates. Recheck stacks at any distance when either transform changes or the support is destroyed, including during the crush fade. Retain buoyancy in the ocean, rivers and lakes.
+- Track the seven runtime assets under `public/worlds/middle-earth/`. The production build must serve identical bytes. Test startup with a fresh production build, independent listening ports and confirmed process exits on restart.
+- Cover the 6,144 m square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. Scale fog for kilometre sight lines.
+- Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
+
+
 ### Stable world identity
 
 - `STARTER_WORLD_ID = "starter-island"`.
@@ -294,7 +304,7 @@ Paint kinds: `grass`, `rock`, `snow`, `sand`, `asphalt`.
 - Height is a continuous function `sampleHeight(x, z, biomeRules, terrainDeltas)`.
 - Starter island uses `islandHeight`: island mask, meadow, alpine peak, beach, plus islets near `(210, -160)`, `(-240, 190)`, and `(180, 230)`. The alpine peak has sculpted ridges, exposed textured rock above the tree line, a snow-covered summit and snow-filled gullies; use natural irregular snow boundaries and continuous terrain.
 - Presets: `starter-island`, `archipelago`, `alpine-valley`, `calm-ocean`, `object-mall`.
-- Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks (64 for refined height grids), 24 within 4 chunks, otherwise 12.
+- Chunk meshes stitch edges and normals. Terrain LOD resolution: 32 within 2 chunks (64 for refined height grids), 16 at three chunks and 8 at four. Keep the café shoreline at 32 or higher. Reuse buffers by resolution and collapse fine boundary indices onto coarse vertices.
 - Carve and Fill accept an optional precision level from 1 to 10, default 1. Radius in metres is `6 * 2 ** ((1-level)/3)`. Below 2.5 m, promote only affected chunks from 33×33 to 65×65 height samples by bilinear interpolation. Keep paint at 33×33. Infer resolution from array length, share boundary samples and match intermediate vertices to adjacent coarse edges. Preserve refined data in local edits, shared saves, undo and reload. Rebuild a newly refined nearby mesh once, then patch dirty vertices. Include the chosen precision in each queued stroke sample.
 - Load chunks in a radius of ±4 around the player. Vegetation ±3 chunks, 10 samples per chunk. Ground detail ±2 chunks, 16 samples per chunk.
 - Floating origin: when `|player - origin| >= 256`, snap origin to chunk-rounded coordinates and keep meshes in `world - origin`.
@@ -358,7 +368,7 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 - In the Starter Island preset, form a separate snow island centred at (112, 158) with a 46 m outer radius, a gently rolling rim and a level village plateau. Keep water between it and the existing Christmas Island. Place the `holly-lane` landmark at (112, 138) looking toward +Z.
 - Install 56 independent objects with stable IDs once per island save. Preserve existing object positions and respect portal transfers, later deletions, movement and damage. The landmark records installation. The nine designs belong to the shared Holly Lane department and remain available in other presets.
 - Compose the arrival around two garlanded picket fences, bows, snow banks, low lanterns, warm light pools and winding wheel tracks. Put the café on the left, with a walkable entrance, a sign, divided windows, a counter, an espresso machine, shelves and seating. Add a star-topped spruce and parcels, porch houses, inns, a chapel with a steeple, and snow-laden deciduous trees wrapped in lights.
-- Share indexed mesh buffers across copies. Keep the shoreline chunks under the village loaded at least at resolution 24 outside the normal streaming square in Starter Island. Render the actual placed objects across the water with normal weather fog. Preserve the Object Mall visibility rules.
+- Share indexed mesh buffers across copies. Keep the shoreline chunks under the village loaded at least at resolution 32 outside the normal streaming square in Starter Island. Render the actual placed objects across the water with normal weather fog. Preserve the Object Mall visibility rules.
 - Keep rooflines, main limbs, warm vertex lighting and luminous panes at long range. Use shared near, middle and skyline indices. Contract fine details over roughly 18–28 m and secondary pieces over 46–72 m before dropping their triangles at 29 and 73 m. Use the same horizontal player distance for both eyes and shadows. Fade light sprites over 28–54 m and ground glow over 16–24 m. Cap branches, overlap trunk joints and align duplicated seam vertices. Keep snow footprints separate from the original village. Avoid random vegetation in the street.
 - Both Worlds menus jump to the entrance, opening Starter Island first when needed. Apply blue hour based on local solar elevation, snow flurries and desktop first person. The normal clock and weather controls remain available.
 
@@ -366,7 +376,7 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 
 **Spawn portals and travel**
 
-- Both desktop Worlds and VR Y → Worlds offer direct Starter Island, Christmas Café Island and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
+- Both desktop Worlds and VR Y → Worlds offer direct Starter Island, Christmas Café Island, Middle-earth and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
 - During the first upgrade of each Starter Island and Object Mall save, add a `spawn-portal` landmark three metres along each positive X and Z axis from spawn. Move only obstructing objects to clear, dry ground with the same terrain-relative elevation. Preserve IDs, rotations, damage and unrelated placements. Keep generated vegetation off the approach. The landmark records that migration is complete.
 - Draw a two-sided, brass-trimmed arch with a glowing animated surface and destination label. Teal leads to the mall and gold to the island. Use a 45-degree yaw, a 2.16 m wide passage and a 0.96 m deep trigger. Every player can activate it. Arm outside the door, suppress repeated requests and let the straight aisle bypass the trigger.
 - Render a live 320 × 544 view of the opposite spawn inside the arch. Resolve the owner’s actual saved destination with the same selection logic as travel. For solo players use the cached destination when present, otherwise the built-in preset. Load scene data on approach. Never open the save or change the active world to preview it.
@@ -377,7 +387,7 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 
 Open the desktop dialog immediately. Visitors see all three shortcuts without requesting the private gallery. Dispatch VR travel before checking builder permissions. Next World alternates between presets for non-owners and opens the opposite preset when the owner has only one saved world. Report failed travel in the dialog or VR menu.
 
-For visitors and co-builders, or if the owner travel request returns 401 or 403, switch destinations in a tab-local pair of scenes. Start from the visible scene and load missing built-in presets from an isolated memory store. Keep local placements, damage and grip transfers across visits. Stop shared sync, pose updates and world writes during solo travel. Reload discards solo changes and rejoins the shared session.
+For visitors and co-builders, or if the owner travel request returns 401 or 403, switch destinations in tab-local scenes keyed by destination. Start from the visible scene and load missing built-in presets from an isolated memory store. Keep local placements, damage and grip transfers across visits. Stop shared sync, pose updates and world writes during solo travel. Reload discards solo changes and rejoins the shared session.
 
 Owner-only library actions: create, open, close, rename, duplicate, delete. Close World saves a screenshot thumbnail and returns to the manager.
 
@@ -417,7 +427,7 @@ lon -81.2453
 timeZone America/Toronto
 ```
 
-Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.005 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.007 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Directional light follows the sun. Desktop shadows use `PCFSoftShadowMap`.
+Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.005 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.007 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Directional light follows the sun. Use `PCFShadowMap` with a player-centred, texel-snapped directional light.
 
 ### Island lighting
 
@@ -494,7 +504,7 @@ Gamepad indices:
 
 Quest thumbsticks use `axes[2], axes[3]` when the axes array is longer than 2. Deadzone `0.15`.
 
-Gravity aim and carrying reach extend to 28 m on both hands. Other object aim remains at 14 m. Place targets the rendered terrain on desktop and VR. Ignore intervening props and use the same ground intersection for the VR reticle and trigger. For the fallback ground ray, bracket a crossing in up to 48 steps of 0.45 m and bisect 12 times. Default to Free Move. Preserve XYZ after adding the floating origin once. Grid Snap optionally rounds world X/Z to metres and grounds the result. Visitors create one local object. Writers submit one placement and refresh from the server.
+Gravity aim and carrying reach extend to 28 m on both hands. Other object aim remains at 14 m. Place targets the rendered terrain on desktop and uses the sampled ground intersection in VR. Ignore intervening props and use the same ground intersection for the VR reticle and trigger. For the fallback ground ray, bracket a crossing in up to 48 steps of 0.45 m and bisect 12 times. Default to Free Move. Preserve XYZ after adding the floating origin once. Grid Snap optionally rounds world X/Z to metres and grounds the result. Visitors create one local object. Writers submit one placement and refresh from the server.
 
 Merge WebXR select events, gamepad press and analog index trigger values (0.60 activation, below 0.25 release) into one trigger press per hand. Retain taps between frames. Menu selection takes priority, followed by equipped devices, then custom trigger bindings. Apply visitor moves and damage locally with shared physics rules. Merge changes over incoming snapshots by world and object ID. Retain them in sessionStorage across reloads in the same tab with an in-memory fallback. Loading a save replaces that session overlay with the saved world. Never write visitor gameplay to the shared server.
 
@@ -580,7 +590,7 @@ Selection:
 - Right-controller laser ray hits the menu; use the hit UV to identify the command.
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching the shared world.
-- In the Y menu, choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows the matching tool panel or a short hint. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. When terrain height changes, move grounded objects and any objects stacked on them to the new surface. Do not pull grabbed or airborne objects down when the ground drops, and lift a non-grabbed object if rising ground reaches its base. Apply this during live sculpt strokes, when the stroke ends, and for programmatic sculpt, carve, undo, and redo. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
+- In the Y menu, choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows the matching tool panel or a short hint. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and frustum-cull against the refreshed bounding spheres. Persist the accumulated stroke once when the trigger is released, not on every stick tick. When terrain height changes, move grounded objects and any objects stacked on them to the new surface. Do not pull grabbed or airborne objects down when the ground drops, and lift a non-grabbed object if rising ground reaches its base. Apply this during live sculpt strokes, when the stroke ends, and for programmatic sculpt, carve, undo, and redo. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons, HUD.
 - Keep a quiet eye icon above centre while presenting, moving beside the Y menu when open. Idle, the icon is translucent with a muted stroke, and it becomes crisp when aimed or focused. Toggle the status cards with either controller’s trigger on the icon or Y → HUD. Centre the HUD on the midpoint of both tracking-space eye poses and interpolate their orientations. Use the single camera pose as fallback. At 1.35 m depth put status cards at X ±0.58 m and Y +0.405 m and −0.49 m. Render high-contrast unlit cards with a dark gradient, bright rim, warm and cool highlights and white values independent of exposure, fog and scene depth. Default off and persist the preference locally. Keep game time and weather above, left and right equipment and carried items below, anchored to the corners of the headset view. Preserve the centre of vision. Exclude the panels from wireframe and avoid uploading unchanged textures.
 - Let either controller trigger a hand card and choose from the five weapons, Bare hand or seven building tools. Change the targeted hand only. Close on an outside trigger without firing. Route each hand’s trigger and sculpt stick to its equipped tool independently. A shared tool chosen via Y resets hand-specific tool overrides.
@@ -934,7 +944,7 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | POST | `/api/undo`, `/api/redo` | writer | history |
 | POST | `/api/landmarks` | writer | landmarks |
 | POST | `/api/physics/force`, `/api/physics/explode`, `/api/physics/restore` | writer | physics |
-| GET | `/api/play/preset?destination=…` | public | Generated Starter Island or Object Mall only, independent of saved worlds |
+| GET | `/api/play/preset?destination=…` | public | Generated Starter Island, Object Mall or installed Middle-earth, independent of saved worlds |
 | GET | `/api/play/preset?destination=…&saved=1` | owner | Saved portal destination without build requests, or the generated preset on first visit |
 | POST | `/api/worlds/travel` | owner | Open or create Starter Island or Object Mall using `from`, `destination` and optional `carry` entries with ID, offset and quaternion |
 | POST | `/api/worlds/thumbnail` | writer | thumbnail |
@@ -1013,9 +1023,9 @@ Quest 3 presentation settings:
 | framebuffer scale | 0.85 | n/a |
 | shadow map | 1024 | 2048 |
 | shadow span | 32 | 65 |
-| shadow type | PCF | PCFSoft |
+| shadow type | PCF | PCF |
 
-Camera: FOV 68, near 0.12, far 1200.
+Camera FOV is 68. Procedural worlds use near 0.12 and far 1200. Middle-earth uses near 0.25 and far 1.65 times the island width.
 
 Refresh environment lighting and palette every 200 ms or on lightning changes. Update sky motion each frame. Foliage does not cast shadows while presenting. Terrain, particles, clouds, decor, and debris do not cast shadows.
 
@@ -1088,4 +1098,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.84`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.1`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

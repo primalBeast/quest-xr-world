@@ -159,6 +159,7 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>, po
     metalness: 0.02,
     envMapIntensity: 0.35,
   });
+  material.userData.cliff=cliff;
   material.userData.laneEnabled={value:false};
   material.onBeforeCompile = (shader) => {
     shader.uniforms.laneEnabled=material.userData.laneEnabled;

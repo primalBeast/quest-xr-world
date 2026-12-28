@@ -1,3 +1,4 @@
+import { island } from "../shared/heightmap.ts";
 import { repairChristmas } from "../shared/islandRepair.ts";
 import { destinations, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import { createId, nowIso } from "../shared/ids.ts";
@@ -14,7 +15,7 @@ export interface WorldCard {
   objectCount: number;
 }
 
-const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean", "object-mall"];
+const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean", "object-mall", "middle-earth"];
 const MAX_WORLDS = 24;
 export const STARTER_WORLD_ID = "starter-island";
 
@@ -114,6 +115,7 @@ export class WorldLibrary {
 
   create(name: string, preset: string): WorldCard {
     if (this.list().length >= MAX_WORLDS) throw new Error("World limit reached");
+    if(preset==="middle-earth" && !island)throw Error("Middle-earth assets unavailable");
     const start = PRESETS.includes(preset as WorldPresetId) ? (preset as WorldPresetId) : "starter-island";
     this.saveActive();
     this.clearHistory();
@@ -138,7 +140,7 @@ export class WorldLibrary {
 
   travel(destination:Destination,from:string,carry:PortalGrip[]=[]):WorldState {
     if (this.activeId!==from) throw new Error("World changed. Choose your destination again.");
-    if (destination!=="starter-island" && destination!=="object-mall") throw new Error("Unknown destination");
+    if (destination!=="starter-island" && destination!=="object-mall" && destination!=="middle-earth") throw new Error("Unknown destination");
     const target=this.destinationCard(destination);
     if (!Array.isArray(carry) || carry.length>2) throw new Error("Invalid portal grips");
     if (carry.length) {
@@ -184,6 +186,7 @@ export class WorldLibrary {
   open(id: string): WorldState {
     const row = this.row(id);
     if (!row) throw new Error("World not found");
+    if(row.preset==="middle-earth" && !island)throw Error("Middle-earth assets unavailable");
     if (this.activeId === id) return this.world.getState();
     if (this.activeId && this.row(this.activeId)) this.saveActive();
     this.clearHistory();
@@ -192,6 +195,17 @@ export class WorldLibrary {
     this.setMeta("activeWorldId", id);
     this.world.announce();
     return this.world.getState();
+  }
+
+  restoreSnapshot(id:string,canTravel=true):WorldState {
+    const row=this.db.prepare("select payload from snapshots where id = ?").get(id) as {payload:string}|undefined;
+    if(!row)throw Error("Snapshot not found");
+    const saved=JSON.parse(row.payload) as WorldState;
+    if(saved.worldId!==this.activeId && (saved.biomeRules?.preset==="middle-earth" || this.world.biomeRules.preset==="middle-earth")){
+      if(!saved.worldId || !canTravel)throw Error("Open the saved world before restoring this snapshot");
+      this.open(saved.worldId);
+    }
+    return this.world.restoreSnapshot(id);
   }
 
   close(thumbnail?: string | null): { closed: true; worlds: WorldCard[] } {

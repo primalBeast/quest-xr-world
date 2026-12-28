@@ -1,0 +1,80 @@
+# Middle-earth heightmap contract
+
+Place the seven files below directly in `public/worlds/middle-earth/` before starting the server and before building the client. Keep the same bake in the server's working directory and the hosted static files at `/worlds/middle-earth/`. Restart the server and reload clients together after replacing files. Track all seven final files in Git with the app. A normal `git add public/worlds/middle-earth/` includes them. Vite copies them into `dist/worlds/middle-earth/` for publication. The engine does not need the source rasters, `heightmap.bin` or optional `biome_map.png`. Use assets you have permission to distribute. Retain source attribution in metadata.
+
+**Worlds → Visit Middle-earth** selects the preset. **Y → Worlds → Middle-earth** does the same in VR. The client loads it on demand. An unavailable bundle reports a travel error. Starter Island runs without these files. The server reads the grid and geographic JSON at startup so authoring, smoothing, object support and MCP use the same metre scale. The server and browser each keep one decoded grid. Saved schema 1 worlds record the preset, landmarks, placements and sparse terrain edits, with no baked bytes. Keep the base elevation and coordinate system stable across upgrades.
+
+## metadata.json
+
+```json
+{
+  "width": 2048,
+  "height": 2048,
+  "worldSizeMeters": 6144,
+  "seaLevelMeters": 0,
+  "minElevationMeters": -60,
+  "maxElevationMeters": 920,
+  "seed": 75
+}
+```
+
+The PNG header supplies the sample counts. Declared dimensions must agree. The loader also accepts `sizeMeters`, `seaLevel`, `minElevation` and `maxElevation`. Missing scale values default to the example. Additional fields such as provenance, validation and seed are informational.
+
+## Raster formats
+
+- `heightmap_16bit.png` is non-interlaced grayscale, color type 0, 16 bits, at most 16,777,216 samples. Concatenate IDAT payloads and inflate zlib. Unfilter each scanline byte modulo 256 with a two-byte left stride. Filters 0 through 4 are None, Sub, Up, floor Average and Paeth. Missing neighbours are zero. Read each reconstructed pair as a big-endian unsigned integer. Y in metres is `min + code * (max - min) / 65535`. No canvas conversion or gamma correction.
+- X increases east, Y up and Z south. North is row zero. For size S, column i and row j map to `x=S*(i/(width-1)-0.5)` and `z=S*(j/(height-1)-0.5)`. Bilinear queries read the surrounding four samples, including at the last row and column. Outside the square the bed is at the minimum elevation. Add world-space sculpt deltas after interpolation.
+- Use matching north-first textures with `flipY=false`. Sample at `((i+0.5)/width,(j+0.5)/height)`. `albedo_map.png` contains sRGB diffuse colour without lighting. `normal_map.png` is linear OpenGL RGB ordered east, north, up. Remap channels with `2*c-1` and use world direction `normalize(vec3(r,b,-g))`. `ao_map.png` is linear grayscale visibility with white open. The shader uses its red channel. Optional linear biome RGBA weights represent vegetation, rock, snow and ash/sand. The client skips this texture to save memory.
+
+## hydrology.json
+
+```json
+{
+  "rivers": [
+    {
+      "id": 1,
+      "name": "West Fork",
+      "points": [[10, 16, -20, 3], [12, 14, -8, 4], [14, 12, 0, 5]],
+      "downstream": -2,
+      "sourceLake": null
+    }
+  ],
+  "lakes": [
+    {
+      "id": 2,
+      "name": "Upper Lake",
+      "y": 12,
+      "rings": [
+        [[0,0],[40,0],[40,35],[0,35],[0,0]],
+        [[10,10],[10,18],[18,18],[18,10],[10,10]]
+      ],
+      "terminal": true
+    }
+  ]
+}
+```
+
+Each upstream-to-downstream point gives X, water Y, Z and full width in metres. Supply positive widths and distinct adjacent centres. Objects with `x`, `y`, `z`, `width` also work. The loader accepts `streams` and `polyline` aliases. Lake rings contain X/Z coordinates, exterior first and optional holes after it. A single `polygon` or `outline` and `elevation` or `elevationMeters` also work. Bake the channels and basins into the grid below the supplied water heights. Connectivity fields are informational. Rendering uses one indexed batch. A 32 m spatial index selects the local triangles for barycentric water levels. Water surfaces remain fixed when sculpting. Raised ground can cover them.
+
+## landmarks.json
+
+```json
+[
+  {
+    "id": "spawn",
+    "name": "Rohan",
+    "position": [-43.521, 64.95, 637.811],
+    "cameraPosition": [201.479, 219.95, 927.811],
+    "lookAt": [-43.521, 64.95, 637.811]
+  },
+  {
+    "id": "peak",
+    "name": "Caradhras",
+    "position": [-250.622, 920, 34.517],
+    "cameraPosition": [-5.622, 1075, 324.517],
+    "lookAt": [-250.622, 920, 34.517]
+  }
+]
+```
+
+An array or a `landmarks` or `viewpoints` wrapper is accepted. Each position is XYZ in metres as an array or object. The loader also accepts `worldPosition`, `suggestedCameraPosition` and `target`. Suggested camera fields are optional metadata. The headset remains player-controlled. Missing IDs use the array index. Without a spawn ID the loader adds an arrival on a level overlook selected from the grid 680–1,300 m from Caradhras when available, otherwise the first dry landmark or the centre. The player starts grounded and turns toward Caradhras when available.

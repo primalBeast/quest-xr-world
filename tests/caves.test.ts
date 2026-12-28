@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { groundCrushability, impactDent } from "../src/shared/groundCrush.ts";
 import { defaultBiomeRules } from "../src/shared/schema.ts";
 import * as THREE from "three";
-import { seatOnMesh, visibleBottom } from "../src/client/contact.ts";
+import { StackContacts, seatOnMesh, visibleBottom } from "../src/client/contact.ts";
 
 it("dents the ground for a heavy fast boulder and ignores a light drop", () => {
   const rules = defaultBiomeRules();
@@ -32,4 +32,26 @@ it("seats one visible mesh on another without a bounding-box gap", () => {
 it("keeps a landed alien at the drop position", () => {
   const source = readFileSync("src/client/main.ts", "utf8");
   expect(source).not.toContain("resumeHome(");
+});
+
+it("rechecks distant stacks after either body moves or a crushed support fades", () => {
+  const contacts = new StackContacts();
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+  const upper = lower.clone();
+  lower.position.set(200, 7, 0);
+  upper.position.set(200, 8.1, 0);
+  expect(contacts.resolve("box", true, upper, lower)).toBe(true);
+  expect(upper.position.y).toBeCloseTo(8);
+  upper.position.y += .1;
+  contacts.resolve("box", true, upper, lower);
+  expect(upper.position.y).toBeCloseTo(8);
+  lower.position.y -= 5;
+  contacts.resolve("box", true, upper, lower);
+  expect(upper.position.y).toBeCloseTo(3);
+  lower.position.y += 6;
+  contacts.resolve("box", true, upper, lower);
+  expect(upper.position.y).toBeCloseTo(9);
+  expect(contacts.resolve("box", false, upper, lower)).toBe(false);
+  lower.position.x += 2;
+  expect(contacts.resolve("box", true, upper, lower)).toBe(false);
 });

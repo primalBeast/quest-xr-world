@@ -1,27 +1,13 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { startServer, stopServer } from "./testServer.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { openSqlite } from "../src/server/sqlite.ts";
 
-const port = 3600 + Math.floor(Math.random() * 200);
+let port: number;
+let child: import("node:child_process").ChildProcess | undefined;
 const sqlite = join(mkdtempSync(join(tmpdir(), "qxr-presence-")), "world.sqlite");
-let child: ChildProcess | undefined;
-
-async function waitFor(url: string): Promise<void> {
-  for (let i = 0; i < 40; i++) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      // still starting
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-  }
-  throw new Error(`server did not start: ${url}`);
-}
-
 async function sessionCookie(): Promise<string> {
   const session = await fetch(`http://127.0.0.1:${port}/api/session`);
   return (session.headers.get("set-cookie") ?? "").split(";")[0];
@@ -37,22 +23,11 @@ async function postPose(clientId: string, x: number, z: number) {
 }
 
 describe("multiplayer presence", () => {
-  afterAll(() => child?.kill("SIGTERM"));
-
+  afterAll(() => child && stopServer(child));
   it("shows each client the other peer and never itself", async () => {
-    child = spawn("npx", ["tsx", "src/server/index.ts"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        MCP_BEARER_TOKEN: "presence-token",
-        WORLD_SQLITE_PATH: sqlite,
-      },
-      stdio: "ignore",
-    });
-    await waitFor(`http://127.0.0.1:${port}/api/health`);
+    const server = await startServer(sqlite, "presence-token");
+    port = server.port;
+    child = server.child;
     await postPose("client-a", 1, 2);
     await new Promise((resolve) => setTimeout(resolve, 220));
     await postPose("client-b", 8, 9);

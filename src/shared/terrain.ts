@@ -1,3 +1,4 @@
+import { island } from "./heightmap.ts";
 import { cafe, cafeName } from "./cafe.ts";
 import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type PaintKind, type TerrainChunkDelta } from "./schema.ts";
 
@@ -131,6 +132,7 @@ function localIsland(x: number, z: number, cx: number, cz: number, radius: numbe
 
 export function baseHeight(x: number, z: number, rules: BiomeRules): number {
   const preset = rules.preset ?? "starter-island";
+  if (preset === "middle-earth") return island?.grid.elevation(x,z) ?? rules.waterLevel;
   if (preset === "object-mall") return 5;
   if (preset === "archipelago") {
     return Math.max(
@@ -219,17 +221,17 @@ export function sampleDeltaHeight(
   const onWest = Math.abs(localX) < 1e-6;
   const onSouth = Math.abs(localZ) < 1e-6;
   if (!onWest && !onSouth) return primary;
-  const samples = [primary];
+  let sum=primary;
   if (onWest) {
-    samples.push(sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ)), CHUNK_SIZE, localZ));
+    sum+=sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ)), CHUNK_SIZE, localZ);
   }
   if (onSouth) {
-    samples.push(sampleChunkDelta(deltas.get(chunkKey(chunkX, chunkZ - 1)), localX, CHUNK_SIZE));
+    sum+=sampleChunkDelta(deltas.get(chunkKey(chunkX, chunkZ - 1)), localX, CHUNK_SIZE);
   }
   if (onWest && onSouth) {
-    samples.push(sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ - 1)), CHUNK_SIZE, CHUNK_SIZE));
+    sum+=sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ - 1)), CHUNK_SIZE, CHUNK_SIZE);
   }
-  return samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  return sum/(onWest && onSouth ? 4 : 2);
 }
 
 export function stitchChunkEdges(deltas: Map<string, TerrainChunkDelta>): void {
@@ -265,7 +267,7 @@ export function sampleHeight(
   rules: BiomeRules,
   deltas: Map<string, TerrainChunkDelta>,
 ): number {
-  return baseHeight(x, z, rules) + sampleDeltaHeight(deltas, x, z);
+  return baseHeight(x, z, rules) + (deltas.size ? sampleDeltaHeight(deltas, x, z) : 0);
 }
 
 export function samplePaint(
@@ -454,6 +456,7 @@ export function biomeColor(biome: BiomeName, height: number, rules: BiomeRules):
 
 // Use the same coastline as the rendered terrain, even while flying.
 export function locationName(x:number,z:number,rules:BiomeRules,height:number) {
+  if (rules.preset==="middle-earth") return "Middle-earth";
   if (rules.preset==="object-mall") return "Object Mall";
   if (rules.preset==="calm-ocean") return "Calm Ocean";
   if (height<=rules.waterLevel) return "Open Water";

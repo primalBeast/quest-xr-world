@@ -1,5 +1,6 @@
 import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
 import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
+import { island } from "../shared/heightmap.ts";
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
@@ -270,6 +271,12 @@ export class WorldEngine {
     this.biomeRules = { ...defaultBiomeRules(), preset, seed: preset === "starter-island" ? 1337 : 2000 + preset.length * 17 };
     this.environment = defaultEnvironment();
     for (const template of DEFAULT_TEMPLATES) this.templates.set(template.id, structuredClone(template));
+    if (preset==="middle-earth" && island) {
+      Object.assign(this.biomeRules,{waterLevel:island.grid.sea,treeLine:360,snowLine:570});
+      for(const mark of island.landmarks)this.landmarks.set(mark.id,structuredClone(mark));
+      this.persistAll();
+      return;
+    }
     if (preset !== "starter-island") {
       const spawnY = sampleHeight(0, 8, this.biomeRules, this.terrain);
       this.landmarks.set("spawn", { id: "spawn", name: "Start", position: { x: 0, y: spawnY, z: 8 } });
@@ -407,6 +414,7 @@ export class WorldEngine {
   }
 
   resetToPreset(preset: WorldPresetId): void {
+    if(preset==="middle-earth" && !island)throw Error("Middle-earth assets unavailable");
     this.biomeRules = { ...defaultBiomeRules(), preset };
     this.terrain.clear();
     this.tunnels = [];
@@ -622,6 +630,7 @@ export class WorldEngine {
   }
 
   private migrateToIsland(): void {
+    if(this.biomeRules.preset==="middle-earth")return;
     const custom = [...this.objects.values()].filter((object) => object.props?.starter !== true && !STARTER_NAMES.has(object.name));
     this.biomeRules = defaultBiomeRules();
     this.seed(false);

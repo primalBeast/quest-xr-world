@@ -1,3 +1,4 @@
+import { BodyMotion } from "../src/client/bodyMotion.ts";
 import { expect, it } from "vitest";
 import { catalog } from "../src/shared/catalog.ts";
 import {
@@ -124,4 +125,52 @@ it("splits a saved combined dock and crate boat into a dock and a floating boat"
   expect(boat?.templateId).toBe("rowboat");
   expect([...world.objects.values()].some((object) => object.id === pier.id && object.templateId === "dock")).toBe(true);
   db.close();
+});
+
+it("wakes a dry body entering range and finishes a high fall beyond the boundary", () => {
+  const motion = new BodyMotion();
+  const crate = body("crate", "Thrown crate", 8);
+  const player = { x: 0, z: 0 };
+  expect(motion.active(crate, player)).toBe(false);
+  crate.position.z = 70;
+  expect(motion.active(crate, player)).toBe(true);
+  expect(motion.step(crate, 8, 0, [], .02, 0)).toBe(8);
+  crate.position.y = motion.step(crate, 1, 0, [], .02, 0);
+  expect(crate.position.y).toBeLessThan(8);
+  player.z = -5;
+  expect(motion.active(crate, player)).toBe(true);
+  for (let i = 0; i < 100; i++) crate.position.y = motion.step(crate, 1, 0, [], .02, i*.02);
+  expect(crate.position.y).toBe(1);
+  expect(motion.active(crate, player)).toBe(false);
+});
+
+it("rechecks water after a dry landing, a distant throw and a terrain edit", () => {
+  const motion = new BodyMotion();
+  const crate = body("crate", "Wooden crate", 3);
+  expect(motion.step(crate, 3, 1, [], .02, 0)).toBe(3);
+  crate.position.z = 120;
+  crate.position.y = -3;
+  motion.wake(crate.id);
+  expect(motion.active(crate, { x: 0, z: 0 })).toBe(true);
+  for (let i = 0; i < 200; i++) crate.position.y = motion.step(crate, -3, 1, [], .02, i*.02);
+  expect(crate.position.y).toBeGreaterThan(0);
+  expect(crate.position.y).toBeLessThan(1);
+  const walker = body("village-grey", "Grey alien", 1);
+  expect(motion.step(walker, 1, 1, [], .02, 0)).toBe(1);
+  walker.position.x += 1;
+  for (let i = 0; i < 200; i++) walker.position.y = motion.step(walker, -1, 1, [], .02, i*.02);
+  expect(walker.position.y).toBeCloseTo(-1);
+});
+
+it("preserves a rotated pivot offset and closes even small gaps after a dock disappears", () => {
+  const motion = new BodyMotion();
+  const pier = dock();
+  const prop = body("crate", "Box", dockDeckTop(pier) + .52);
+  prop.position.z = pier.position.z;
+  prop.position.x = pier.position.x;
+  prop.position.y = motion.step(prop, 1, 0, [pier], .02, 0, -.5);
+  expect(prop.position.y).toBeCloseTo(dockDeckTop(pier) + .5);
+  pier.props.destroyed = true;
+  for (let i = 0; i < 60; i++) prop.position.y = motion.step(prop, 1, 0, [pier], .02, i*.02, -.5);
+  expect(prop.position.y).toBeCloseTo(1.5);
 });

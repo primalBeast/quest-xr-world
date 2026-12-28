@@ -42,7 +42,6 @@ export interface XrContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   xrRig: THREE.Group;
-  terrainGroup: THREE.Group;
   objectGroup: THREE.Group;
   getMode: () => Mode;
   setMode: (mode: Mode) => void;
@@ -99,6 +98,7 @@ export interface XrContext {
   saveWorld: (name: string, replace?: boolean) => Promise<void>;
   loadSave: (id: string) => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
+  visitMiddleEarth?: () => Promise<void>;
   visitIsland: () => Promise<void>;
   visitCafe: () => Promise<void>;
   visitMall: () => Promise<void>;
@@ -168,11 +168,12 @@ const MENU_BUTTONS = [
 export const MENU_CANVAS_HEIGHT = 1280;
 export const SAVE_BUTTONS = ["Save now", "Slot 1", "Slot 2", "Slot 3", "Back", "Exit VR"] as const;
 
-export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Christmas Café Island","Back","Exit VR"] as const;
+export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Christmas Café Island","Middle-earth","Back","Exit VR"] as const;
 
-export function travelCommand(button:string, ctx:Pick<XrContext,"visitMall"|"visitIsland"|"visitCafe"|"cycleWorld">) {
+export function travelCommand(button:string, ctx:Pick<XrContext,"visitMiddleEarth"|"visitMall"|"visitIsland"|"visitCafe"|"cycleWorld">) {
   switch (button) {
     case "Object Mall": return ctx.visitMall;
+    case "Middle-earth": return ctx.visitMiddleEarth;
     case "Starter Island": return ctx.visitIsland;
     case "Christmas Café Island": return ctx.visitCafe;
     case "Next World": return ctx.cycleWorld;
@@ -335,6 +336,7 @@ export function createXrSystem(ctx: XrContext) {
   let lastHoverDrawn: string | null = null;
   let lastSummary = "";
   const raycaster = new THREE.Raycaster();
+  const objectHits:THREE.Intersection[]=[],panelHits:THREE.Intersection[]=[];
   // Check the rising part of the flame as well as the forward stroke.
   const plume=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,1,0),0,.22);
   const gravityRange=XR_RAY_RANGE*2;
@@ -477,23 +479,22 @@ export function createXrSystem(ctx: XrContext) {
     const hand=controllers.find(c=>c.controller===controller)?.handedness;
     raycaster.far=hand && hand!=="none" && equipped[hand]==="Gravity" ? gravityRange : XR_RAY_RANGE;
     raycaster.set(rayOrigin, rayDir);
-    const menuHits = menu.visible ? raycaster.intersectObject(menu, false) : [];
+    objectHits.length=panelHits.length=0;
+    if(menu.visible){
+      raycaster.intersectObject(menu,false,panelHits);
+      return {menuHit:panelHits[0]??null,hit:null,origin:rayOrigin,direction:rayDir};
+    }
     const targets = collectRayTargets(rayOrigin,raycaster.far);
     if (!menu.visible && !equipped.right && toolFor("right")==="select" && controller===controllerFor("right").controller) {
       targets.push(...ctx.displaySigns());
     }
-    const hits = menu.visible ? [] : raycaster.intersectObjects(targets, true);
+    const hits = raycaster.intersectObjects(targets,true,objectHits);
     const first = hits.find(h => targetId(h));
     const objectHit = first ? { ...first, id: targetId(first) } : null;
-    const terrainHit = menu.visible ? null : raycaster.intersectObjects(ctx.terrainGroup.children, false)[0] ?? null;
-    // In Place mode the displayed reticle and the trigger use the same terrain
-    // intersection. A nearer branch or prop must not change the aim.
+    // Intersect the sampled surface instead of traversing terrain for each hand/eye.
     const placing=hand && hand!=="none" && toolFor(hand)==="place";
-    const ground = menu.visible || (placing && terrainHit) ? null : ctx.raycastGround(rayOrigin.x, rayOrigin.y, rayOrigin.z, rayDir.x, rayDir.y, rayDir.z);
+    const ground=menu.visible ? null : ctx.raycastGround(rayOrigin.x,rayOrigin.y,rayOrigin.z,rayDir.x,rayDir.y,rayDir.z);
     let hit: { id?: string | null; object: THREE.Object3D | null; point: THREE.Vector3; distance: number } | null = placing ? null : objectHit;
-    if (terrainHit && (!hit || terrainHit.distance < hit.distance)) {
-      hit = { id: null, object: terrainHit.object, point: terrainHit.point.clone(), distance: terrainHit.distance };
-    }
     if (ground && (!hit || ground.distance < hit.distance)) {
       groundHit.point.set(ground.x, ground.y, ground.z);
       groundHit.distance = ground.distance;
@@ -504,7 +505,7 @@ export function createXrSystem(ctx: XrContext) {
       const shard=raycaster.intersectObjects(ctx.debris.targets,false)[0];
       if(shard && (!hit || shard.distance<hit.distance))hit=shard;
     }
-    return { menuHit: menuHits[0] ?? null, hit, origin: rayOrigin, direction: rayDir };
+    return { menuHit: null, hit, origin: rayOrigin, direction: rayDir };
   }
 
   async function handleInteract(state: ControllerState) {
@@ -585,7 +586,7 @@ export function createXrSystem(ctx: XrContext) {
     if (!weapon && ctx.getMode() === "building" && tool !== "select") {
       const placing=tool==="place";
       const ground = placing ? null : ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
-      const aim = placing ? hit?.point : terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
+      const aim = placing ? hit?.point : terrainAim(hit && !hit.id ? hit.point : null, ground ? aimPoint.set(ground.x, ground.y, ground.z) : hit?.point ?? null);
       if (!aim) return;
       pulse(state.controller);
       if (tool === "raise" || tool === "carve") return;
@@ -687,6 +688,7 @@ export function createXrSystem(ctx: XrContext) {
     return holder;
   }
 
+  const upright=new THREE.Quaternion(),flightPoint=new THREE.Vector3(),aimPoint=new THREE.Vector3();
   const wrist = new THREE.Quaternion();
   function rotateHeld() {
     for (const holder of controllers) {
@@ -728,7 +730,7 @@ export function createXrSystem(ctx: XrContext) {
       const alien = id===runnerId || ctx.objectName?.(id)?.toLowerCase().includes("alien") || ctx.objectName?.(id)?.toLowerCase().includes("grey");
       if (resting && alien && Math.abs(rotation.x)+Math.abs(rotation.z)>0.18) {
         flight.velocity.y = Math.max(flight.velocity.y, 3.4);
-        rotation.rotateTowards(new THREE.Quaternion(), 0.35);
+        rotation.rotateTowards(upright, 0.35);
         resting = false;
       }
       if (resting && flight.supported && flight.supportId) {
@@ -742,7 +744,7 @@ export function createXrSystem(ctx: XrContext) {
           position.y = falling.position.y;
         }
       }
-      const live=movePreview(id,new THREE.Vector3(position.x-origin.x,position.y,position.z-origin.z),rotation);
+      const live=movePreview(id,flightPoint.set(position.x-origin.x,position.y,position.z-origin.z),rotation);
       if (!live || resting) {
         flights.delete(id);
         if (live) void settle(id,position,rotation,flight.supported,flight.supportId, Math.hypot(flight.velocity.x, flight.velocity.y, flight.velocity.z));
@@ -1206,7 +1208,7 @@ export function createXrSystem(ctx: XrContext) {
     const state=controllerFor(hand);
     const { hit, origin, direction } = raycast(state.controller);
     const ground = ctx.raycastGround(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z);
-    const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? new THREE.Vector3(ground.x, ground.y, ground.z) : hit?.point ?? null);
+    const aim = terrainAim(hit && !hit.id ? hit.point : null, ground ? aimPoint.set(ground.x, ground.y, ground.z) : hit?.point ?? null);
     if (!aim) return false;
     const now = performance.now();
     if (now - sculptAtMs[hand] > 70) {

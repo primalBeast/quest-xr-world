@@ -229,12 +229,12 @@ body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
 }
 
 #world-preview[hidden], #btn-close-world[hidden], #new-world-form[hidden] { display: none; }
-#open-island, #open-mall {
+#open-middle-earth, #open-island, #open-mall {
   width: 100%; justify-content: center; margin-bottom: 12px; min-height: 44px;
   background: linear-gradient(110deg, #153648, #235b59);
   border-color: #b89962; color: #ffedcb; font-weight: 650;
 }
-#open-island:hover, #open-island:focus-visible, #open-mall:hover, #open-mall:focus-visible { border-color: var(--accent); }
+#open-middle-earth:hover, #open-middle-earth:focus-visible, #open-island:hover, #open-island:focus-visible, #open-mall:hover, #open-mall:focus-visible { border-color: var(--accent); }
 #template-select { width: 100%; min-width: 0; }
 #template-select optgroup { background: #132633; color: #9df5d9; }
 #template-select option { color: #f7f8f9; }

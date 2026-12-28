@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { startServer, stopServer } from "./testServer.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,37 +69,10 @@ describe("vr controller MCP tools", () => {
   });
 });
 
-async function waitFor(url: string): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < 15000) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      // server still starting
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-  }
-  throw new Error(`timed out waiting for ${url}`);
-}
-
 describe("live vr controller sync", () => {
   it("persists a binding change and serves it without exposing secrets", async () => {
-    const port = 3600 + Math.floor(Math.random() * 40);
-    const child: ChildProcess = spawn("npx", ["tsx", "src/server/index.ts"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        MCP_BEARER_TOKEN: "vr-token",
-        WORLD_SQLITE_PATH: join(mkdtempSync(join(tmpdir(), "qxr-vr-live-")), "world.sqlite"),
-      },
-      stdio: "ignore",
-    });
+    const { child, port } = await startServer(join(mkdtempSync(join(tmpdir(), "qxr-vr-live-")), "world.sqlite"), "vr-token");
     try {
-      await waitFor(`http://127.0.0.1:${port}/api/version`);
       const initial = await fetch(`http://127.0.0.1:${port}/api/vr-controller-config`).then((res) => res.json()) as { right?: { a_button?: string } };
       expect(initial.right?.a_button).toBe("teleport");
       const changed = await fetch(`http://127.0.0.1:${port}/mcp`, {
@@ -119,7 +92,7 @@ describe("live vr controller sync", () => {
       const tokenGone = await fetch(`http://127.0.0.1:${port}/api/mcp-token`);
       expect(tokenGone.status).toBe(404);
     } finally {
-      child.kill("SIGTERM");
+      await stopServer(child);
     }
   }, 20000);
 });

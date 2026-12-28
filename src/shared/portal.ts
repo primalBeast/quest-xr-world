@@ -1,6 +1,6 @@
 import type { Vec3, WorldObject, WorldPresetId } from "./schema.ts";
 
-export const destinations = {"starter-island":"Starter Island","object-mall":"Object Mall"} as const;
+export const destinations = {"starter-island":"Starter Island","object-mall":"Object Mall","middle-earth":"Middle-earth"} as const;
 export type Destination = keyof typeof destinations;
 export const portalId = "spawn-portal";
 

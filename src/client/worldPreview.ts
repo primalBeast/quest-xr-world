@@ -1,3 +1,4 @@
+import { island } from "../shared/heightmap.ts";
 import * as THREE from "three";
 import type { WorldState } from "../shared/schema.ts";
 import { sampleHeight } from "../shared/terrain.ts";
@@ -47,7 +48,8 @@ export class WorldPreview {
     this.root.clear();
     const rules = state.biomeRules;
     const deltas = new Map(state.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, chunk]));
-    const size = 48;
+    const scale=rules.preset==="middle-earth" && island ? island.grid.size/160 : 1;
+    const size = scale>1 ? 144 : 48;
     const geo = new THREE.PlaneGeometry(220, 220, size, size);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -55,9 +57,9 @@ export class WorldPreview {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const h = sampleHeight(x, z, rules, deltas);
+      const h = sampleHeight(x*scale, z*scale, rules, deltas)/scale;
       pos.setY(i, h);
-      const water = h < rules.waterLevel;
+      const water = h < rules.waterLevel/scale;
       colors[i * 3] = water ? 0.08 : 0.35;
       colors[i * 3 + 1] = water ? 0.32 : 0.55;
       colors[i * 3 + 2] = water ? 0.48 : 0.28;
@@ -70,14 +72,14 @@ export class WorldPreview {
       new THREE.MeshStandardMaterial({ color: "#1f8f9a", transparent: true, opacity: 0.72, roughness: 0.15 }),
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.y = rules.waterLevel;
+    water.position.y = rules.waterLevel/scale;
     this.root.add(water);
     for (const object of state.objects.slice(0, 80)) {
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(1.1, 8, 6),
         new THREE.MeshStandardMaterial({ color: object.templateId.includes("tree") ? "#2f6b32" : "#c4a574" }),
       );
-      mesh.position.set(object.position.x, object.position.y + 1.2, object.position.z);
+      mesh.position.set(object.position.x/scale, object.position.y/scale + 1.2, object.position.z/scale);
       this.root.add(mesh);
     }
   }

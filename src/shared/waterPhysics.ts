@@ -91,11 +91,12 @@ export function stepWaterBody(
   time: number,
   velocity = { x: 0, y: 0, z: 0 },
   angular = { x: 0, y: 0, z: 0 },
+  bottomOffset = 0,
 ) {
   const height = bodyHeight(object);
   const density = objectDensity(object);
   const mass = Math.max(0.2, scaledMass(object));
-  const bottom = object.position.y;
+  const bottom = object.position.y + bottomOffset;
   const submerged = Math.max(0, Math.min(height, waterLevel - bottom));
   const fraction = submerged / height;
   const volume = Math.max(0.02, mass / density);
@@ -127,7 +128,7 @@ export function stepWaterBody(
     vy *= 0.86;
   }
   return {
-    y,
+    y: y - bottomOffset,
     velocity: { x: velocity.x, y: vy, z: velocity.z },
     angular,
   };

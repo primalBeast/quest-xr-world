@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { startServer, stopServer } from "./testServer.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,19 +38,7 @@ describe("legacy hydrate data", () => {
   });
 
   it("boots an empty store and reports healthy", async () => {
-    const port = 4100 + Math.floor(Math.random() * 40);
-    const child: ChildProcess = spawn("npx", ["tsx", "src/server/index.ts"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        MCP_BEARER_TOKEN: "hydrate-token",
-        WORLD_SQLITE_PATH: join(mkdtempSync(join(tmpdir(), "qxr-hydrate-boot-")), "world.sqlite"),
-      },
-      stdio: "ignore",
-    });
+    const { child, port } = await startServer(join(mkdtempSync(join(tmpdir(), "qxr-hydrate-boot-")), "world.sqlite"), "hydrate-token");
     try {
       const start = Date.now();
       let health: { ok?: boolean; version?: string; phase?: string } | null = null;
@@ -64,7 +52,7 @@ describe("legacy hydrate data", () => {
         }
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
-      expect(health).toEqual({ ok: true, version: "0.5.84" });
+      expect(health).toEqual({ ok: true, version: "0.6.1" });
       const pose = await fetch(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer hydrate-token" },
@@ -74,7 +62,7 @@ describe("legacy hydrate data", () => {
       const body = await pose.json() as { result?: { structuredContent?: { worldId?: string } } };
       expect(body.result?.structuredContent?.worldId).toBeTruthy();
     } finally {
-      child.kill("SIGTERM");
+      await stopServer(child);
     }
   }, 20000);
 });

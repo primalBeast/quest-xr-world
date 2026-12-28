@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createDome, skyRadiance } from "../src/client/skyDome.ts";
 import { makeOceanMaterial } from "../src/client/waterMaterial.ts";
 
@@ -12,7 +12,10 @@ it("reflects the same sky, including changes made after ocean creation", () => {
   expect(sea.uniforms.cover.value).toBe(.94);
 });
 
-it("sends occasional finite streaks across the night sky and stops at dawn",()=>{
+// At 50 ms per step the specified 0.52–0.91 s duration permits 10–18 lit frames.
+it.each([[0, 10], [.5, 14], [.999, 18]])("sends a finite meteor and stops at dawn (random %f)", (random, frames)=>{
+  const draw = vi.spyOn(Math, "random").mockReturnValue(random);
+  onTestFinished(() => { draw.mockRestore(); });
   const {meteor,uniforms:u}=createDome();
   u.sunDir.value.set(0,-1,0);
   let lit=0;
@@ -24,8 +27,7 @@ it("sends occasional finite streaks across the night sky and stops at dawn",()=>
       expect(u.meteorHead.value.dot(u.meteorAxis.value)).toBeCloseTo(0);
     }
   }
-  expect(lit).toBeGreaterThan(5);
-  expect(lit).toBeLessThan(18);
+  expect(lit).toBe(frames);
   u.sunDir.value.y=1;
   meteor(.05);
   expect(u.meteorPower.value).toBe(0);

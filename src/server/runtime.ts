@@ -1,3 +1,4 @@
+import { island, installIsland, islandFolder, loadIsland } from "../shared/heightmap.ts";
 import { destinations, type PortalGrip } from "../shared/portal.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -290,6 +291,11 @@ async function openStore(): Promise<WorldStore> {
 
 async function bootStore(): Promise<void> {
   if (world && library) return;
+  try {
+    installIsland(await loadIsland(name=>readFile("public"+islandFolder+name)));
+  } catch(error) {
+    if ((error as NodeJS.ErrnoException).code!=="ENOENT") console.warn("Middle-earth unavailable",error);
+  }
   const db = await openStore();
   worldDb = db;
   world = openWorld(db);
@@ -759,7 +765,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   }
   if (url.pathname === "/api/play/preset" && req.method === "GET") {
     const preset = url.searchParams.get("destination");
-    if (preset !== "starter-island" && preset !== "object-mall") {
+    if (preset !== "starter-island" && preset !== "object-mall" && !(preset==="middle-earth" && island)) {
       json(res, 400, { error: "Unknown destination" });
       return true;
     }
@@ -1017,7 +1023,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         const name = sanitizeText(body.name ?? "", 80) || `Save ${stamp}`;
         result = world.createSnapshot(name, body.replace === true);
       }
-      else if (url.pathname === "/api/snapshots/restore") result = world.restoreSnapshot(String(body.id));
+      else if (url.pathname === "/api/snapshots/restore") result = library.restoreSnapshot(String(body.id),bearerMatches(req) || (session?.role==="builder" && isConfiguredOwner(await getIdentity(req))));
       else if (url.pathname === "/api/undo") result = world.undo();
       else if (url.pathname === "/api/redo") result = world.redo();
       else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
@@ -1036,7 +1042,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       }
       else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
-      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as "starter-island"|"object-mall",String(body.from ?? ""),body.carry as PortalGrip[]|undefined);
+      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as keyof typeof destinations,String(body.from ?? ""),body.carry as PortalGrip[]|undefined);
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
       else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
       else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));

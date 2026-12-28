@@ -26,6 +26,7 @@ export function targetId(hit: THREE.Intersection) {
   return id ?? null;
 }
 
+const previewMatrix=new THREE.Matrix4(),previewRotation=new THREE.Matrix4();
 // Instanced trees share an index between the trunk and every foliage batch.
 export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector3, rotation?: THREE.Quaternion) {
   for (const root of roots) {
@@ -48,14 +49,14 @@ export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector
     if (!(mesh instanceof THREE.InstancedMesh)) continue;
     const index = mesh.userData.ids?.indexOf(id) ?? -1;
     if (index < 0) continue;
-    const matrix = new THREE.Matrix4();
+    const matrix = previewMatrix;
     mesh.getMatrixAt(index,matrix);
     const offset = mesh.userData.offsets[index] as THREE.Vector3;
     // Reuse the original instance transform instead of accumulating rotations.
     const initial = mesh.userData.initialMatrices ??= new Map<number,THREE.Matrix4>();
     if (!initial.has(index)) initial.set(index, matrix.clone().setPosition(offset));
     matrix.copy(initial.get(index));
-    if (rotation) matrix.premultiply(new THREE.Matrix4().makeRotationFromQuaternion(rotation));
+    if (rotation) matrix.premultiply(previewRotation.makeRotationFromQuaternion(rotation));
     matrix.elements[12]+=point.x;
     matrix.elements[13]+=point.y;
     matrix.elements[14]+=point.z;
@@ -163,6 +164,8 @@ export class Flight {
   supported=false;
   supportId="";
   private readonly before=new THREE.Vector3();
+  readonly candidates:Solid[]=[];
+  readonly pool:Solid[]=[];
   private readonly span=new THREE.Vector3();
 
   step(dt:number,ground:Floor,solids:Solid[]=[],impact?:(id:string,speed:number)=>void) {
@@ -245,24 +248,31 @@ export class Flight {
       spin.setScalar(0);
     }
     p.copy(c).sub(this.relative.copy(this.offset).applyQuaternion(r));
-    return slow && this.axis.copy(n).applyQuaternion(this.q.copy(r).invert()).toArray().some(x=>Math.abs(x)>.99999);
+    if(!slow)return false;
+    const axis=this.axis.copy(n).applyQuaternion(this.q.copy(r).invert());
+    return Math.max(Math.abs(axis.x),Math.abs(axis.y),Math.abs(axis.z))>.99999;
   }
 }
 
 export type Solid={id:string;box:THREE.Box3};
 
+const shift=new THREE.Vector3(),box=new THREE.Box3(),matrix=new THREE.Matrix4();
 // Collect nearby solid parts once per flight frame, including individual
 // plants in a batch. World coordinates keep contacts stable across rebases.
 export function nearbySolids(roots:THREE.Object3D[],exclude:string,origin:{x:number;z:number},flight:Flight,dt:number){
-  const solids:Solid[]=[];
+  const solids=flight.candidates;
+  solids.length=0;
   const radius=flight.sweepRadius+flight.velocity.length()*dt+.2;
-  const shift=new THREE.Vector3(origin.x,0,origin.z);
-  const box=new THREE.Box3(),matrix=new THREE.Matrix4();
+  shift.set(origin.x,0,origin.z);
   function add(id:string,geometry:THREE.BufferGeometry,transform:THREE.Matrix4){
     if(!id || id===exclude)return;
     if(!geometry.boundingBox)geometry.computeBoundingBox();
     box.copy(geometry.boundingBox!).applyMatrix4(transform).translate(shift);
-    if(box.distanceToPoint(flight.center)<=radius)solids.push({id,box:box.clone()});
+    if(box.distanceToPoint(flight.center)>radius)return;
+    const entry=flight.pool[solids.length]??={id,box:new THREE.Box3()};
+    entry.id=id;
+    entry.box.copy(box);
+    solids.push(entry);
   }
   for(const group of roots)for(const root of group.children){
     if(!root.visible || root.userData.objectId===exclude)continue;

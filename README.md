@@ -4,9 +4,17 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.5.84**
+Current version: **0.6.1**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
+
+## Middle-earth
+
+Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The optional 6.144 km square world opens on a mountain overlook facing Caradhras. It starts with terrain, rivers, lakes and ocean only. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
+
+Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
+
+Lower terrain under a prop or remove its support to watch it settle. Throw a crate from dry land into a river or lake to see it float. Heavy rocks sink.
 
 ## Christmas Café Island
 
@@ -114,7 +122,7 @@ Destroyed models shed their own parts or surface fragments. They spin, fall and 
 
 ## Worlds
 
-As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. Presets: Starter Island, Archipelago, Alpine Valley, Calm Ocean, and Object Mall.
+As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. The creation form offers Starter Island, Archipelago, Alpine Valley, Calm Ocean and Object Mall. Visit Middle-earth creates its own saved world on the first owner visit.
 
 ### Christmas Island repair in v0.5.50
 
@@ -130,8 +138,8 @@ Look diagonally ahead and to your left at spawn for a glowing arch. Walk through
 
 Look through the arch before crossing. Lean to either side to see more of the mall aisle or the island shore. The view uses the destination’s spawn area and follows your head or desktop camera. Its glowing surface remains visible while the scene loads. You can still cross if the preview is unavailable.
 
-- On desktop or mobile, choose **Worlds → Visit Starter Island** or **Visit Object Mall**. Owners can also click a saved world’s name or **Open** to enter it. Click its image for a preview.
-- On Quest, press **Y → Worlds**, then select **Starter Island** or **Object Mall** with the right trigger. **Next World** alternates between the two destinations in solo play and cycles saved worlds for owners. The menu closes on arrival.
+- On desktop or mobile, choose **Worlds → Visit Starter Island**, **Visit Object Mall** or **Visit Middle-earth**. Owners can also click a saved world’s name or **Open** to enter it. Click its image for a preview.
+- On Quest, press **Y → Worlds**, then select **Starter Island**, **Middle-earth** or **Object Mall** with the right trigger. **Next World** cycles saved worlds for owners. In solo play it returns from Middle-earth to Starter Island and alternates between Starter Island and the Object Mall. The menu closes on arrival.
 
 **Carry objects through a portal in VR**
 
@@ -141,7 +149,7 @@ Look through the arch before crossing. Lean to either side to see more of the ma
 
 This moves the actual object, including its size, rotation relative to you and current damage. Carry it back to return it. A mall exhibit leaves its bay while away. Use **Select → Place** instead if you want independent copies. Switching through the Worlds menu leaves objects behind.
 
-**Solo travel** starts when a visitor or co-builder switches destinations. You take your current scene with you and visit a fresh built-in version of the other world. Your changes and carried objects stay in this tab while you travel back and forth. Reload to leave solo play, discard solo changes and rejoin the shared world.
+**Solo travel** starts when a visitor or co-builder switches destinations. You take your current scene with you and visit a fresh preset on the first visit to each destination. Your changes and carried objects stay in this tab while you travel back and forth. Reload to leave solo play, discard solo changes and rejoin the shared world.
 
 **Owner travel** switches the shared session. The first visit creates a missing destination. The game moves obstructions aside when it installs a portal, keeping their height relative to the terrain. Later edits stay where you put them.
 

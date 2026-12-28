@@ -1,0 +1,208 @@
+import * as T from "three";
+import { islandFolder, installIsland, loadIsland, type HeightGrid } from "../shared/heightmap.ts";
+import { sampleDeltaHeight,samplePaint } from "../shared/terrain.ts";
+import { CHUNK_SIZE,type TerrainChunkDelta } from "../shared/schema.ts";
+import { buildHydrology } from "./hydrology.ts";
+
+const segments=24;
+const paintColors=[[0,0,0,0],[.18,.38,.09,1],[.22,.21,.2,1],[.9,.93,.96,1],[.67,.58,.32,1],[.08,.08,.09,1]];
+function overlaps(t:Tile,deltas:Map<string,TerrainChunkDelta>){
+  for(const chunk of deltas.values()){
+    const x=chunk.chunkX*CHUNK_SIZE,z=chunk.chunkZ*CHUNK_SIZE;
+    if(x<=t.x+t.size+1 && x+CHUNK_SIZE>=t.x-1 && z<=t.z+t.size+1 && z+CHUNK_SIZE>=t.z-1)return true;
+  }
+  return false;
+}
+export type Tile={x:number;z:number;size:number;mask:number};
+// A split radius >= one tile width guarantees adjacent leaves differ by at most 2:1.
+// Test the neighbouring parent directly, independent of tile creation order.
+export function tiles(size:number,px:number,pz:number){
+  const leaves:Tile[]=[];
+  const half=size/2;
+  function split(x:number,z:number,s:number){
+    return s>12 && Math.max(Math.abs(px-x-s/2),Math.abs(pz-z-s/2))<1.65*s;
+  }
+  function visit(x:number,z:number,s:number){
+    const h=s/2;
+    if(split(x,z,s)){
+      visit(x,z,h);visit(x+h,z,h);visit(x,z+h,h);visit(x+h,z+h,h);
+      return;
+    }
+    const parent=(v:number)=>Math.floor((v+half)/(2*s))*2*s-half;
+    const coarse=(a:number,b:number)=>s<size/8 && a>=-half && b>=-half && a<half && b<half &&
+      !split(parent(a),parent(b),2*s);
+    const mask=(coarse(x-s,z)?1:0)|(coarse(x+s,z)?2:0)|(coarse(x,z-s)?4:0)|(coarse(x,z+s)?8:0);
+    leaves.push({x,z,size:s,mask});
+  }
+  for(let j=0;j<8;j++)for(let i=0;i<8;i++)visit(i*size/8-half,j*size/8-half,size/8);
+  return leaves;
+}
+
+// Collapse alternate boundary indices onto shared samples. No skirts or T-junctions.
+export function tileIndices(mask:number){
+  const n=segments,out=new Uint16Array(n*n*6);
+  function index(x:number,z:number){
+    if((x===0 && mask&1)||(x===n && mask&2))z-=z%2;
+    if((z===0 && mask&4)||(z===n && mask&8))x-=x%2;
+    return z*(n+1)+x;
+  }
+  let k=0;
+  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+    const a=index(x,z),b=index(x+1,z),c=index(x,z+1),d=index(x+1,z+1);
+    out[k++]=a;out[k++]=c;out[k++]=b;out[k++]=b;out[k++]=c;out[k++]=d;
+  }
+  return out;
+}
+const patterns=Array.from({length:16},(_,i)=>tileIndices(i));
+
+export class IslandTerrain {
+  readonly group=new T.Group();
+  private live=new Map<string,T.Mesh>();
+  private pool:T.Mesh[]=[];
+  private normal=new T.Vector3();
+  constructor(private grid:HeightGrid,private material:T.Material){}
+  private acquire(){
+    const pooled=this.pool.pop();
+    if(pooled)return pooled;
+    const geo=new T.BufferGeometry();
+    for(const attr of ["position","normal","uv"]){
+      const count=attr==="uv"?2:3;
+      geo.setAttribute(attr,new T.BufferAttribute(new Float32Array((segments+1)**2*count),count).setUsage(T.DynamicDrawUsage));
+    }
+    geo.setAttribute("paint",new T.BufferAttribute(new Uint8Array((segments+1)**2*4),4,true));
+    geo.setIndex(new T.BufferAttribute(new Uint16Array(patterns[0].length),1));
+    const mesh=new T.Mesh(geo,this.material);
+    mesh.matrixAutoUpdate=false;
+    mesh.receiveShadow=true;
+    return mesh;
+  }
+  update(px:number,pz:number,deltas:Map<string,TerrainChunkDelta>,dirty=false){
+    const wanted=new Map(tiles(this.grid.size,px,pz).map(t=>[t.x+","+t.z+","+t.size,t]));
+    for(const [key,m] of this.live)if(!wanted.has(key)){
+      this.pool.push(m);this.live.delete(key);this.group.remove(m);
+    }
+    for(const [key,t] of wanted){
+      let mesh=this.live.get(key);
+      const fresh=!mesh;
+      if(!mesh){
+        mesh=this.acquire();this.live.set(key,mesh);this.group.add(mesh);
+      }
+      if(mesh.userData.mask!==t.mask){
+        mesh.geometry.index!.array.set(patterns[t.mask]);
+        mesh.geometry.index!.needsUpdate=true;
+        mesh.userData.mask=t.mask;
+      }
+      mesh.userData.tile=t;
+      if(fresh || (dirty && (mesh.userData.edited || overlaps(t,deltas)))){
+        mesh.userData.edited=this.fill(mesh.geometry,t,deltas);
+      }
+    }
+  }
+  patch(x:number,z:number,radius:number,deltas:Map<string,TerrainChunkDelta>){
+    for(const mesh of this.live.values()){
+      const tile:Tile=mesh.userData.tile;
+      const r=radius+2;
+      if(x+r<tile.x || x-r>tile.x+tile.size || z+r<tile.z || z-r>tile.z+tile.size)continue;
+      mesh.userData.edited=this.fill(mesh.geometry,tile,deltas);
+    }
+  }
+  private fill(g:T.BufferGeometry,t:Tile,deltas:Map<string,TerrainChunkDelta>){
+    const {position,normal,uv,paint}=g.attributes,grid=this.grid;
+    const edited=deltas.size>0 && overlaps(t,deltas);
+    if(!edited)paint.array.fill(0);
+    const dx=(grid.width-1)/grid.width,dz=(grid.height-1)/grid.height;
+    let i=0;
+    for(let j=0;j<=segments;j++)for(let k=0;k<=segments;k++,i++){
+      const x=t.x+k*t.size/segments,z=t.z+j*t.size/segments;
+      const y=grid.elevation(x,z);
+      const n=this.normal;
+      grid.normal(x,z,n);
+      if(edited){
+        const color=paintColors[samplePaint(x,z,deltas)]??paintColors[0];
+        paint.setXYZW(i,color[0],color[1],color[2],color[3]);
+        n.divideScalar(n.y);
+        n.x+=sampleDeltaHeight(deltas,x-.5,z)-sampleDeltaHeight(deltas,x+.5,z);
+        n.z+=sampleDeltaHeight(deltas,x,z-.5)-sampleDeltaHeight(deltas,x,z+.5);
+        n.normalize();
+      }
+      position.setXYZ(i,x,y+(edited?sampleDeltaHeight(deltas,x,z):0),z);
+      normal.setXYZ(i,n.x,n.y,n.z);
+      uv.setXY(i,.5+x/grid.size*dx,.5+z/grid.size*dz);
+    }
+    paint.needsUpdate=position.needsUpdate=normal.needsUpdate=uv.needsUpdate=true;
+    g.computeBoundingBox();g.computeBoundingSphere();
+    return edited;
+  }
+}
+
+function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture){
+  map.colorSpace=T.SRGBColorSpace;
+  for(const tex of [map,baked,ao])tex.flipY=false;
+  const mat=new T.MeshStandardMaterial({map,roughness:.89});
+  mat.onBeforeCompile=shader=>{
+    if(!mat.map)return; // wireframe
+    shader.vertexShader="attribute vec4 paint; varying vec4 painted; varying vec3 terrainPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+      "#include <begin_vertex>\nterrainPoint=position; painted=paint;");
+    Object.assign(shader.uniforms,{cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
+    shader.fragmentShader=`
+      varying vec3 terrainPoint;
+      varying vec4 painted;
+      uniform sampler2D baked,occlusion,cliff;
+      uniform float metres;
+      float grain(vec2 p){
+        vec2 f=fract(p);f=f*f*(3.-2.*f);
+        vec3 q=fract(floor(p).xyx*vec3(.1031,.103,.0973));
+        q+=dot(q,q.yzx+33.33);
+        vec4 h=fract((q.x+q.y)*q.z+vec4(0.,.31,.63,.89));
+        return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y)-.5;
+      }
+    `+shader.fragmentShader.replace("#include <map_fragment>",`
+      #include <map_fragment>
+      vec2 ground=(vMapUv-.5)*metres;
+      float closeUp=1.-smoothstep(3.,42.,length(vViewPosition));
+      vec3 n=normalize(texture2D(baked,vMapUv).rgb*2.-1.);
+      float detail=0.;
+      float distanceM=length(vViewPosition);
+      float stoneFade=1.-smoothstep(850.,2450.,distanceM);
+      if(stoneFade>0.){
+        vec3 w=pow(abs(n.xzy),vec3(4.));
+        w/=dot(w,vec3(1.));
+        vec3 p=terrainPoint/83.;
+        p.y+=.18*p.x-.12*p.z;
+        vec3 stone=texture2D(cliff,p.zy).rgb*w.x+texture2D(cliff,p.xz).rgb*w.y+texture2D(cliff,p.xy).rgb*w.z;
+        float crags=1.-smoothstep(.35,.86,n.z);
+        float snow=smoothstep(525.,790.,terrainPoint.y+105.*(stone.g-.22))*smoothstep(.13,.54,n.z);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.84,.93),snow*.72);
+        diffuseColor.rgb*=mix(vec3(1.),clamp(stone*4.1+.14,.32,1.95),stoneFade*(.25+.72*crags));
+        if(distanceM<120.){
+          p*=7.5;
+          vec3 grit=texture2D(cliff,p.zy).rgb*w.x+texture2D(cliff,p.xz).rgb*w.y+texture2D(cliff,p.xy).rgb*w.z;
+          diffuseColor.rgb*=mix(vec3(1.),clamp(grit*3.7+.23,.45,1.85),.63*(1.-smoothstep(15.,120.,distanceM)));
+        }
+      }
+      diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
+      if(closeUp>0.) detail=closeUp*(grain(ground*2.)+.45*grain(ground*13.));
+      diffuseColor.rgb*=mix(.38,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
+    `).replace("#include <normal_fragment_maps>",`
+      vec3 relief=mat3(viewMatrix)*vec3(n.x+detail*.09,n.z,-n.y);
+      normal=normalize(mix(normal,relief,.82-.45*closeUp));
+    `);
+  };
+  return mat;
+}
+
+export async function prepareIsland(cliff:T.Texture){
+  const textures=new T.TextureLoader();
+  const [data,map,normal,ao]=await Promise.all([
+    loadIsland(async name=>{
+      const response=await fetch(islandFolder+name);
+      if(!response.ok)throw Error(name);
+      return new Uint8Array(await response.arrayBuffer());
+    }),
+    ...["albedo_map.png","normal_map.png","ao_map.png"].map(name=>textures.loadAsync(islandFolder+name))
+  ] as const);
+  const water=buildHydrology(data.water);
+  const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff));
+  installIsland(data);
+  return {terrain,water};
+}

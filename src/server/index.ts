@@ -73,7 +73,8 @@ async function main(): Promise<void> {
   const { WebSocketServer } = await import("ws");
   attachSockets(server, WebSocketServer);
   server.listen(PORT, HOST, () => {
-    console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${PORT}`);
+    const address = server.address();
+    console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${address && typeof address === "object" ? address.port : PORT}`);
   });
 }
 

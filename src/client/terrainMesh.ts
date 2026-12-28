@@ -17,8 +17,8 @@ export function terrainRegions(chunkX:number,chunkZ:number,starter:boolean){
 
 export function lodResolution(distanceChunks: number): number {
   if (distanceChunks <= 2) return CHUNK_RES;
-  if (distanceChunks <= 4) return 24;
-  return 12;
+  if (distanceChunks <= 3) return 16;
+  return 8;
 }
 
 // Keep the base surface on the original edge line at half-metre samples.
@@ -88,14 +88,19 @@ export function buildChunkGeometry(
   originX: number,
   originZ: number,
   neighbors: ChunkNeighbors = {},
+  reuse?: THREE.BufferGeometry,
 ): THREE.BufferGeometry {
   const verts = resolution + 1;
-  const positions = new Float32Array(verts * verts * 3);
-  const colors = new Float32Array(verts * verts * 3);
-  const uvs = new Float32Array(verts * verts * 2);
-  const alpine = new Float32Array(verts * verts * 2);
-  const normals = new Float32Array(verts * verts * 3);
-  const eps = CHUNK_SIZE / resolution;
+  const geometry=reuse??new THREE.BufferGeometry();
+  function buffer(name:string,channels:number){
+    if(!reuse)geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(verts*verts*channels),channels));
+    const attribute=geometry.getAttribute(name);
+    attribute.needsUpdate=true;
+    return attribute.array as Float32Array;
+  }
+  const positions=buffer("position",3),colors=buffer("color",3),uvs=buffer("uv",2);
+  const alpine=buffer("alpine",2),normals=buffer("normal",3);
+  const eps=1; // identical derivatives at shared vertices across all tiers
 
   for (let iz = 0; iz < verts; iz++) {
     for (let ix = 0; ix < verts; ix++) {
@@ -133,24 +138,22 @@ export function buildChunkGeometry(
 
   stitchEdge(positions, chunkX, chunkZ, resolution, rules, deltas, neighbors);
 
-  const indices: number[] = [];
-  for (let iz = 0; iz < resolution; iz++) {
-    for (let ix = 0; ix < resolution; ix++) {
-      const a = iz * verts + ix;
-      const b = a + 1;
-      const c = a + verts;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
+  if(!geometry.index)geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(resolution*resolution*6),1));
+  const indices=geometry.index!.array;
+  // Power-of-two LOD joins use exactly the same boundary segments on both sides.
+  const align=(i:number,r?:number)=>r && r<resolution && resolution%r===0 ? i-i%(resolution/r) : i;
+  function index(x:number,z:number){
+    if(x===0 || x===resolution)z=align(z,x===0?neighbors.west:neighbors.east);
+    if(z===0 || z===resolution)x=align(x,z===0?neighbors.south:neighbors.north);
+    return z*verts+x;
   }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("alpine", new THREE.BufferAttribute(alpine, 2));
-  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
+  let k=0;
+  for(let z=0;z<resolution;z++)for(let x=0;x<resolution;x++){
+    const a=index(x,z),b=index(x+1,z),c=index(x,z+1),d=index(x+1,z+1);
+    indices[k++]=a;indices[k++]=c;indices[k++]=b;
+    indices[k++]=b;indices[k++]=c;indices[k++]=d;
+  }
+  geometry.index!.needsUpdate=true;
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();
   return geometry;
@@ -174,7 +177,7 @@ export function patchChunkMesh(
   if (!position || !normal || resolution < 1) return false;
   const verts = resolution + 1;
   if (position.count !== verts * verts) return false;
-  const eps = CHUNK_SIZE / resolution;
+  const eps = 1;
   const margin = (brush?.radius ?? CHUNK_SIZE) + eps * 2;
   for (let iz = 0; iz < verts; iz++) {
     for (let ix = 0; ix < verts; ix++) {

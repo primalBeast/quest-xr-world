@@ -357,7 +357,7 @@ export async function callTool(
     case "list_snapshots":
       return textResult({ snapshots: world.listSnapshots() });
     case "restore_snapshot":
-      return textResult(world.restoreSnapshot(String(args.id)));
+      return textResult((hooks?.library??world).restoreSnapshot(String(args.id)));
     case "undo":
       return textResult(world.undo());
     case "redo":
