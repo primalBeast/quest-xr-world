@@ -3,6 +3,7 @@ import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } 
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
+import { followTerrain } from "../shared/followTerrain.ts";
 import {market} from "../shared/market.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import {
@@ -983,7 +984,9 @@ export class WorldEngine {
     const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
     return this.mutate(() => {
       this.tunnels = [];
+      const prior = new Map([...this.objects.values()].map((object) => [`${object.position.x}:${object.position.z}`, sampleHeight(object.position.x, object.position.z, this.biomeRules, this.terrain)]));
       const chunks = sculptAt(this.terrain, point.x, point.z, carveRadius(input.precision), amount, input.fill ? "raise" : "lower", this.biomeRules);
+      followTerrain([...this.objects.values()], (x, z) => prior.get(`${x}:${z}`) ?? sampleHeight(x, z, this.biomeRules, this.terrain), (x, z) => sampleHeight(x, z, this.biomeRules, this.terrain));
       this.compactTerrain();
       return { chunks, tunnels: [] };
     });
@@ -995,7 +998,9 @@ export class WorldEngine {
     const safeAmount = Math.min(8, Math.max(0.05, Number.isFinite(amount) ? amount : 1.4));
     this.assertTerrainBudget(point.x, point.z, safeRadius);
     return this.mutate(() => {
+      const prior = new Map([...this.objects.values()].map((object) => [`${object.position.x}:${object.position.z}`, sampleHeight(object.position.x, object.position.z, this.biomeRules, this.terrain)]));
       const chunks = sculptAt(this.terrain, point.x, point.z, safeRadius, safeAmount, mode, this.biomeRules);
+      followTerrain([...this.objects.values()], (x, z) => prior.get(`${x}:${z}`) ?? sampleHeight(x, z, this.biomeRules, this.terrain), (x, z) => sampleHeight(x, z, this.biomeRules, this.terrain));
       this.compactTerrain();
       return chunks;
     });

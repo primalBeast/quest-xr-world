@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.78**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.5.79**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.78`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.5.79`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.5.78"
+APP_VERSION = "0.5.79"
 SCHEMA_VERSION = 1
 ```
 
@@ -580,7 +580,7 @@ Selection:
 - Right-controller laser ray hits the menu; use the hit UV to identify the command.
 - Hover draws a gold cursor sphere radius `0.012`.
 - Right trigger activates the hovered item on press; suppress ordinary trigger actions while the menu is open. All roles can navigate, switch modes and tools, cycle templates and paint, toggle Grid Snap, equip or clear either hand and exit VR. Show checkmarks even when hovered and report unavailable commands in the menu. Require write access for mutations and owner access for switching the shared world.
-- In the Y menu, choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows the matching tool panel or a short hint. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. Re-ground only objects inside the brush radius. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
+- In the Y menu, choosing Select clears right-hand equipment. Choosing Place, Raise/Lower, Lower, Carve, Paint, Water, or Speak clears both hands, enters Building mode, closes the menu, and shows the matching tool panel or a short hint. Either bare trigger applies Place, Lower, Paint, Water, and Speak at the ground point, even when the ray first hits an object. Raise/Lower and Carve do not sculpt from the trigger alone. Hold the right trigger and push the right stick forward to raise or carve, or pull it back to lower or fill, without turning. Carve always lowers or fills the terrain surface at the pointed ground, including slopes and hills, and never creates tunnel cylinders, tubes, or roofed passages. The right stick still turns when the trigger is not held. Each visible controller ray stops at the closest menu, object, or terrain hit and shows a small dot there. Unsigned Quest sessions apply these edits locally in the scene and show a short local-edit note. Rebuild terrain meshes whenever chunk heights or paint change, including edits to a chunk that already exists. During a held Raise/Lower or Carve stroke, update only the dirty chunk vertex and normal buffers in place, keep finite bounding spheres, and do not frustum-cull terrain chunks. Persist the accumulated stroke once when the trigger is released, not on every stick tick. When terrain height changes, move grounded objects and any objects stacked on them to the new surface. Do not pull grabbed or airborne objects down when the ground drops, and lift a non-grabbed object if rising ground reaches its base. Apply this during live sculpt strokes, when the stroke ends, and for programmatic sculpt, carve, undo, and redo. Speak targets world coordinates and queues the spoken request. The desktop builder panel shows the same one-line instruction, and choosing a tool switches to Building.
 - Buttons use two columns. Menu items: Building, Playing, Select, Place, Raise/Lower, Lower, Carve, Paint, Water, Speak, previous/next Template, previous/next Paint, Grid Snap, Duplicate, Delete, Undo, Redo, Save, Load, Headlamp, Wireframe, Exit VR, Worlds, Weapons, HUD.
 - Keep an eye icon above centre while presenting, moving beside the Y menu when open. Toggle the status cards with either controller’s trigger on the icon or Y → HUD. Centre the HUD on the midpoint of both tracking-space eye poses and interpolate their orientations. Use the single camera pose as fallback. At 1.35 m depth put status cards at X ±0.58 m and Y +0.405 m and −0.49 m. Render high-contrast unlit cards with a dark gradient, bright rim, warm and cool highlights and white values independent of exposure, fog and scene depth. Default off and persist the preference locally. Keep game time and weather above, left and right equipment and carried items below, anchored to the corners of the headset view. Preserve the centre of vision. Exclude the panels from wireframe and avoid uploading unchanged textures.
 - Let either controller trigger a hand card and choose from the five weapons, Bare hand or seven building tools. Change the targeted hand only. Close on an outside trigger without firing. Route each hand’s trigger and sculpt stick to its equipped tool independently. A shared tool chosen via Y resets hand-specific tool overrides.
@@ -1088,4 +1088,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.5.78`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.5.79`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

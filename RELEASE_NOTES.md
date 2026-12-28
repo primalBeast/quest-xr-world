@@ -1,3 +1,8 @@
+## v0.5.79 — 2026-12-28
+
+- Grounded objects and anything stacked on them now rise and fall with terrain sculpting, carving, smoothing, undo, and redo.
+- Grabbed and airborne objects stay put when the ground drops, and rising ground still lifts an object it reaches.
+
 # Release Notes
 
 ## v0.5.78 — 2026-12-27

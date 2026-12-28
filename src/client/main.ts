@@ -43,6 +43,7 @@ import {
 } from "../shared/schema.ts";
 import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt, canGrowTrees, christmasMask, chunkKey, hash2, sampleHeight, worldToChunk } from "../shared/terrain.ts";
 import { crushForce } from "../shared/physics.ts";
+import { followTerrain } from "../shared/followTerrain.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
 import { SpatialAudio } from "./audio.ts";
@@ -1498,12 +1499,20 @@ function patchSculpt(x: number, z: number, radius:number) {
       break;
     }
   }
+}
+
+function settleSculptedObjects(previousGround?: (x: number, z: number) => number) {
+  if (!state) return;
+  const held = new Set<string>();
+  for (const object of state.objects) if (xrSystem.manipulating(object.id)) held.add(object.id);
+  const priorY = new Map(state.objects.map((object) => [object.id, object.position.y]));
+  const before = previousGround ?? ((x: number, z: number) => groundY(x, z));
+  followTerrain(state.objects, before, (x, z) => groundY(x, z), held);
   for (const object of state.objects) {
-    if (Math.hypot(object.position.x - x, object.position.z - z) > radius) continue;
-    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id);
-    if (!mesh) continue;
-    object.position.y = groundY(object.position.x, object.position.z);
-    mesh.position.y = object.position.y;
+    const mesh = objectGroup.children.find((child) => child.userData.objectId === object.id)
+      ?? christmasWorld?.group.children.find((child) => child.userData.objectId === object.id);
+    if (mesh) mesh.position.y = object.position.y;
+    if (role === "visitor" && Math.abs((priorY.get(object.id) ?? object.position.y) - object.position.y) > 0.001) localPhysics.move(object.id, object.position, object.rotation);
   }
 }
 
@@ -1538,6 +1547,8 @@ async function placeTemplate(point: Vec3) {
 
 function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   if (!state) return;
+  const prior = new Map(state.objects.map((object) => [`${object.position.x}:${object.position.z}`, groundY(object.position.x, object.position.z)]));
+  const previousGround = (px: number, pz: number) => prior.get(`${px}:${pz}`) ?? groundY(px, pz);
   if (modeName === "carve" || modeName === "fill") {
     localBuild.carve(state, { x, y: carveAim.y || groundY(x, z), z }, { x: carveAim.dx, y: carveAim.dy, z: carveAim.dz }, amount, modeName === "fill" || carveAim.fill, carvePrecision);
   } else if (modeName === "raise" || modeName === "lower" || modeName === "smooth") {
@@ -1554,6 +1565,7 @@ function applyLocalTool(x: number, z: number, modeName: string, amount = 1.3) {
   else {
     refreshChunks(true);
   }
+  if (modeName === "raise" || modeName === "lower" || modeName === "smooth" || modeName === "carve" || modeName === "fill") settleSculptedObjects(previousGround);
   if (modeName === "water") {
     waterPaths = computeAllFlows(merged.waterSources, merged.biomeRules, deltas);
     rebuildWater();
@@ -2420,8 +2432,8 @@ function bindUi() {
   $("map-zoom-in").onclick = () => { mapScale = Math.min(8, mapScale * 1.25); drawMap(); };
   $("map-zoom-out").onclick = () => { mapScale = Math.max(0.25, mapScale / 1.25); drawMap(); };
   $("map-center").onclick = () => resetMapView();
-  $("btn-undo").onclick = () => api("/api/undo");
-  $("btn-redo").onclick = () => api("/api/redo");
+  $("btn-undo").onclick = async () => { await api("/api/undo"); await refreshWorld(); };
+  $("btn-redo").onclick = async () => { await api("/api/redo"); await refreshWorld(); };
   $("btn-snapshot").onclick = () => api("/api/snapshots", { name: `Snapshot ${new Date().toLocaleTimeString()}` });
   $("btn-save").onclick = () => openSaveDialog();
   $("btn-load").onclick = () => void openLoadDialog();
