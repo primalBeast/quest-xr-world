@@ -200,11 +200,15 @@ export async function prepareIsland(cliff:T.Texture){
   const textures=new T.TextureLoader();
   const [data,map,normal,ao]=await Promise.all([
     loadIsland(async name=>{
-      const response=await fetch(islandFolder+name);
+      const primary=await fetch(islandFolder+name);
+      const response=primary.ok ? primary : await fetch("/__cursor/assets/worlds/middle-earth/"+name);
       if(!response.ok)throw Error(name);
       return new Uint8Array(await response.arrayBuffer());
     }),
-    ...["albedo_map.png","normal_map.png","ao_map.png"].map(name=>textures.loadAsync(islandFolder+name))
+    ...["albedo_map.png","normal_map.png","ao_map.png"].map(async name=>{
+      try { return await textures.loadAsync(islandFolder+name); }
+      catch { return await textures.loadAsync("/__cursor/assets/worlds/middle-earth/"+name); }
+    })
   ] as const);
   const water=buildHydrology(data.water);
   const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff));

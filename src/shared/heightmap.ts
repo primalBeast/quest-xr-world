@@ -73,6 +73,7 @@ export type Island={grid:HeightGrid;water:Hydrology;landmarks:Viewpoint[]};
 export let island:Island|undefined;
 export function installIsland(value:Island){island=value;}
 export const islandFolder="/worlds/middle-earth/";
+export const islandAssetFolder="/__cursor/assets/worlds/middle-earth/";
 type Fields=Record<string,any>;
 function finite(value:unknown):number {
   if(typeof value!=="number" || !Number.isFinite(value))throw Error("Invalid world coordinate");
