@@ -465,6 +465,16 @@ function waterAt(x:number,z:number){
   return onIsland() && landscape ? landscape.water.level(x,z,sea) : sea;
 }
 
+// A carried resident or a saved anchor can be outside the Shire heightfield.
+// There the island's other lakes and rivers can sit higher than the millpond.
+function residentGround(x:number,z:number){
+  const y=meshHeightAt(x,z);
+  if(Math.abs(x-SHIRE_X)>100 || Math.abs(z-SHIRE_Z)>90){
+    if(y<=waterAt(x,z)+.25)return -Infinity;
+  }
+  return y;
+}
+
 function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=false) {
   if (play.active && !respawn && next!==sharedSnapshot) return;
   const serial=++stateSerial;
@@ -3608,8 +3618,8 @@ renderer.setAnimationLoop((time) => {
   tickTransporters(performance.now(), scene);
   updateViewPose();
   const residentEye=renderer.xr.isPresenting?lampPosition:avatarHead.set(player.x-origin.x,player.y+1.62,player.z-origin.z);
-  hobbits.update(dt,sunAltitude,residentEye,meshHeightAt,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
-    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig);
+  hobbits.update(dt,sunAltitude,residentEye,residentGround,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
+    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig,terrainChanged);
   shireLighting.update(objectGroup.children,lampPosition,lampDirection,clock,glow,origin,meshHeightAt,terrainChanged);
   updateHeadlamp();
   drawPortal(clock);

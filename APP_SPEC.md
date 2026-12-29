@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.10**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.11**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.10`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.11`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.10"
+APP_VERSION = "0.6.11"
 SCHEMA_VERSION = 1
 ```
 
@@ -303,6 +303,8 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Call `HobbitAnimator(rig, profile, blendSeconds)` with `new` and update every frame in seconds. Sample poses every frame, at 18 Hz or at 8 Hz by tier. Integrate ground distance even on skipped frames. Move the root separately along +Z at the supplied speed. Verify fixed stance feet on level ground for walk and wheelbarrow with a stride of half the standing height.
 - Verify finite poses for idle, walk, dig, weed, water, wheelbarrow, smoke, chat, wave and stumble. Blend from the displayed pose over 0.3 seconds by default. Support normalized stumble progress or a three-second recovery. Check seeded blinks, smooth world or local gaze limited to 55° yaw and 25° pitch, and rising pipe smoke.
 - In `ShireHobbits`, sync a single live root per resident outside generic props and settling. Preserve walking progress during ordinary refreshes. Route on sampled lane and footpath splines with A*, using the terrain sampler, porch and intact arched deck for support. Cull against desktop or both XR frusta and suspend simulation beyond 120 m.
+- Use the millpond bounds and edited terrain. Require ground above 14.2 m by more than 0.25 m, checking 0.6 m to either side on both axes near the pond. Allow crossings on the intact deck within 1.35 m of its centreline and 8 m of its midpoint. Verify seeded starts and correct unsafe saved anchors in memory. Sample A* links and off-lane connections every 0.25 m or less. Route around the west end at local x = −59 when the bridge is missing. Recheck walking steps, grabs, releases and final positions after avoidance, tool motion, facade limits and recoil.
+- Place eight facing pairs 1.25 m apart on the Green Dragon porch and approach, local x = −16.2 to −3.65 and z = −76.4 to −73.25, with the seventeenth guest on the bench at (−9, −74). Use the first five places for daytime regulars. Simulate all 26 residents at 0.1 s intervals through day, dusk, night and sunrise on fresh and saved worlds with submerged anchors. Check ground under simulated and rendered positions, transitions, intact crossings, missing-bridge detours and clearance from scenery and porch posts.
 - Above 6° solar altitude, cycle gardening tasks, sit and smoke at benches, walk and pause for paired conversations. From 6° through −6° gather 17 guests at the inn while others return home. Below −6° verify that 22 fade away at their doors, four remain near the lanterns and everyone returns at daylight.
 - Test head tracking within 8 m, front-facing waves within 5.5 m with a 16 s cooldown and avoidance within 2.2 m. Desktop and XR grabs, impacts, bumps and explosions use live poses. Keep movement and reactions client-local. Return a physical impulse with full health, no fire, destruction or debris for every force kind. Recover over 2.5 seconds and resume the schedule. Run `tests/shireHobbitLife.test.ts` alongside the rig and animator tests.
 
@@ -1135,4 +1137,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.10`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.11`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

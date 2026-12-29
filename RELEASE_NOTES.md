@@ -1,3 +1,9 @@
+## v0.6.11 — 2026-12-29
+
+- Moved the Green Dragon gathering to the stone porch and dry approach, clear of the millpond, bench, posts and cargo. Daytime regulars and night owls use the same dry meeting places.
+- Residents check the shoreline along routes and after sidesteps, grabs and impacts. They use the bridge when intact and can walk around the west bank when it is gone. Wet saved anchors recover locally without changing the world data.
+- Added full-cycle simulations for all 26 residents in fresh and existing worlds, including submerged anchors and a separate missing-bridge crossing.
+
 ## v0.6.10 — 2026-12-29
 
 - Gardeners work on the lane side of vegetable beds and at the open ends of flower borders. They turn before pushing a wheelbarrow and keep clear of the crops while kneeling. Existing saved anchors stay intact.

@@ -2,7 +2,7 @@ import {readFile} from "node:fs/promises";
 import {beforeAll,expect,it} from "vitest";
 import * as T from "three";
 import {installIsland,islandFolder,loadIsland} from "../src/shared/heightmap.ts";
-import {SHIRE_X,SHIRE_Z,STREAM_Z,WATER_Y,bag,holes,inn,mill,scenerySites,deckHeight,shireArrival} from "../src/shared/shire.ts";
+import {SHIRE_X,SHIRE_Z,STREAM_Z,WATER_Y,bag,holes,inn,mill,scenerySites,shirePosts,deckHeight,shireArrival} from "../src/shared/shire.ts";
 import {SHIRE_HOBBITS,HOBBIT_TEMPLATE_ID} from "../src/shared/shireHobbits.ts";
 import {seedShire} from "../src/shared/shireSeed.ts";
 import {applyPhysicalForce} from "../src/shared/physics.ts";
@@ -186,5 +186,91 @@ it("uses tracked eyes and the floating origin for VR grabs, releases and live sp
   rig.rotation.y=Math.PI;
   tick();
   expect(root.visible).toBe(false);
+  sim.sync([]);
+});
+
+// Independent of the routing predicate. Check terrain under the feet and
+// around them, even where the porch or a seated pose lifts the visible root.
+function checkFooting(name:string,x:number,z:number,span:boolean){
+  if(span && Math.abs(x)<=1.35 && Math.abs(z-STREAM_Z)<=8)return;
+  const wx=x+SHIRE_X,wz=z+SHIRE_Z;
+  if(!(height(wx,wz)>WATER_Y+.24) || (z< -38 && (
+    height(wx-.55,wz)<=WATER_Y || height(wx+.55,wz)<=WATER_Y ||
+    height(wx,wz-.55)<=WATER_Y || height(wx,wz+.55)<=WATER_Y)))
+    throw Error(name+" at "+[x,z]+" near water");
+}
+
+it.each(["fresh","saved"])("keeps every %s resident dry through dawn, dusk and night",source=>{
+  const objects=structuredClone(state.objects);
+  if(source==="saved"){
+    for(const [seed,x,z] of [[11,-15.35,-72.6],[8,-14.2,-72.6],[0,45,-62],[22,-9,-71.5],[9,-10.2,-73.4]]){
+      const o=objects.find(o=>o.id==="shire-hobbit-"+seed)!;
+      o.position={x:x+SHIRE_X,z:z+SHIRE_Z,y:12};
+    }
+  }
+  const anchors=structuredClone(objects.map(o=>o.position));
+  const sim=new ShireHobbits(),camera=new T.PerspectiveCamera();
+  // Look away to exercise the full simulation without skinning every frame.
+  const eye=new T.Vector3(4,30,-26);
+  camera.rotation.x=Math.PI/2;
+  const previous=new Map<number,T.Vector3>();
+  sim.sync(objects);
+  for(const [sun,frames] of [[25,1300],[6,2400],[-6,100],[-7,2600],[7,2500]]){
+    const seen=new Set<number>();
+    for(let frame=0;frame<frames;frame++){
+      if(sun===6 && frame===2200){
+        eye.set(-14,17,-75);
+        for(const r of sim["list"])if(r.activity==="gather")sim.applyImpulse(r.object.id,{x:0,y:0,z:4});
+      }
+      if(frame===2240)eye.set(4,30,-26);
+      sim.update(.1,sun,eye,height,camera,origin);
+      for(const {profile,pos,root,active} of sim["list"]){
+        if(!active)continue;
+        seen.add(profile.seed);
+        checkFooting(profile.name,pos.x,pos.z,true);
+        const p=root.position,last=previous.get(profile.seed);
+        if(!(p.y>WATER_Y))throw Error(profile.name+" below water");
+        checkFooting(profile.name,p.x,p.z,true);
+        if(last){
+          const steps=Math.ceil(Math.hypot(last.x-p.x,last.z-p.z)/.1);
+          for(let i=1;i<steps;i++)
+            checkFooting(profile.name,last.x+(p.x-last.x)*i/steps,last.z+(p.z-last.z)*i/steps,true);
+          last.copy(p);
+        }else previous.set(profile.seed,p.clone());
+      }
+    }
+    expect(seen.size).toBe(SHIRE_HOBBITS.length);
+    if(sun===6){
+      const crowd=sim["list"].filter(r=>r.opacity);
+      expect(crowd).toHaveLength(17);
+      for(const [i,r] of crowd.entries()){
+        const p=r.root.position;
+        expect(Math.hypot(p.x-inn.x,p.z-inn.z)).toBeLessThan(13);
+        for(const other of crowd.slice(i+1))expect(p.distanceTo(other.root.position)).toBeGreaterThan(1);
+        for(const post of shirePosts(inn.id))
+          expect(Math.hypot(p.x-inn.x-post.x,p.z-inn.z-post.z)).toBeGreaterThan(.75);
+        if(!r.seated)for(const site of scenerySites)
+          expect(Math.hypot(p.x-site.x,p.z-site.z)).toBeGreaterThan(1);
+      }
+    }
+  }
+  expect(objects.map(o=>o.position)).toEqual(anchors);
+  sim.sync([]);
+},20000);
+
+it("walks round the western bank when the bridge is missing",()=>{
+  const sim=new ShireHobbits(),camera=new T.PerspectiveCamera();
+  const o=residents().find(o=>o.name==="Pansy Chubb")!;
+  sim.sync([o]);
+  const eye=new T.Vector3(0,30,-26);
+  let west=0;
+  for(let i=0;i<3000;i++){
+    sim.update(.1,0,eye,height,camera,origin);
+    const {x,z}=sim.root(o.id)!.position;
+    checkFooting(o.name,x,z,false);
+    if(Math.abs(z-STREAM_Z)<1)west=Math.min(west,x);
+  }
+  expect(west).toBeLessThan(-56);
+  expect(sim.root(o.id)!.position.z).toBeLessThan(-73);
   sim.sync([]);
 });

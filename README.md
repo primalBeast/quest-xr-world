@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.10**
+Current version: **0.6.11**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -20,7 +20,7 @@ Use the clock to visit at dusk. From Shire Lane, watch windows light up across t
 
 Try Grab on a bench, wheelbarrow, mailbox, barrel or stack of crates. Strike a fence or garden bed to break it. Each section or bed has its own saved damage.
 
-**Shire residents** — Meet 26 named Hobbits. Watch the gardeners from the lane as they kneel beside the crops and turn their wheelbarrows along the open path. Within 15 m, look for blinking eyes, layered curls, woven waistcoats and brass buttons. During the day, watch for pipe smoke by the benches or join walkers along the lanes. At dusk, follow the crowd across the bridge to the Green Dragon. Four night owls stay by the inn lanterns after the others head indoors.
+**Shire residents** — Meet 26 named Hobbits. Watch the gardeners from the lane as they kneel beside the crops and turn their wheelbarrows along the open path. Within 15 m, look for blinking eyes, layered curls, woven waistcoats and brass buttons. During the day, watch for pipe smoke by the benches or join walkers along the lanes. At dusk, follow the crowd across the bridge to the Green Dragon’s stone porch and dry approach. If the bridge is gone, residents walk around the west end of the millpond. Older saves keep their original anchors and residents resume on dry footing. Four night owls stay by the inn lanterns after the others head indoors.
 
 Walk up from the front on desktop or Quest to see names fade in and catch a wave. Walkers step aside. Bumps, grabs and blasts can make a resident stumble, recover and carry on. Existing Middle-earth saves gain the residents once. Names, appearances and starting positions persist. Walks and reactions run locally.
 

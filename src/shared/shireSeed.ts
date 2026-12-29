@@ -1,3 +1,4 @@
+import { dry } from "./shireFooting.ts";
 import { daytimeSpot, hobbitTemplate, SHIRE_HOBBITS } from "./shireHobbits.ts";
 import { island } from "./heightmap.ts";
 import { defaultPhysics, writePhysics } from "./physics.ts";
@@ -19,19 +20,24 @@ export function seedShire(state:WorldState){
   const existing=new Set([...state.objects.map(o=>o.id),...state.portalAway??[]]);
   const missing=SHIRE_HOBBITS.filter(p=>!existing.has("shire-"+p.id));
   if(state.objects.length+missing.length>4000)return changed;
-  if(!hasTemplate)state.templates.push(structuredClone(hobbitTemplate));
   const edits=new Map(state.terrainChunks.map(c=>[chunkKey(c.chunkX,c.chunkZ),c]));
   const now=new Date().toISOString();
+  const ground=(x:number,z:number)=>sampleHeight(x,z,state.biomeRules,edits);
+  const fallback=SHIRE_HOBBITS.map(daytimeSpot).find(p=>dry(p.x,p.z,ground,false));
+  if(!fallback)return changed;
+  if(!hasTemplate)state.templates.push(structuredClone(hobbitTemplate));
   for(const profile of missing){
-    const spot=daytimeSpot(profile),x=SHIRE_X+spot.x,z=SHIRE_Z+spot.z;
+    const spot=daytimeSpot(profile);
+    const start=dry(spot.x,spot.z,ground,false)?spot:fallback;
+    const x=SHIRE_X+start.x,z=SHIRE_Z+start.z;
     state.objects.push({id:"shire-"+profile.id,name:profile.name,templateId:hobbitTemplate.id,
-      position:{x,y:sampleHeight(x,z,state.biomeRules,edits),z},
+      position:{x,y:ground(x,z),z},
       rotation:{x:0,y:Math.sin(spot.yaw/2),z:0,w:Math.cos(spot.yaw/2)},scale:{x:1,y:1,z:1},
       props:{starter:true,hobbitIndex:SHIRE_HOBBITS.indexOf(profile),hobbitSeed:profile.seed},
       createdAt:now,updatedAt:now});
   }
   const {x,z}=shireArrival;
-  state.landmarks.push({id:"shire-hobbits",name:"Shire Residents",position:{x,y:sampleHeight(x,z,state.biomeRules,edits),z}});
+  state.landmarks.push({id:"shire-hobbits",name:"Shire Residents",position:{x,y:ground(x,z),z}});
   return true;
 }
 

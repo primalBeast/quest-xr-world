@@ -1,13 +1,13 @@
 import * as T from "three";
 import { bag, bridge, deckHeight, footpaths, holes, homeWidth, inn, mill, SHIRE_X, SHIRE_Z, STREAM_Z, walks } from "../shared/shire.ts";
-import { daytimeSpot, HOBBIT_TEMPLATE_ID, SHIRE_HOBBITS, type HobbitProfile, type HobbitProp } from "../shared/shireHobbits.ts";
+import { dry, drySegment, onDeck, type Height, type Point } from "../shared/shireFooting.ts";
+import { courtyard, daytimeSpot, HOBBIT_TEMPLATE_ID, SHIRE_HOBBITS, type HobbitProfile, type HobbitProp } from "../shared/shireHobbits.ts";
 import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import type { Vec3, WorldObject } from "../shared/schema.ts";
 import { HobbitAnimator, type HobbitClip } from "./shireHobbitAnim.ts";
 import { createHobbitRig, type HobbitVisual } from "./shireHobbitModels.ts";
 
-type Point={x:number,z:number};
 type Node=Point & {links:Set<Node>};
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 const {clamp,damp,smoothstep}=T.MathUtils;
@@ -31,15 +31,10 @@ const party={x:-10,z:-15};
 const stops=[...doors,party,{x:0,z:-53},{x:0,z:-71}];
 const guests=[6,9,14,20,23,7,8,11,12,13,17,19,21,24,25,3];
 const owls=[6,9,14,22];
-function courtyard(i:number){
-  const pair=Math.floor(i/2);
-  return {x:-4-(pair%4)*3.4-(i%2)*1.15,z:pair<4?-72.6:-74.85,yaw:i%2?Math.PI/2:-Math.PI/2};
-}
-
 // Preserve the exact knots where lanes meet, sampling the same curves as laneMask.
 class Lanes {
   nodes=new Map<string,Node>();
-  constructor(){
+  constructor(readonly height:Height,readonly span:boolean){
     const trace=(line:number[][])=>{
       const [x,z]=line.at(-1)!;
       // A doorstep may end between knots. Find its lane before adding the spur.
@@ -79,8 +74,39 @@ class Lanes {
         else attach(spot);
       }
     }
-    for(const p of [...guests.map((_,i)=>courtyard(i)),...SHIRE_HOBBITS.filter(p=>p.role==="inn-regular").map(daytimeSpot)])
-      attach(p,this.node({x:-6,z:-74}));
+    // Approach along the paving behind the bench, then turn before the posts.
+    const entry=this.node({x:-6,z:-74}),aisle=this.node({x:-9.65,z:-75.2});
+    const corner=this.node({x:-10.7,z:-74.6});
+    this.join(entry,aisle);
+    this.join(aisle,corner);
+    for(const [i] of guests.entries()){
+      const p=courtyard(i);
+      attach(p,p.x< -10.5?corner:p.x< -8?aisle:entry);
+    }
+
+    // A longer way round the west end also works after losing the bridge.
+    const bypass=[[-6,-28],[-59,-46],[-59,-75],[-26,-75.25],[-16.4,-75.25],[-15.8,-74.6],[-10.7,-74.6]];
+    let prev:Node|undefined;
+    for(const [x,z] of bypass){
+      const n=this.node({x,z});
+      if(prev)this.join(prev,n);
+      prev=n;
+    }
+    // Filter once per terrain/bridge revision, including spurs and shortcuts.
+    for(const [key,n] of this.nodes){
+      if(!dry(n.x,n.z,height,span)){
+        for(const other of n.links)other.links.delete(n);
+        this.nodes.delete(key);
+        continue;
+      }
+      for(const other of n.links){
+        if((n.x<other.x || n.x===other.x && n.z<other.z) && !drySegment(n,other,height,span)){
+          n.links.delete(other);
+          other.links.delete(n);
+        }
+      }
+    }
+    for(const [key,n] of this.nodes)if(!n.links.size)this.nodes.delete(key);
   }
   node(p:Point){
     const key=Math.round(p.x*10000)+","+Math.round(p.z*10000);
@@ -91,17 +117,21 @@ class Lanes {
   join(a:Node,b:Node){
     if(a!==b){a.links.add(b);b.links.add(a);}
   }
-  nearest(p:Point){
+  nearest(p:Point,accept?:(n:Node)=>boolean){
     let best!:Node,d=Infinity;
     for(const n of this.nodes.values()){
       const r=distance(n,p);
-      if(r<d){best=n;d=r;}
+      if(r<d && (!accept || accept(n))){best=n;d=r;}
     }
     return best;
   }
   // A* only when a destination changes. Routes are consumed from the end.
   route(p:Point,dest:Point){
-    const start=this.nearest(p),goal=this.nearest(dest);
+    const nearest=this.nearest(p);
+    const start=drySegment(p,nearest,this.height,this.span)?nearest:
+      this.nearest(p,n=>drySegment(p,n,this.height,this.span));
+    if(!start)return [];
+    const goal=this.nearest(dest);
     const open=new Set([start]),cost=new Map([[start,0]]),parent=new Map<Node,Node>();
     while(open.size){
       let n!:Node,min=Infinity;
@@ -121,10 +151,9 @@ class Lanes {
         cost.set(next,c);parent.set(next,n);open.add(next);
       }
     }
-    throw Error("Disconnected Shire lane "+[p.x,p.z,dest.x,dest.z]);
+    return []; // Terrain edits can isolate a lane. Never cut across water.
   }
 }
-let lanes:Lanes|undefined;
 
 type Phase="day"|"dusk"|"night";
 const chores:HobbitClip[]=["dig","weed","idle","water","wheelbarrow","idle"];
@@ -135,6 +164,7 @@ class Resident {
   fadeMaterial?:T.Material;
   material?:T.Material;
   pos:Point;
+  feet?:Point;
   offset=new T.Vector2();
   velocity=new T.Vector2();
   path:Node[]=[];
@@ -190,7 +220,7 @@ class Resident {
     if(this.partner)this.partner.partner=undefined;
     this.partner=undefined;
   }
-  plan(phase:Phase){
+  plan(phase:Phase,lanes:Lanes){
     this.phase=phase;
     this.endChat();
     this.elapsed=0;
@@ -200,13 +230,13 @@ class Resident {
       if(p.role==="villager" || p.role==="wanderer"){
         this.activity="roam";
         const stop=stops[(i*7+this.trip++*5)%stops.length];
-        this.path=lanes!.route(this.pos,stop);
+        this.path=lanes.route(this.pos,stop);
         return;
       }
       this.activity=p.role==="gardener"?"work":p.role==="bench-smoker"?"seat":"gather";
     }else if(phase==="night"?!owls.includes(i):!guests.includes(i)&&i!==22){
       this.activity="home";
-      this.path=lanes!.route(this.pos,doors.find(d=>d.id===p.homeId)!);
+      this.path=lanes.route(this.pos,doors.find(d=>d.id===p.homeId)!);
       return;
     }else if(i===22)this.activity="seat";
     else{
@@ -215,7 +245,7 @@ class Resident {
       if(phase==="night" && i===14)target.yaw=Math.PI/2;
     }
     this.facing=target.yaw;
-    this.path=lanes!.route(this.pos,target);
+    this.path=lanes.route(this.pos,target);
   }
   private limitWorkOffset(){
     if(!this.garden || this.path.length || this.activity!=="work")return;
@@ -235,8 +265,8 @@ class Resident {
     if(this.velocity.lengthSq()===0)this.velocity.set(-Math.sin(this.yaw),-Math.cos(this.yaw));
     this.yaw=Math.atan2(-this.velocity.x,-this.velocity.y);
   }
-  tick(dt:number,phase:Phase,eye:Point,others:Resident[],span:boolean){
-    if(this.phase!==phase)this.plan(phase);
+  tick(dt:number,phase:Phase,eye:Point,others:Resident[],lanes:Lanes){
+    if(this.phase!==phase)this.plan(phase,lanes);
     const p=this.profile,i=p.seed;
     const dx=eye.x-this.pos.x,dz=eye.z-this.pos.z,d=Math.hypot(dx,dz);
     this.cooldown-=dt;this.wave-=dt;this.nextChat-=dt;
@@ -253,7 +283,7 @@ class Resident {
       this.clip="stumble";
       return 0;
     }
-    while(this.path.length && distance(this.pos,this.path.at(-1)!)<.045)this.path.pop();
+    while(this.path.length && distance(this.pos,this.path.at(-1)!)<1e-6)this.path.pop();
     const walking=this.path.length>0;
     const indoors=!walking && this.activity==="home";
     this.opacity=clamp(this.opacity+(indoors?-dt:dt)*1.4,0,1);
@@ -289,19 +319,23 @@ class Resident {
       if((this.chat-=dt)<=0 || !this.partner.active)this.endChat();
     }else if(walking){
       const n=this.path.at(-1)!;
-      if(!span && Math.abs(n.z-STREAM_Z)<8 && Math.abs(n.x)<2){
+      yaw=Math.atan2(n.x-this.pos.x,n.z-this.pos.z);
+      speed=Math.min(distance(this.pos,n)/dt,.86+.065*(i%5));
+      const x=this.pos.x+speed*dt*Math.sin(yaw),z=this.pos.z+speed*dt*Math.cos(yaw);
+      // A frame advances at most 11.2 cm. Recheck the actual step in case
+      // terrain changed underneath a previously approved route.
+      if(!dry(x,z,lanes.height,lanes.span)){
+        this.phase=undefined;
         this.clip="idle";
         return 0;
       }
-      yaw=Math.atan2(n.x-this.pos.x,n.z-this.pos.z);
-      speed=Math.min(distance(this.pos,n)/dt,.86+.065*(i%5));
-      this.pos.x+=speed*dt*Math.sin(yaw);this.pos.z+=speed*dt*Math.cos(yaw);
+      this.pos.x=x;this.pos.z=z;
       this.clip="walk";
     }else{
       this.elapsed+=dt;
       this.clip="idle";
       if(this.activity==="roam"){
-        if(this.elapsed>2+i%4)this.plan(phase);
+        if(this.elapsed>2+i%4)this.plan(phase,lanes);
       }else if(!indoors){
         yaw=this.facing;
         if(this.seated)this.clip="smoke";
@@ -365,12 +399,14 @@ export class ShireHobbits {
   private frusta=[new T.Frustum(),new T.Frustum()];
   private matrix=new T.Matrix4();
   private bounds=new T.Sphere(new T.Vector3(),1.4);
+  private lanes?:Lanes;
   private span=false;
   private porch=false;
   private world?:string;
 
   sync(objects:WorldObject[],world?:string){
     const live=new Set<string>();
+    const oldSpan=this.span;
     this.span=this.porch=false;
     for(const o of objects){
       if(o.props.destroyed)continue;
@@ -393,6 +429,7 @@ export class ShireHobbits {
     for(const [id,r] of this.residents)if(!live.has(id)){
       r.dispose();this.residents.delete(id);
     }
+    if(oldSpan!==this.span || world!==this.world)this.lanes=undefined;
     this.world=world;
     this.list=[...this.residents.values()];
     for(const r of this.list)if(r.profile.role==="bench-smoker"){
@@ -422,7 +459,8 @@ export class ShireHobbits {
   }
 
   update(dt:number,sunAltitude:number,head:T.Vector3,height:(x:number,z:number)=>number,
-    camera:T.Camera,origin:Point,held:(id:string)=>boolean=()=>false,xrRig?:T.Object3D){
+    camera:T.Camera,origin:Point,held:(id:string)=>boolean=()=>false,xrRig?:T.Object3D,terrainChanged=false){
+    if(terrainChanged)this.lanes=undefined;
     if(!this.list.length)return;
     const eye={x:head.x+origin.x-SHIRE_X,z:head.z+origin.z-SHIRE_Z};
     const phase=sunAltitude>6?"day":sunAltitude< -6?"night":"dusk";
@@ -440,34 +478,74 @@ export class ShireHobbits {
     }
     for(const r of this.list){
       const root=r.root,id=r.object.id;
-      if(held(id)){
-        if(!r.held)r.impulse({x:0,y:1,z:0});
-        r.held=true;
-        r.stumble=Math.max(1.55,r.stumble-dt);
-        if(r.rig)r.render(dt,head.distanceTo(root.position),head,0);
-        continue;
-      }
-      if(r.held){
-        r.held=false;
+      const grabbed=held(id);
+      if(grabbed || r.held){
+        const grip={x:root.position.x+origin.x-SHIRE_X,z:root.position.z+origin.z-SHIRE_Z};
+        const last=r.feet??r.pos;
+        if(drySegment(last,grip,height,this.span)){
+          r.feet=grip;
+          r.pos={...grip};
+        }else{
+          r.pos={...last};
+          root.position.x=last.x+SHIRE_X-origin.x;
+          root.position.z=last.z+SHIRE_Z-origin.z;
+        }
         r.offset.set(0,0);
-        r.pos={x:root.position.x+origin.x-SHIRE_X,z:root.position.z+origin.z-SHIRE_Z};
+        if(grabbed && dry(r.pos.x,r.pos.z,height,this.span)){
+          const {x,z}=r.pos;
+          const floor=this.span && onDeck(x,z)?bridge.y+deckHeight(z-STREAM_Z):height(x+SHIRE_X,z+SHIRE_Z);
+          root.position.y=Math.max(root.position.y,floor);
+          if(!r.held)r.impulse({x:0,y:1,z:0});
+          r.held=true;
+          r.stumble=Math.max(1.55,r.stumble-dt);
+          if(r.rig)r.render(dt,head.distanceTo(root.position),head,0);
+          continue;
+        }
+        r.held=false;
         r.phase=undefined;
         r.impulse({x:r.pos.x-eye.x,y:.2,z:r.pos.z-eye.z});
       }
       const d=distance(eye,r.pos);
       r.active=d<=120 && Math.hypot(d,head.y-(r.phase?root.position.y:r.object.position.y))<=120;
       if(!r.active){root.visible=false;r.endChat();continue;}
-      lanes??=new Lanes();
+      if(!this.lanes){
+        this.lanes=new Lanes(height,this.span);
+        for(const other of this.list)other.phase=undefined;
+      }
+      if(!this.lanes.nodes.size){root.visible=false;continue;}
+      // Correct old saves, drops and removed support locally. Never rewrite anchors.
+      if(!dry(r.pos.x,r.pos.z,height,this.span)){
+        const n=this.lanes.nearest(r.pos,n=>!onDeck(n.x,n.z));
+        if(!n){root.visible=false;continue;}
+        r.pos={x:n.x,z:n.z};
+        r.feet=undefined;
+        r.offset.set(0,0);
+        r.phase=undefined;
+      }
       r.bumpCooldown-=dt;
       if(d<1.7 && r.bumpCooldown<=0 && r.opacity===1 && Math.abs(head.y-root.position.y)<2.5 &&
         Math.hypot(r.pos.x+r.offset.x-eye.x,r.pos.z+r.offset.y-eye.z)<.48)
         this.hit(id,{kind:"impact",force:34,direction:{x:r.pos.x-eye.x,y:.2,z:r.pos.z-eye.z}});
-      const speed=r.tick(dt,phase,eye,this.list,this.span);
+      const beforeX=r.pos.x,beforeZ=r.pos.z;
+      const speed=r.tick(dt,phase,eye,this.list,this.lanes);
       if(!r.opacity){root.visible=false;continue;}
       let x=r.pos.x+r.offset.x;
-      const z=clearFront(x,r.pos.z+r.offset.y),span=z-STREAM_Z;
-      const crossing=this.span && Math.abs(span)<=8 && Math.abs(r.pos.x)<1.6;
-      if(crossing)x=clamp(x,-1.35,1.35);
+      let z=clearFront(x,r.pos.z+r.offset.y);
+      if(this.span && onDeck(r.pos.x,r.pos.z))x=clamp(x,-1.35,1.35);
+      // All pose offsets (including stumble, recovery and tool motion) pass
+      // through this guard after facade correction and before grounding.
+      if((x!==r.pos.x || z!==r.pos.z) && !drySegment(r.pos,{x,z},height,this.span)){
+        x=r.pos.x;z=r.pos.z;
+        r.offset.set(0,0);
+      }
+      // A rapid offset change can cut a corner between two safe poses.
+      // Retrace the previous checked offset before taking another step.
+      if(r.feet && distance(r.feet,{x,z})>.25 && !drySegment(r.feet,{x,z},height,this.span)){
+        x=r.pos.x=beforeX;z=r.pos.z=beforeZ;
+        r.offset.set(0,0);
+      }
+      r.feet={x,z};
+      const crossing=this.span && onDeck(x,z),span=z-STREAM_Z;
       const ground=height(x+SHIRE_X,z+SHIRE_Z);
       const porch=this.porch && Math.abs(x-inn.x)<11 && z>inn.z+3.5 && z<inn.z+7.25;
       const y=crossing?bridge.y+deckHeight(span):porch?Math.max(ground,inn.y+.24):ground;

@@ -122,7 +122,16 @@ export function isShireHobbit(idOrTemplate:string):boolean {
 const seats=scenerySites.filter(s=>s.kind==="bench" && (s.id.startsWith("shire-bag-") ||
   (s.x===-9 && (s.z===-10 || s.z===-74)) || s.x===-2));
 const walkers=[[6,-17],[-6,-28],[-30,18],[35,-12],[6,7],[14,-42],[-37,-15],[30,22],[6,43],[0,-43]];
-export function daytimeSpot(p:HobbitProfile){
+// Facing pairs on the open paving, leaving the bench, posts and cargo clear.
+const pairs=[
+  [-3.65,-73.25],[-6.25,-75],[-6.25,-73.35],[-3.65,-75],
+  [-8.95,-75.35],[-12.35,-74.65],[-14.95,-74.65],[-12.35,-76.4]
+];
+export function courtyard(i:number){
+  const [x,z]=pairs[Math.floor(i/2)];
+  return {x:x-(i%2)*1.25,z,yaw:i%2?Math.PI/2:-Math.PI/2};
+}
+export function daytimeSpot(p:HobbitProfile):{x:number,z:number,yaw:number,seatId?:string,bedYaw?:number,flowers?:boolean}{
   const ordinal=SHIRE_HOBBITS.filter(q=>q.seed<p.seed && (p.role==="wanderer" || p.role==="villager"
     ? q.role==="wanderer" || q.role==="villager" : q.role===p.role)).length;
   if(p.role==="bench-smoker"){
@@ -141,8 +150,7 @@ export function daytimeSpot(p:HobbitProfile){
       yaw:bed.yaw+(flowers?2.05:Math.PI),bedYaw:bed.yaw,flowers};
   }
   if(p.role==="inn-regular"){
-    const i=ordinal;
-    return {x:-6-i*1.4,z:-73.4,yaw:i%2?Math.PI/2:-Math.PI/2};
+    return courtyard(ordinal);
   }
   const [x,z]=walkers[ordinal];
   return {x,z,yaw:0};
