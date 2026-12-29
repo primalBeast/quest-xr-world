@@ -1,3 +1,8 @@
+## v0.6.6 — 2026-12-28
+
+- Doubled the apparent diameters of the Sun and Moon and scaled their halos and reflections across all worlds on desktop, mobile and VR.
+- Sunlight and cool, phase-dependent moonlight now shine together when both bodies are up. Each fades at its own horizon and dims under clouds. The brighter body casts shadows that follow the player’s elevation using one shadow map.
+
 ## v0.6.5 — 2026-12-28
 
 - Loaded the Middle-earth heightmap even when the production server cannot read the published map files from disk, then opened Middle-earth on startup. Starter Island stays in the world library.

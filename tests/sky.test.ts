@@ -49,9 +49,9 @@ it("strikes from active clouds, fades, and cancels immediately when rain ends",(
 import * as T from "three";
 import { vi } from "vitest";
 import { createDome } from "../src/client/skyDome.ts";
-import { createSkyRig } from "../src/client/sky.ts";
+import { applyCelestialLights, createSkyRig } from "../src/client/sky.ts";
 import { createAtmosphere } from "../src/shared/atmosphere.ts";
-import type { CelestialFrame } from "../src/shared/ephemeris.ts";
+import { sceneLuminance, type CelestialFrame } from "../src/shared/ephemeris.ts";
 
 function frame(azimuth:number,illumination:number):CelestialFrame {
   return {
@@ -112,4 +112,54 @@ it("keeps one static sky mesh and shared uniforms while wind and cover change",(
     expect(dome.material.depthWrite).toBe(false);
     expect(dome.material.transparent).toBe(false);
   } finally {loader.mockRestore();}
+});
+
+it("uses doubled disc radii for halo distances, lunar projection and star masking", () => {
+  const {dome, starMaterial} = createDome();
+  const shader = dome.material.fragmentShader;
+  expect(shader).toContain("solar=sd/0.01");
+  expect(shader).toContain("moonDist=md/0.014");
+  expect(shader).toContain("dot(d,moonUp))/0.014");
+  expect(shader).toContain("smoothstep(0.01-pixel,0.01+pixel,sd)");
+  expect(shader).toContain("smoothstep(0.014-pixel,0.014+pixel,md)");
+  expect(starMaterial.vertexShader).toContain("step(0.014+.002,length(d-moonDir))");
+});
+
+it("tracks both discs from player elevation and assigns only the stronger one shadows", () => {
+  const key = new T.DirectionalLight(), fill = new T.DirectionalLight();
+  fill.target = key.target;
+  key.target.position.set(25, 1740, -50);
+  const direction = (light: T.DirectionalLight) => light.position.clone().sub(light.target.position).normalize();
+  const update = (sunAltitude: number, moonAltitude: number, flash = 0) =>
+    applyCelestialLights(key, fill, {
+      sunAltitude, moonAltitude, sunAzimuth: 90, moonAzimuth: 180,
+      ...sceneLuminance(sunAltitude, moonAltitude, .5, 0),
+    }, flash);
+  update(30, 45);
+  expect(direction(key).x).toBeCloseTo(Math.sqrt(.75));
+  expect(direction(key).y).toBeCloseTo(.5);
+  expect(direction(fill).z).toBeCloseTo(Math.SQRT1_2);
+  expect(direction(fill).y).toBeCloseTo(Math.SQRT1_2);
+  expect(fill.intensity).toBeCloseTo(.06 * Math.SQRT1_2);
+  expect(key.color.getHex()).toBe(0xfff2dc);
+  expect(key.castShadow).toBe(true);
+  expect(fill.castShadow).toBe(false);
+  update(.1, 45);
+  expect(key.color.getHex()).toBe(0xb8cef7);
+  expect(direction(key).z).toBeCloseTo(Math.SQRT1_2);
+  expect(direction(fill).y).toBeCloseTo(Math.sin(.1*Math.PI/180), 6);
+  expect(fill.intensity).toBeGreaterThan(0);
+  update(-20, 3);
+  expect(direction(key).y).toBeCloseTo(Math.sin(6*Math.PI/180));
+  expect(direction(key).z).toBeGreaterThan(.99);
+  expect(fill.intensity).toBe(0);
+  expect(key.castShadow).toBe(true);
+  expect(fill.castShadow).toBe(false);
+  update(-20, -2);
+  expect(key.intensity + fill.intensity).toBe(0);
+  expect(key.castShadow).toBe(false);
+  update(-20, -2, 1);
+  expect(key.intensity).toBe(1.4);
+  expect(direction(key).y).toBeGreaterThan(0);
+  expect(fill.castShadow).toBe(false);
 });

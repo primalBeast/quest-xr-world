@@ -2,7 +2,7 @@ import * as T from "three";
 import { bodyDirection, LONDON_ONTARIO, type CelestialFrame } from "../shared/ephemeris.ts";
 
 // Apparent radii in radians. Keep the Moon a little larger for headset legibility.
-const sunRadius=.005,moonRadius=.007;
+const sunRadius=.010,moonRadius=.014;
 const cloudCoordinates=`
   uniform sampler2D field;
   uniform float cover,loaded;
@@ -66,7 +66,7 @@ export const skyRadiance=`
     }
     float solar=sd/${sunRadius};
     float moonDist=md/${moonRadius};
-    float nearSun=1./(1.+44.*sd*sd);
+    float nearSun=1./(1.+.0011*solar*solar);
     // Broad forward scattering, tight aureole and a limb-darkened photosphere.
     float glow=nearSun*.23+.49/(1.+.082*solar*solar)+.19*exp2(-.18*solar);
     sky*=1.-.32*sunset*(1.-nearSun);
@@ -122,8 +122,8 @@ export const skyRadiance=`
       sky=mix(sky,core,above*disc*bank*(1.-smoothstep(.52,.98,bank)));
       #ifdef OCEAN
         // Broaden tiny reflected discs into highlights on unresolved waves.
-        float solarGlint=exp2(-1600.*sd*sd)*smoothstep(-.01,.014,sunDir.y);
-        float lunarGlint=exp2(-2300.*md*md)*phase*moonRise*(1.-day);
+        float solarGlint=exp2(-.04*solar*solar)*smoothstep(-.01,.014,sunDir.y);
+        float lunarGlint=exp2(-.1127*moonDist*moonDist)*phase*moonRise*(1.-day);
         sky+=(1.-bank)*(sunlight*solarGlint*1.9+tint*lunarGlint*.48);
       #endif
     }
@@ -196,7 +196,7 @@ export function createDome(){
         ${atInfinity}
         vec3 d=normalize(position);
         float cloud=opacityAt(texture2D(field,cloudUv(d)).r);
-        tint=color*brightness*(1.-cloud)*smoothstep(.025,.22,d.y)*step(.008,length(d-moonDir));
+        tint=color*brightness*(1.-cloud)*smoothstep(.025,.22,d.y)*step(${moonRadius}+.002,length(d-moonDir));
         gl_PointSize=1.2+1.8*color.r;
       }`,
     fragmentShader:`varying vec3 tint;void main(){

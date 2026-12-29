@@ -38,7 +38,8 @@ export function renderWindow(renderer:T.WebGLRenderer,target:T.WebGLRenderTarget
 
 interface Assets {
   sky:T.Mesh;
-  sun:T.DirectionalLight;
+  keyLight:T.DirectionalLight;
+  fillLight:T.DirectionalLight;
   hemi:T.HemisphereLight;
   terrain:T.Material;
   water:T.Material;
@@ -58,13 +59,14 @@ export class PortalView {
   private mall=new T.Group();
   private sky:T.Mesh;
   private light=new T.DirectionalLight();
+  private fill=new T.DirectionalLight();
   private ambient=new T.HemisphereLight();
   private last=-Infinity;
 
   constructor(private door:Door,state:WorldState,private assets:Assets) {
     this.spawn=state.landmarks.find(m=>m.id==="spawn")!.position;
     this.sky=assets.sky.clone();
-    this.scene.add(this.sky,this.light,this.ambient,this.ground,this.mall,this.props,this.grove);
+    this.scene.add(this.sky,this.light,this.fill,this.ambient,this.ground,this.mall,this.props,this.grove);
     const {x,z}=this.spawn;
     if (door.target==="object-mall") {
       syncArcade(state,this.mall,36);
@@ -100,11 +102,14 @@ export class PortalView {
     this.scene.fog=world.fog;
     this.scene.environment=world.environment;
     this.scene.environmentIntensity=world.environmentIntensity;
-    const {sun,hemi}=this.assets;
+    const {keyLight,fillLight,hemi}=this.assets;
     this.ambient.copy(hemi,false);
-    this.light.position.subVectors(sun.position,sun.target.position);
-    this.light.color.copy(sun.color);
-    this.light.intensity=sun.intensity;
+    this.light.position.subVectors(keyLight.position,keyLight.target.position);
+    this.light.color.copy(keyLight.color);
+    this.light.intensity=keyLight.intensity;
+    this.fill.position.subVectors(fillLight.position,fillLight.target.position);
+    this.fill.color.copy(fillLight.color);
+    this.fill.intensity=fillLight.intensity;
     if (!mallPreview || !renderer.xr.isPresenting) {
       for (const child of this.props.children) {
         modelTicks.get(child)?.(dt,time,this.camera.position.x,this.camera.position.z);

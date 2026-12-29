@@ -60,7 +60,8 @@ describe("day night cycle", () => {
     expect(sceneLuminance(-20,90,1,1).directional).toBeLessThan(moon.directional);
     for(const h of [-.01,.01]){
       const light=sceneLuminance(h,70,1,0);
-      expect(light.directional).toBeLessThan(.001);
+      expect(light.sunlight).toBeLessThan(.001);
+      expect(light.moonlight).toBeCloseTo(.12*Math.sin(70*Math.PI/180),6);
       expect(light.ambient).toBeCloseTo(sceneLuminance(0,70,1,0).ambient,2);
     }
   });

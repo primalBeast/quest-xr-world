@@ -184,6 +184,8 @@ function buildAtmosphereSnapshot(state: AtmosphereState, date: Date) {
     environment: light.environment,
     ambient: light.ambient,
     exposure: light.exposure,
+    sunlight: light.sunlight,
+    moonlight: light.moonlight,
     directional: light.directional,
     daySeconds: DAY_SECONDS,
     observer: "London, Ontario",

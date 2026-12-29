@@ -70,9 +70,8 @@ import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import type { ForceKind } from "../shared/physics.ts";
 import { randomizeSky, atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
-import { bodyDirection } from "../shared/ephemeris.ts";
 import { headsetWorldForward } from "../shared/xrControls.ts";
-import { createSkyRig, skyPalette } from "./sky.ts";
+import { applyCelestialLights, createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
 import {
   ATMOSPHERE_INTERVAL_MS,
@@ -149,26 +148,28 @@ camera.position.set(0, 12, 28);
 
 const hemi = new THREE.HemisphereLight(0xc9dcff, 0x79695b, .46);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffd2a1, 2.45);
+const keyLight = new THREE.DirectionalLight(0xffd2a1, 2.45);
 const headlamp = new THREE.SpotLight(0xfff4dc, 0, 48, Math.PI / 7.2, 0.42, 1.15);
 headlamp.castShadow = false;
 const headlampFill = new THREE.PointLight(0xffe6c2, 0, 10, 1.6);
 scene.add(headlamp, headlamp.target, headlampFill);
 let headlampOn = false;
-sun.castShadow = true;
+keyLight.castShadow = true;
 let shadowSpan = 65;
 let shadowMapSize = 2048;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 8;
-sun.shadow.camera.far = 320;
-sun.shadow.camera.left = -shadowSpan;
-sun.shadow.camera.right = shadowSpan;
-sun.shadow.camera.top = shadowSpan;
-sun.shadow.camera.bottom = -shadowSpan;
-sun.shadow.bias = -0.00035;
-sun.shadow.normalBias = 0.035;
-scene.add(sun);
-scene.add(sun.target);
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 8;
+keyLight.shadow.camera.far = 320;
+keyLight.shadow.camera.left = -shadowSpan;
+keyLight.shadow.camera.right = shadowSpan;
+keyLight.shadow.camera.top = shadowSpan;
+keyLight.shadow.camera.bottom = -shadowSpan;
+keyLight.shadow.bias = -0.00035;
+keyLight.shadow.normalBias = 0.035;
+const fillLight = new THREE.DirectionalLight(0xb8cef7, 0);
+fillLight.target = keyLight.target;
+scene.add(keyLight, fillLight);
+scene.add(keyLight.target);
 
 const skyRig = createSkyRig(scene);
 let atmosphere: AtmosphereState = createAtmosphere();
@@ -610,7 +611,7 @@ function applyMallQuality() {
   const presenting = renderer.xr.isPresenting;
   if (mall && presenting) {
     renderer.shadowMap.enabled = false;
-    sun.castShadow = false;
+    keyLight.castShadow = false;
   } else {
     renderer.shadowMap.enabled = true;
   }
@@ -623,16 +624,16 @@ function applyXrPresentation(presenting: boolean) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   shadowMapSize = quality.shadowMapSize;
   shadowSpan = quality.shadowSpan;
-  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  if (sun.shadow.map) {
-    sun.shadow.map.dispose();
-    sun.shadow.map = null;
+  keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  if (keyLight.shadow.map) {
+    keyLight.shadow.map.dispose();
+    keyLight.shadow.map = null;
   }
-  sun.shadow.camera.left = -shadowSpan;
-  sun.shadow.camera.right = shadowSpan;
-  sun.shadow.camera.top = shadowSpan;
-  sun.shadow.camera.bottom = -shadowSpan;
-  sun.shadow.camera.updateProjectionMatrix();
+  keyLight.shadow.camera.left = -shadowSpan;
+  keyLight.shadow.camera.right = shadowSpan;
+  keyLight.shadow.camera.top = shadowSpan;
+  keyLight.shadow.camera.bottom = -shadowSpan;
+  keyLight.shadow.camera.updateProjectionMatrix();
   applyShadowQuality(presenting);
   applyMallQuality();
   applyEnvironment();
@@ -642,24 +643,14 @@ const flashTint=new THREE.Color("#c5deff");
 const skyFill=new THREE.Color(0xc9dcff);
 const cloudFill=new THREE.Color(0xe1e5ef);
 const earthBounce=new THREE.Color(0x79695b);
-const middaySun=new THREE.Color(0xfff2dc);
 function applyEnvironment(lightning = 0) {
   const snap = atmosphereSnapshot(atmosphere);
   const weather = normalizeWeather(snap.weather);
-  const useMoon = snap.sunAltitude < 0 && snap.moonAltitude > 0;
-  const sourceAlt = useMoon ? snap.moonAltitude : snap.sunAltitude;
-  const sourceAz = useMoon ? snap.moonAzimuth : snap.sunAzimuth;
-  const toward = bodyDirection(Math.max(sourceAlt, 6), sourceAz);
   const texel = (shadowSpan * 2) / shadowMapSize;
   const sx = Math.round((player.x - origin.x) / texel) * texel;
   const sz = Math.round((player.z - origin.z) / texel) * texel;
-  sun.target.position.set(sx, player.y, sz);
-  sun.position.set(sx + toward.x * 140, player.y + toward.y * 140, sz + toward.z * 140);
-  sun.shadow.camera.updateProjectionMatrix();
-  sun.castShadow = snap.directional > 0.05 || lightning > 0;
-  sun.intensity = snap.directional + lightning * 1.4;
-  if(useMoon) sun.color.set(0xb8cef7);
-  else sun.color.set(0xff924c).lerp(middaySun,THREE.MathUtils.smoothstep(snap.sunAltitude,1,22));
+  keyLight.target.position.set(sx, player.y, sz);
+  applyCelestialLights(keyLight, fillLight, snap, lightning);
 
   renderer.toneMappingExposure = snap.exposure + lightning * 0.35;
   scene.environmentIntensity = snap.environment;
@@ -680,7 +671,7 @@ function applyEnvironment(lightning = 0) {
   top.uniforms.horizon.value.set(palette.horizon);
   top.uniforms.horizonStrength.value = palette.horizonStrength;
   if (lightning>0) {
-    sun.color.lerp(flashTint,lightning);
+    keyLight.color.lerp(flashTint,lightning);
     top.uniforms.top.value.lerp(flashTint,lightning*.16);
     top.uniforms.horizon.value.lerp(flashTint,lightning*.24);
   }
@@ -2060,7 +2051,7 @@ async function preparePreview(entry:ReturnType<typeof buildDoor>) {
       : api(url));
     if (epoch!==travelEpoch || door!==entry) return;
     portalView=new PortalView(entry,destination,{
-      sky,sun,hemi,terrain:terrainMaterial,water:waterMaterial,trees:plantTrees,
+      sky,keyLight,fillLight,hemi,terrain:terrainMaterial,water:waterMaterial,trees:plantTrees,
       model:(world,o)=>{
         const template=world.templates.find(t=>t.id===o.templateId);
         if (!template && o.templateId!=="custom_composite") return null;

@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.5**
+Current version: **0.6.6**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -45,7 +45,7 @@ The buildings, trees, fence sections and lamps are movable and destructible. Loo
 
 Island shadows take their colour from the sky, with a softer contrast under clouds. Indirect light fades at dusk, leaving the Moon, windows, fires and lanterns to light the scene. Try Christmas Café Island at blue hour to see the warm light along Holly Lane.
 
-Use the clock and weather controls to see the Sun warm near the horizon, clouds drift across the Moon and stars, and lightning illuminate storm clouds. The Moon follows the current phase for London, Ontario. Its apparent diameter is slightly enlarged to about 0.8° for visibility in VR.
+Use the clock and weather controls to see the Sun warm near the horizon, clouds drift across the Moon and stars, and lightning illuminate storm clouds. The Moon follows the current phase for London, Ontario. Across all worlds on desktop, mobile and VR, the Sun spans about 1.15° and the Moon spans about 1.60°. Each lights the world from its own direction while above the horizon. A high full Moon gives the strongest cool moonlight. Clouds dim both lights, and shadows point away from the brighter body.
 
 Look up on a clear night to see the Milky Way and occasional shooting stars. The first meteor appears after 7–17 seconds of darkness and can cross any part of the sky. Moonlight makes the band fainter. At the shore, look toward the Sun or Moon to see rippling reflections. The water also reflects clouds, sunset colours, lightning and meteors.
 

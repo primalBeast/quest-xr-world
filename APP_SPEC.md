@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.5**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.6**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.5`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.6`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.5"
+APP_VERSION = "0.6.6"
 SCHEMA_VERSION = 1
 ```
 
@@ -427,13 +427,17 @@ lon -81.2453
 timeZone America/Toronto
 ```
 
-Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.005 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.007 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Directional light follows the sun. Use `PCFShadowMap` with a player-centred, texel-snapped directional light.
+Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.010 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.014 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Scale both halos and water glints by disc radius. Mask stars within 0.016 radians of the lunar centre.
 
 ### Island lighting
 
 Use one hemisphere light for cool sky fill and subdued ground bounce. Blend daylight smoothly across solar elevations −10° to +12°. For daylight factor D, cloud cover C and cloud-attenuated lunar light M, set hemisphere intensity to 0.055 + D × (0.405 + 0.075 C) + 0.085 M. Scale the existing environment map by 0.012 + D × (0.168 − 0.055 C) + 0.016 M, including in portal views. Keep ACES exposure at 0.64 + 0.36 D + 0.045 M before lightning.
 
-Use warm low sunlight fading toward neutral daylight, with softer direct light under clouds. Fade the directional light to zero at the Sun/Moon handoff and cap direct moonlight at 0.29. Keep Holly Lane’s amber glow local to the storefront, windows and decorations. Feather its night fog between 30 and 46 m without a village-wide light override. Check shadows in clear daylight, overcast, blue hour and moonlight, including the approach to the café.
+For solar altitude S and lunar altitude L in degrees, use independent directional lights in every preset and portal view. Multiply each intensity by smoothstep from 0° to 6° of its own altitude. Sunlight uses (0.52 + 1.96 × max(0, sin S)) × (1 − 0.82 C), blending #ff924c to #fff2dc from 1° to 22°. Moonlight uses #b8cef7 at 0.12 × max(0, sin L) × illuminated fraction × (1 − 0.75 C). Only indirect lunar fill M includes the twilight factor smoothstep(0°, 7°, −S) in addition to lunar sine, illumination and cloud attenuation.
+
+Use the brighter direct source for the single PCF shadow map. Both lights target the same texel-snapped player X/Z at player Y from 140 m away. Use ephemeris azimuth and altitude, raising only the shadow caster to at least 6° to bound shadow length. Portal previews use both lights without shadows.
+
+Keep Holly Lane’s amber glow local to the storefront, windows and decorations. Feather its night fog between 30 and 46 m without a village-wide light override. Check shadows in clear daylight, overcast, blue hour and moonlight, including the approach to the café.
 
 ### Night, stars, clouds, weather
 
@@ -1076,7 +1080,7 @@ The rebuild is complete only when all of the following are true:
 1. First load shows a finished glass HUD and a visible starter island around the player, in third person, Building Mode, jump map expanded.
 2. The saved default world id remains `starter-island` after process restart.
 3. The player and Quest headset stand on terrain at spawn and after teleport.
-4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights. Verify that changing time repositions both discs immediately, thicker clouds obscure them, and walking does not shift their apparent directions.
+4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights. Verify on Middle-earth and Starter Island that both bodies light the scene when visible together, shadows point away from the brighter body at valley and mountain elevations, changing time repositions both discs immediately, thicker clouds obscure them, and walking does not shift their apparent directions.
 5. Quest controllers appear as controller models, with no covering boxes.
 6. Left stick walks in the pushed direction relative to gaze. Right stick snap-turns. Hold right A to aim a farther arc by tilting up; release to land on the ground.
 7. Left Y opens a stationary scene-parented menu three metres ahead, facing the eyes at opening, showing the live version and selectable with the right laser and trigger, including Exit VR. Check visitor equipment and Grid Snap, denied visitor Undo with visible feedback, and builder Place on terrain after closing the menu.
@@ -1098,4 +1102,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.5`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.6`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

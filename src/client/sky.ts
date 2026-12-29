@@ -1,12 +1,39 @@
 import { Lightning } from "./lightning.ts";
 import * as THREE from "three";
 import {
+  type atmosphereSnapshot,
   blendedCover,
   skyFrame,
   type AtmosphereState,
   type WeatherState,
 } from "../shared/atmosphere.ts";
 import { createDome } from "./skyDome.ts";
+import { bodyDirection } from "../shared/ephemeris.ts";
+
+const middaySun = new THREE.Color(0xfff2dc);
+type Lighting = Pick<ReturnType<typeof atmosphereSnapshot>,
+  "sunAltitude" | "sunAzimuth" | "moonAltitude" | "moonAzimuth" | "sunlight" | "moonlight">;
+
+export function applyCelestialLights(key: THREE.DirectionalLight, fill: THREE.DirectionalLight, sky: Lighting, lightning = 0) {
+  // Swap roles without moving the shadow map between Three.js lights.
+  const solar = sky.sunlight >= sky.moonlight ? key : fill;
+  const lunar = solar === key ? fill : key;
+  solar.intensity = sky.sunlight;
+  lunar.intensity = sky.moonlight;
+  solar.color.set(0xff924c).lerp(middaySun, THREE.MathUtils.smoothstep(sky.sunAltitude, 1, 22));
+  lunar.color.set(0xb8cef7);
+  key.intensity += lightning * 1.4;
+  key.castShadow = key.intensity > 0;
+  fill.castShadow = false;
+  aimLight(solar, sky.sunAltitude, sky.sunAzimuth);
+  aimLight(lunar, sky.moonAltitude, sky.moonAzimuth);
+}
+
+function aimLight(light: THREE.DirectionalLight, altitude: number, azimuth: number) {
+  // Limit grazing shadows to roughly 9.5 times the caster height.
+  const toward = bodyDirection(light.castShadow ? Math.max(6, altitude) : altitude, azimuth);
+  light.position.copy(light.target.position).addScaledVector(toward, 140);
+}
 
 export interface SkyRig {
   dome: ReturnType<typeof createDome>["dome"];

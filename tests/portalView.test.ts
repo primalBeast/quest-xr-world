@@ -94,7 +94,7 @@ it("builds and updates both destination scenes without changing the active libra
   const render=vi.fn(), trees=vi.fn(), model=vi.fn(()=>new T.Group());
   const renderer={xr:{enabled:true,isPresenting:true},getRenderTarget:()=>null,
     setRenderTarget:vi.fn(),render} as unknown as T.WebGLRenderer;
-  const assets={sky:new T.Mesh(),sun:new T.DirectionalLight(),hemi:new T.HemisphereLight(),
+  const assets={sky:new T.Mesh(),keyLight:new T.DirectionalLight(),fillLight:new T.DirectionalLight(),hemi:new T.HemisphereLight(),
     terrain:new T.MeshBasicMaterial(),water:new T.MeshBasicMaterial(),model,trees};
   vi.stubGlobal("document",{createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})});
   try {
