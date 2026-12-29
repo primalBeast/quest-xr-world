@@ -1,3 +1,5 @@
+import { SHIRE_HOBBITS } from "../src/shared/shireHobbits.ts";
+import { ShireHobbits } from "../src/client/shireHobbits.ts";
 import { nightGlow, ShireLighting } from "../src/client/shireLighting.ts";
 import { ShireLawn } from "../src/client/shireLawn.ts";
 import { collapseField } from "../src/client/debris.ts";
@@ -30,7 +32,9 @@ it("installs the Shire once, preserves destruction and keeps Starter Island isol
   lib.migrate();
   const starter=lib.preview("starter-island");
   const state=world.getState();
-  expect(state.objects.filter(o=>o.templateId.startsWith("shire-"))).toHaveLength(buildings.length+scenerySites.length);
+  const residents=state.objects.filter(o=>o.templateId==="shire-hobbit");
+  expect(residents).toHaveLength(26);
+  expect(state.objects.filter(o=>o.templateId.startsWith("shire-") && o.templateId!=="shire-hobbit")).toHaveLength(buildings.length+scenerySites.length);
   for(const b of buildings){
     const o=world.objects.get(b.id)!;
     expect(world.templates.get(o.templateId)?.lod).toHaveLength(3);
@@ -142,6 +146,15 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
   scene.add(village,terrain.group,new T.Mesh(buildHydrology(data.water).geometry),ocean);
   const lighting=new ShireLighting();
   village.add(lighting.group);
+  const residents=new ShireHobbits();
+  const objects=world.getState().objects;
+  for(const o of objects.filter(o=>o.templateId==="shire-hobbit"))
+    expect(motion.active(o,spawn)).toBe(Math.hypot(o.position.x-x,o.position.z-z)<=72);
+  const anchor=objects.find(o=>o.templateId==="shire-hobbit")!;
+  expect(motion.active(anchor,{x:anchor.position.x+72,z:anchor.position.z})).toBe(true);
+  expect(motion.active(anchor,{x:anchor.position.x+72.01,z:anchor.position.z})).toBe(false);
+  village.add(residents.group);
+  const ground=(x:number,z:number)=>data.grid.elevation(x,z);
   const forward=camera.getWorldDirection(new T.Vector3());
   for(const sun of [25,-15]){
     lighting.update(village.children,camera.position,forward,1,nightGlow(sun),{x:0,z:0},(x,z)=>data.grid.elevation(x,z));
@@ -152,13 +165,45 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
       expect(lighting.lights.every(l=>l.intensity>0)).toBe(true);
       expect(village.children.find(r=>r.userData.objectId==="shire-bag-gate-left")?.userData.shirePanes).toHaveLength(1);
     }
-    const metrics={village:measureView(village,camera),landscapeAndVillage:measureView(scene,camera)};
-    console.log("Shire spawn",sun,metrics);
-    for(const key of ["village","landscapeAndVillage"] as const){
-      expect(metrics[key].triangles).toBeGreaterThan(10000);
-      expect(metrics[key].triangles).toBeLessThanOrEqual(SHIRE_BUDGET[key].triangles);
-      expect(metrics[key].calls).toBeLessThanOrEqual(SHIRE_BUDGET[key].calls);
+    // Cold arrivals start at the saved anchors even after dark.
+    residents.sync(objects);
+    const tick=()=>residents.update(.1,sun,camera.position,ground,camera,{x:0,z:0});
+    const measure=()=>({
+      hobbits:measureView(residents.group,camera),
+      village:measureView(village,camera),
+      landscapeAndVillage:measureView(scene,camera)
+    });
+    tick();
+    const arrival=measure();
+    expect(arrival.hobbits.calls).toBeGreaterThan(0);
+    // Only residents move in this fixed camera and lighting setup. Count their
+    // independent maxima without traversing the entire landscape every frame.
+    const peak={...arrival.hobbits};
+    for(let i=0;i<(sun>0?1200:2600);i++){
+      tick();
+      const m=measureView(residents.group,camera);
+      peak.calls=Math.max(peak.calls,m.calls);
+      peak.triangles=Math.max(peak.triangles,m.triangles);
     }
+    console.log("Shire spawn",sun,arrival,"resident maxima",peak);
+    expect(peak.triangles).toBeLessThanOrEqual(45000);
+    expect(peak.calls).toBeLessThanOrEqual(25);
+    for(const key of ["village","landscapeAndVillage"] as const){
+      expect(arrival[key].triangles).toBeGreaterThan(10000);
+      for(const unit of ["triangles","calls"] as const){
+        const fixed=arrival[key][unit]-arrival.hobbits[unit];
+        expect(fixed+peak[unit]).toBeLessThanOrEqual(SHIRE_BUDGET[key][unit]);
+      }
+    }
+    if(sun<0){
+      const settled=measure();
+      console.log("Shire after nightfall",settled);
+      expect(settled.hobbits.calls).toBe(0); // Inn is behind the arrival camera.
+      camera.lookAt(SHIRE_X+inn.x,inn.y+1,SHIRE_Z+inn.z+7);
+      tick();
+      expect(measureView(residents.group,camera).calls).toBe(4);
+    }
+    residents.sync([]);
   }
 },15000);
 
@@ -406,4 +451,35 @@ it("reuses nearby shadowless lamps, follows moved sources and extinguishes at da
   expect(lights.every(l=>l.intensity===0)).toBe(true);
   expect(lighting.group.visible).toBe(false);
   expect(lamps[0].userData.shirePanes[0].material.emissiveIntensity).toBeLessThan(.1);
+});
+
+it("persists a single roster across catalog upgrade and reopen without touching Starter Island",async()=>{
+  installIsland(await loadIsland(name=>readFile("public"+islandFolder+name)));
+  const source=createMemoryStore(),lib=new WorldLibrary(source,openWorld(source));
+  lib.migrate();
+  const catalog=lib.exportCatalog();
+  const starter=catalog.worlds.find(w=>w.id==="starter-island")!;
+  const row=catalog.worlds.find(w=>w.id==="middle-earth")!;
+  // Reconstruct the last garden release, before the resident marker existed.
+  const old=lib.preview(row.id);
+  old.objects=old.objects.filter(o=>o.templateId!=="shire-hobbit" && o.id!==mill.id);
+  old.templates=old.templates.filter(t=>t.id!=="shire-hobbit");
+  old.landmarks=old.landmarks.filter(m=>m.id!=="shire-hobbits");
+  old.objects.find(o=>o.id===bag.id)!.position.x+=1.25;
+  row.payload=JSON.stringify(old);
+  const db=createMemoryStore(),upgrade=new WorldLibrary(db,openWorld(db));
+  upgrade.importCatalog(catalog);
+  const saved=upgrade.preview(row.id);
+  expect(saved.objects.filter(o=>o.templateId!=="shire-hobbit")).toEqual(old.objects);
+  const roster=saved.objects.filter(o=>o.templateId==="shire-hobbit");
+  expect(roster).toHaveLength(26);
+  SHIRE_HOBBITS.forEach(({id,name,seed},i)=>{
+    expect(roster[i]).toMatchObject({id:"shire-"+id,name,props:{hobbitIndex:i,hobbitSeed:seed}});
+  });
+  const world=openWorld(db),reopened=new WorldLibrary(db,world);
+  reopened.migrate();
+  reopened.migrate();
+  expect(reopened.preview(row.id)).toEqual(saved);
+  expect(world.getState().objects.filter(o=>o.templateId==="shire-hobbit")).toMatchObject(roster);
+  expect(reopened.exportCatalog().worlds.find(w=>w.id===starter.id)).toEqual(starter);
 });

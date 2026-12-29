@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.8**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.10**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.8`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.10`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.8"
+APP_VERSION = "0.6.10"
 SCHEMA_VERSION = 1
 ```
 
@@ -288,9 +288,23 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Verify Bag End’s terraced beds, ruffled cabbages, fluted pumpkins and bean teepees in dark dirt with timber edging. Use weathered wood on pointed pickets, pitched mailboxes, curved barrel staves and furniture. Pin the swaying laundry to the rope. Keep iron lantern cages separate from the glass instances tagged `userData.shireEmissive = "lantern"`.
 - Use `nightGlow(S) = 1 − smoothstep(−4°, 6°, S)` for emissive glass, warm halos and spill. Preserve pane centres before merging. Check Bag End’s gate, every round doorway, the inn porch, mill yard and both bridge approaches. Use deterministic position and time for gentle flame flicker. Keep one instanced draw for terrain and facade patches and one for billboards. Resample terrain after edits.
 - Reuse eight shadowless #ffb46b point lights with inverse-square decay and 23 m range. Rank nearby sources with a forward preference every 0.2 s or after 1 m of camera travel. Follow moved objects, drop destroyed sources and switch off at full daylight. Keep the 72 m physics focus unchanged.
-- Enforce `SHIRE_BUDGET` in the automated spawn test with a square 90° single-eye colour pass. Test day and night, including lawn instances, light pools and halos in the village count. Limit village submissions to 140,000 triangles and 130 calls, and village plus terrain, ocean and inland water to 280,000 triangles and 240 calls. Exclude sky, HUD, shadows and the second eye from this deterministic check. Check the 72–90 Hz goal separately on Quest 3.
+- Enforce `SHIRE_BUDGET` in the automated spawn test with a square 90° single-eye colour pass. Test day and night, including residents, lawn instances, light pools and halos in the village count. Limit village submissions to 140,000 triangles and 132 calls, and village plus terrain, ocean and inland water to 280,000 triangles and 241 calls. Exclude sky, HUD, shadows and the second eye from this deterministic check. Check the 72–90 Hz goal separately on Quest 3.
 - Batch procedural masonry, plaster, timber, turf, glazing, metal and thatch by finish and instance breakable supports. Cache near, middle and far models at 32, 95 and 360 m cutoffs. Animate the wheel at 0.29 rad/s and drift smoke near chimneys. Keep the pass exterior-only.
 - Trace all lane and doorstep splines for dry footing and grades below 0.62 m/m, including the spur ending at the dry mill loading yard. Verify the green paneled door, gate and bench at Bag End, all six door colours along the lanes, flat water beneath the rotating paddles and an uninterrupted walk across both arches to the inn. Destroy the bridge and check loss of deck support, then round-trip via Starter Island and check that damage persists and no Shire objects or templates appeared there.
+
+### Shire residents
+
+- Seed the `shire-hobbit` template and 26 world objects `shire-hobbit-0` through `shire-hobbit-25` only on the Middle-earth Shire bake. Store the profile name, grounded anchor, starter flag, hobbitIndex and hobbitSeed. Use the independent `shire-hobbits` landmark, skip existing and transferred IDs, and defer installation if the 128-template or 4,000-object cap would be exceeded. Verify that reopening a pre-resident Shire save preserves prior deletions and never duplicates or replaces residents. Preserve roster order, unique names, integer seeds and distinct physical appearances. Store local favourite spots in metres. Resolve homes against the twelve holes, Bag End, mill or inn and gardener assignments against existing `vegetables` or `flowers` sites.
+- Build a +Z-facing rig from each profile with `createHobbitRig`. Share a 20-bone skeleton across three indexed skinned bodies and share vertex-tinted 512 px material atlases across residents. Keep headless creation independent of canvas. Release per-rig geometry, skeleton and label resources on disposal and the shared material after the last rig.
+- At the closest tier, shape the jaw, cheeks, nose, nostrils and eye sockets with warm vertex shading. Use a curved lid and brow strip with an iris tile and blink morph. Layer twisted curls, taper lapels, add pocket welts and shade pleats. Use shared albedo, bump and surface maps for woven cloth, leather, foot hair and polished brass without additional submissions.
+- Place vegetable gardeners on local +Z facing inward, beyond the 0.91 m rail by 0.78 times standing height plus 0.055 m. At right flower borders use local (−2.11, +0.92) m facing diagonally inward through the open path end to avoid the pickets. Approach from the lane, bound avoidance and recoil at work, and turn before pushing the barrow parallel to the rail or down the flower path. Resolve old rear anchors in the client without rewriting saved coordinates. Sample all seven gardeners at 0.1 s intervals over 40 s and verify skinned bodies and tools clear the border during weeding, digging, watering and barrow work.
+- Select tiers at 15 and 45 m and cull beyond 120 m in the client. Verify 2,200–3,500, 600–900 and 150–250 triangles respectively. Allow one body submission plus a close prop and label. Measure the resident group separately at shireArrival with the square 90° camera. Allow at most 45,000 additional triangles and 25 calls. Check cold arrivals at +25° and −15° and sample every 0.1 s for 120 s by day and 260 s at night. Verify four visible residents when looking back toward the inn after nightfall. Keep the full production directory under 48 MB including source maps (50 MB hard limit).
+- Pass player distance to `updateNameplate` for a hidden initial label that fades between 5.5 and 7 m. Drive upper lids with `setBlink`, attach tools to hand sockets and sample `smokePuff()` for the visible pipe bowl’s world position. Allow up to two temporary smoke sprites per nearby pipe. Dispose the animator before the rig.
+- Call `HobbitAnimator(rig, profile, blendSeconds)` with `new` and update every frame in seconds. Sample poses every frame, at 18 Hz or at 8 Hz by tier. Integrate ground distance even on skipped frames. Move the root separately along +Z at the supplied speed. Verify fixed stance feet on level ground for walk and wheelbarrow with a stride of half the standing height.
+- Verify finite poses for idle, walk, dig, weed, water, wheelbarrow, smoke, chat, wave and stumble. Blend from the displayed pose over 0.3 seconds by default. Support normalized stumble progress or a three-second recovery. Check seeded blinks, smooth world or local gaze limited to 55° yaw and 25° pitch, and rising pipe smoke.
+- In `ShireHobbits`, sync a single live root per resident outside generic props and settling. Preserve walking progress during ordinary refreshes. Route on sampled lane and footpath splines with A*, using the terrain sampler, porch and intact arched deck for support. Cull against desktop or both XR frusta and suspend simulation beyond 120 m.
+- Above 6° solar altitude, cycle gardening tasks, sit and smoke at benches, walk and pause for paired conversations. From 6° through −6° gather 17 guests at the inn while others return home. Below −6° verify that 22 fade away at their doors, four remain near the lanterns and everyone returns at daylight.
+- Test head tracking within 8 m, front-facing waves within 5.5 m with a 16 s cooldown and avoidance within 2.2 m. Desktop and XR grabs, impacts, bumps and explosions use live poses. Keep movement and reactions client-local. Return a physical impulse with full health, no fire, destruction or debris for every force kind. Recover over 2.5 seconds and resume the schedule. Run `tests/shireHobbitLife.test.ts` alongside the rig and animator tests.
 
 ### Stable world identity
 
@@ -1121,4 +1135,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.8`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.10`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

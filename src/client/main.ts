@@ -1,3 +1,5 @@
+import { ShireHobbits } from "./shireHobbits.ts";
+import { HOBBIT_TEMPLATE_ID } from "../shared/shireHobbits.ts";
 import { nightGlow, ShireLighting } from "./shireLighting.ts";
 import { ShireLawn } from "./shireLawn.ts";
 import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
@@ -209,8 +211,9 @@ let shireLawn:ShireLawn|undefined;
 let lawnDirty=true;
 const shireBatches=new ShireBatches();
 const shireLighting=new ShireLighting();
-let glow=0;
-scene.add(shireBatches.group,shireLighting.group);
+const hobbits=new ShireHobbits();
+let glow=0,sunAltitude=45;
+scene.add(shireBatches.group,shireLighting.group,hobbits.group);
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
 ocean.rotation.x = -Math.PI / 2;
@@ -384,7 +387,7 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   if (!template && object.templateId !== "custom_composite") return null;
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
-  if (villageOnly(object) || object.props.destroyed === true) return null;
+  if (object.templateId===HOBBIT_TEMPLATE_ID || villageOnly(object) || object.props.destroyed === true) return null;
   const kind=sceneryKind(object.templateId);
   const mesh=kind?sceneryRoot(kind):propModel(object,template,lod);
   const isNew = !knownObjects.has(object.id);
@@ -420,7 +423,8 @@ function propModel(object:WorldObject,template:WorldState["templates"][number]|u
 }
 
 function hotSyncObjects(next: WorldState) {
-  const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => !o.props.destroyed && !villageOnly(o)));
+  hobbits.sync(next.objects,next.worldId);
+  const diff = diffWorldObjects(sceneViews(), next.objects.filter(o => o.templateId!==HOBBIT_TEMPLATE_ID && !o.props.destroyed && !villageOnly(o)));
   for (const id of diff.removed) {
     const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
     dropAlienBody(id);
@@ -678,7 +682,8 @@ function applyEnvironment(lightning = 0) {
   const shire=onIsland() && island?.grid.shire
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-shireArrival.x,player.z-shireArrival.z),102,158) : 0;
   hemi.intensity = snap.ambient+shire*snap.daylight*1.18;
-  glow=nightGlow(snap.sunAltitude);
+  sunAltitude=snap.sunAltitude;
+  glow=nightGlow(sunAltitude);
   hemi.color.set(0x819cd4).lerp(skyFill,snap.daylight).lerp(cloudFill,snap.cloudCover*.6*snap.daylight);
   hemi.groundColor.set(0x282c40).lerp(earthBounce,snap.daylight);
   // Combine starlight with the existing hemisphere in linear light, even at new moon.
@@ -776,6 +781,7 @@ function selectObject(id: string | null) {
 
 function rebuildObjects() {
   if (!state) return;
+  hobbits.sync(state.objects,state.worldId);
   objectGroup.clear();
   for (const object of state.objects) {
     const mesh = makeObjectMesh(object);
@@ -1205,7 +1211,7 @@ function tickBodies(dt: number, time: number) {
   if (!state) return;
   for (const object of state.objects) {
     const { id, templateId, position, rotation } = object;
-    if (!motion.active(object, player)) continue;
+    if (templateId===HOBBIT_TEMPLATE_ID || !motion.active(object, player)) continue;
     if (heldId === id || xrSystem.manipulating(id)) continue;
     if (object.props.destroyed || restingOn.has(id)) {
       motion.stop(id);
@@ -1271,6 +1277,7 @@ function wakeResting(dt: number) {
 
 async function applyInteract(objectId: string, kind: ForceKind, force: number, direction?: {x:number;y:number;z:number}, impact?: THREE.Vector3, crusherId?: string) {
   const worldId=state?.worldId;
+  if(hobbits.hit(objectId,{kind,force,direction:direction??{x:-Math.sin(player.yaw),y:.25,z:-Math.cos(player.yaw)}}))return;
   if (kind==="torch" && burns.get(objectId)?.until) return;
   if (kind==="crush") {
     const crusher = state?.objects.find((object) => object.id === crusherId);
@@ -1328,7 +1335,10 @@ function nearestInteractable(): string | null {
   let best: { id: string; d: number } | null = null;
   for (const object of state.objects) {
     if (object.props.destroyed === true) continue;
-    const d = Math.hypot(object.position.x - player.x, object.position.z - player.z);
+    const live=hobbits.root(object.id);
+    if(live && !live.visible)continue;
+    const d = live?Math.hypot(live.position.x+origin.x-player.x,live.position.z+origin.z-player.z)
+      :Math.hypot(object.position.x - player.x, object.position.z - player.z);
     if (d < 4.5 && (!best || d < best.d)) best = { id: object.id, d };
   }
   return best?.id ?? null;
@@ -1339,7 +1349,7 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children], true);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...hobbits.group.children, ...christmasGroup.children, ...vegGroup.children], true);
   const hit = hits.find(h=>targetId(h));
   if(interact!=="grab" && interact!=="throw" && collapse.targets.length){
     const shard=raycaster.intersectObjects(collapse.targets,false)[0];
@@ -1665,7 +1675,7 @@ function pick(event: PointerEvent) {
   raycaster.setFromCamera(pointer, camera);
   if(mode==="building" && tool==="place") return raycaster.intersectObjects(terrainGroup.children,true)[0] ?? null;
   const signs = tool === "select" ? arcade.children.filter(c=>c.userData.objectId) : [];
-  const hits = raycaster.intersectObjects([...objectGroup.children, ...christmasGroup.children, ...vegGroup.children, ...signs, ...terrainGroup.children], true);
+  const hits = raycaster.intersectObjects([...objectGroup.children, ...hobbits.group.children, ...christmasGroup.children, ...vegGroup.children, ...signs, ...terrainGroup.children], true);
   return hits[0] ?? null;
 }
 
@@ -2202,6 +2212,7 @@ function setHeadlamp(on: boolean) {
 }
 
 const lampPosition=new THREE.Vector3(),lampDirection=new THREE.Vector3();
+const avatarHead=new THREE.Vector3();
 function updateViewPose() {
   const position = lampPosition;
   const direction = lampDirection;
@@ -2888,7 +2899,7 @@ window.visualViewport?.addEventListener("resize", resizeRenderer);
 new ResizeObserver(resizeRenderer).observe(document.documentElement);
 resizeRenderer();
 
-const interactionGroups=[christmasGroup,vegGroup];
+const interactionGroups=[christmasGroup,vegGroup,hobbits.group];
 function localTerrain(x:number,z:number){return meshHeightAt(x+origin.x,z+origin.z);}
 const xrSystem = createXrSystem({
   debris:collapse,
@@ -2983,6 +2994,7 @@ const xrSystem = createXrSystem({
   explode: async (point,direct) => {
     if (!state) return;
     const worldId=state.worldId;
+    hobbits.explode(point,direct,origin);
     const instances=new Set<string>();
     for (const child of vegGroup.children) {
       for (const id of child.userData.ids ?? []) {
@@ -3014,6 +3026,8 @@ const xrSystem = createXrSystem({
     return true;
   },
   rotationFor: id => {
+    const live=hobbits.root(id);
+    if(live)return live.quaternion.clone();
     const q = state?.objects.find(o => o.id === id)?.rotation;
     return q ? new THREE.Quaternion(q.x,q.y,q.z,q.w) : new THREE.Quaternion();
   },
@@ -3023,6 +3037,7 @@ const xrSystem = createXrSystem({
   wireframeOn: () => wireframeOn(),
   toggleWireframe: () => setWireframeView(!wireframeOn()),
   commitMove: async (id,position,q,supported=false,supportId="", speed=0) => {
+    if(hobbits.root(id))return;
     const landed = state?.objects.find((object) => object.id === id);
     if (!supported && landed && state) {
       const mass = Number(landed.props.mass ?? 0);
@@ -3553,7 +3568,7 @@ renderer.setAnimationLoop((time) => {
     }
   }
   if (heldId) {
-    const held = objectGroup.children.find((child) => child.userData.objectId === heldId);
+    const held = hobbits.root(heldId) ?? objectGroup.children.find((child) => child.userData.objectId === heldId);
     if (held) {
       held.matrixAutoUpdate = true;
       held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
@@ -3592,6 +3607,9 @@ renderer.setAnimationLoop((time) => {
   syncFireAudio(time);
   tickTransporters(performance.now(), scene);
   updateViewPose();
+  const residentEye=renderer.xr.isPresenting?lampPosition:avatarHead.set(player.x-origin.x,player.y+1.62,player.z-origin.z);
+  hobbits.update(dt,sunAltitude,residentEye,meshHeightAt,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
+    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig);
   shireLighting.update(objectGroup.children,lampPosition,lampDirection,clock,glow,origin,meshHeightAt,terrainChanged);
   updateHeadlamp();
   drawPortal(clock);

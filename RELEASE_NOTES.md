@@ -1,3 +1,16 @@
+## v0.6.10 — 2026-12-29
+
+- Gardeners work on the lane side of vegetable beds and at the open ends of flower borders. They turn before pushing a wheelbarrow and keep clear of the crops while kneeling. Existing saved anchors stay intact.
+- Refined close-up cheeks, eyes, brows, noses, curls and foot hair. Added pocket welts, richer fabric and leather grain, shaded skirt folds and polished buttons using the shared material.
+- Daytime spawn uses 9,378 resident triangles and 15 calls. Sampled resident peaks were 12,410 triangles and 18 calls by day and 16,336 triangles and 16 calls at night.
+
+## v0.6.9 — 2026-12-29
+
+- Meet 26 named Shire Hobbits with distinct seeded appearances. Existing Middle-earth saves gain them once, preserving edits and deletions.
+- Ten blended animations bring garden work, pipe smoking, lane walks and conversations to life. Seventeen residents gather at the Green Dragon at dusk. Four stay by the lanterns overnight.
+- Residents look up, wave and step aside. Bumps, grabs and blasts cause a brief stumble and recovery without damage or debris.
+- Quest 3 uses three detail levels, switching at 15 and 45 m and culling beyond 120 m. In the single-eye spawn test, residents peaked at 12,190 triangles and 18 calls by day, 16,058 and 16 at night. Village and combined limits rise to 132 and 241 calls with unchanged triangle limits.
+
 ## v0.6.8 — 2026-12-28
 
 - Eleven photographic CC0 material sets bring out the grain of painted doors, weathered timber, thatch, slate and bridge masonry. Wheel tracks follow the winding lanes and the mill wheel throws spray.
