@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.7**
+Current version: **0.6.8**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -12,11 +12,15 @@ Save and Load sit on the VR menu and the desktop builder panel. Save stores the 
 
 Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
 
-Choose **Worlds → The Shire** or **Y → Worlds → The Shire** to return to the lane. Follow Bagshot Row past twelve round doors, then walk downhill through Party Field to the watermill. The mill lane ends at the dry loading yard. Cross the double-arch bridge to the Green Dragon Inn. The buildings are exteriors. The millpond supports wading and floating objects. Building damage persists in saves and destroying the bridge removes its walkable deck.
+Choose **Worlds → The Shire** or **Y → Worlds → The Shire** to return to the lane. Follow Bagshot Row past twelve round doors, then walk downhill through Party Field to the watermill. The mill lane ends at the dry loading yard. Cross the double-arch bridge to the Green Dragon Inn. The buildings are exteriors. Look for recessed painted doors under turf roofs, a thatched inn, a slate-roofed mill and mossy stone arches. The wheel ruts on the main lane lead across the bridge. See the [photographic texture credits](public/textures/shire/CREDITS.md). The millpond supports wading and floating objects. Building damage persists in saves and destroying the bridge removes its walkable deck.
 
-Look for the No Admittance sign at Bag End, raised kitchen gardens, apple orchards, flowering crabapples, washing lines and the reed beds beneath the willows. Lanterns brighten at dusk. Try Grab on a bench, wheelbarrow, mailbox, barrel or stack of crates. Strike a fence or garden bed to break it. Each section or bed has its own saved damage.
+Follow the grassy verge past the Party Tree’s spreading roots. Look for pink and white crabapple blossom, leafy hedges and washing stirring in the breeze. Willow fronds hang over the millpond reeds. At Bag End, look for the No Admittance sign, terraced flowers and timber beds with cabbages, pumpkins and climbing beans.
 
-Version 0.6.7 switches existing libraries to Middle-earth once and keeps Starter Island and your builds. Later owner world choices persist. Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
+Use the clock to visit at dusk. From Shire Lane, watch windows light up across the hillside. Follow the flickering lanterns to Bag End’s gate or cross the bridge to the Green Dragon. Nearby lamps light the stonework, fences and paths. Across the pond, look for the glow around the watermill windows.
+
+Try Grab on a bench, wheelbarrow, mailbox, barrel or stack of crates. Strike a fence or garden bed to break it. Each section or bed has its own saved damage.
+
+The first Shire upgrade switches existing libraries to Middle-earth once and keeps Starter Island and your builds. Later owner world choices persist. Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
 
 Lower terrain under a prop or remove its support to watch it settle. Throw a crate from dry land into a river or lake to see it float. Heavy rocks sink.
 
@@ -47,7 +51,7 @@ The buildings, trees, fence sections and lamps are movable and destructible. Loo
 
 ## Sky and weather
 
-Island shadows take their colour from the sky, with a softer contrast under clouds. Indirect light fades at dusk, leaving the Moon, windows, fires and lanterns to light the scene. Try Christmas Café Island at blue hour to see the warm light along Holly Lane.
+Island shadows take their colour from the sky, with a softer contrast under clouds. At night, stronger moonlight and a soft blue sky glow keep paths visible even under a crescent Moon on Starter Island and in the other worlds. Try Christmas Café Island at blue hour to see the warm light along Holly Lane.
 
 Use the clock and weather controls to see the Sun warm near the horizon, clouds drift across the Moon and stars, and lightning illuminate storm clouds. The Moon follows the current phase for London, Ontario. Across all worlds on desktop, mobile and VR, the Sun spans about 1.15° and the Moon spans about 1.60°. Each lights the world from its own direction while above the horizon. A high full Moon gives the strongest cool moonlight. Clouds dim both lights, and shadows point away from the brighter body.
 

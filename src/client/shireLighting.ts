@@ -1,0 +1,177 @@
+import * as T from "three";
+
+export function nightGlow(sunAltitudeDeg:number){
+  return 1-T.MathUtils.smoothstep(sunAltitudeDeg,-4,6);
+}
+
+type Pane={x:number,y:number,z:number,nx:number,nz:number};
+type Source={position:T.Vector3,normal:T.Vector3,flame:boolean,phase:number,score:number};
+type Height=(x:number,z:number)=>number;
+const capacity=256;
+
+function glowBatch(halo:boolean){
+  const geometry=halo?new T.PlaneGeometry():new T.PlaneGeometry(1,1,2,2);
+  if(!halo)for(let i=0;i<3;i++)
+    geometry.setAttribute("row"+i,new T.InstancedBufferAttribute(new Float32Array(capacity*2*3),3));
+  const material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    polygonOffset:!halo,polygonOffsetFactor:-1,polygonOffsetUnits:-2,
+    uniforms:{glow:{value:0},time:{value:0}},
+    vertexShader:`
+      varying vec2 delta;
+      varying float power;
+      uniform float time;
+      ${halo?"":"attribute vec3 row0,row1,row2;"}
+      void main(){
+        delta=uv*2.-1.;
+        power=instanceColor.r;
+        float phase=instanceColor.g;
+        float flicker=1.+instanceColor.b*(.045*sin(time*5.1+phase)+.025*sin(time*8.7+phase*2.3));
+        power*=flicker;
+        ${halo?`
+          vec4 p=modelViewMatrix*instanceMatrix[3];
+          p.xy+=position.xy*instanceMatrix[0].x*flicker;
+          p.z+=.12;
+        `:`
+          vec4 world=instanceMatrix*vec4(position,1.);
+          // Each indexed quad grid follows nine terrain heights. Wall patches use zero offsets.
+          world.y+=mat3(row0,row1,row2)[gl_VertexID/3][gl_VertexID%3];
+          vec4 p=modelViewMatrix*world;
+        `}
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      varying vec2 delta;
+      varying float power;
+      uniform float glow;
+      void main(){
+        float falloff=max(0.,1.-length(delta));
+        gl_FragColor=vec4(1.,.54,.21,glow*power*falloff*falloff*falloff);
+      }`
+  });
+  const mesh=new T.InstancedMesh(geometry,material,halo?capacity:capacity*2);
+  mesh.frustumCulled=false;
+  mesh.raycast=()=>{};
+  mesh.count=0;
+  return mesh;
+}
+
+export class ShireLighting {
+  readonly group=new T.Group();
+  readonly lights=Array.from({length:8},()=>new T.PointLight(0xffb46b,0,23,2));
+  readonly pools=glowBatch(false);
+  readonly halos=glowBatch(true);
+  private sources:Source[]=[];
+  private selected:Source[]=[];
+  private lastEye=new T.Vector3();
+  private nextSelection=0;
+  private origin=new T.Vector2();
+  private dirty=true;
+
+  constructor(){
+    this.group.add(...this.lights,this.pools,this.halos);
+    this.group.visible=false;
+  }
+
+  update(roots:T.Object3D[],eye:T.Vector3,forward:T.Vector3,time:number,glow:number,
+    origin:{x:number,z:number},height:Height,terrainDirty=false){
+    let count=0;
+    this.dirty ||= terrainDirty || origin.x!==this.origin.x || origin.z!==this.origin.y;
+    this.origin.set(origin.x,origin.z);
+    for(const root of roots){
+      const panes:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[]|undefined=root.userData.shirePanes;
+      if(!root.visible || !panes?.length)continue;
+      if(root.matrixAutoUpdate)root.updateMatrix();
+      for(const pane of panes){
+        const flame=pane.userData.shireEmissive==="lantern";
+        pane.material.emissive.set(flame?0xffa95c:0xffb46b);
+        pane.material.emissiveIntensity=.05+glow*(flame?3.6:2.35);
+        if(!glow)continue;
+        for(const local of pane.userData.sources as Pane[]){
+          if(count===capacity)break;
+          const source=this.sources[count]??={position:new T.Vector3(),normal:new T.Vector3(),phase:0,score:0,flame};
+          const {position:p,normal:n}=source;
+          const {x,y,z}=p;
+          p.copy(local).applyMatrix4(root.matrix);
+          n.set(local.nx,0,local.nz).transformDirection(root.matrix);
+          if(x!==p.x || y!==p.y || z!==p.z || source.flame!==flame)this.dirty=true;
+          source.flame=flame;
+          source.phase=((p.x+origin.x)*2.21+(p.z+origin.z)*3.71+p.y)%6.283;
+          count++;
+        }
+      }
+    }
+    this.dirty ||= count!==this.sources.length;
+    this.sources.length=count;
+    this.group.visible=count>0;
+    if(!count){
+      for(const light of this.lights)light.intensity=0;
+      return;
+    }
+    if(this.dirty || time>=this.nextSelection || eye.distanceToSquared(this.lastEye)>1){
+      this.nextSelection=time+.2;
+      this.lastEye.copy(eye);
+      const v=new T.Vector3();
+      for(const source of this.sources){
+        v.subVectors(source.position,eye);
+        source.score=v.lengthSq()*(v.dot(forward)<0?1.35:1);
+      }
+      this.selected=this.sources.slice().sort((a,b)=>a.score-b.score).slice(0,this.lights.length);
+    }
+    for(const [i,light] of this.lights.entries()){
+      const s=this.selected[i];
+      if(!s){light.intensity=0;continue;}
+      light.position.copy(s.position).addScaledVector(s.normal,.52);
+      const f=1+.045*Math.sin(time*5.1+s.phase)+.025*Math.sin(time*8.7+s.phase*2.3);
+      light.intensity=glow*(s.flame?32*f:10);
+    }
+    for(const batch of [this.halos,this.pools]){
+      batch.material.uniforms.glow.value=glow;
+      batch.material.uniforms.time.value=time;
+    }
+    if(this.dirty)this.rebuild(height);
+    this.dirty=false;
+  }
+
+  private rebuild(height:Height){
+    const {pools,halos,origin}=this;
+    const matrix=new T.Matrix4(),centre=new T.Vector3(),params=new T.Color();
+    pools.count=halos.count=0;
+    const rows=[0,1,2].map(i=>pools.geometry.getAttribute("row"+i) as T.InstancedBufferAttribute);
+    for(const {position:p,normal:n,flame,phase} of this.sources){
+      // Pack brightness, phase and flame flag into the instance colour attribute.
+      params.setRGB(flame?.67:.38,phase,+flame);
+      centre.copy(p).addScaledVector(n,.14);
+      const size=flame?2.8:3.1;
+      halos.setMatrixAt(halos.count,matrix.makeScale(size,size,size).setPosition(centre));
+      halos.setColorAt(halos.count++,params);
+
+      centre.copy(p).addScaledVector(n,1.18);
+      const width=flame?8:5;
+      const ground=height(centre.x+origin.x,centre.z+origin.y);
+      // A raised or carried lantern should not leave a pool far below it.
+      if(p.y-ground>5 || p.y<ground)continue;
+      centre.y=ground+.055;
+      matrix.makeScale(width,width,1).premultiply(new T.Matrix4().makeRotationX(-Math.PI/2)).setPosition(centre);
+      pools.setMatrixAt(pools.count,matrix);
+      for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+        const y=height(centre.x+origin.x+(i-1)*width/2,centre.z+origin.y+(j-1)*width/2);
+        rows[j].setComponent(pools.count,i,y-ground);
+      }
+      params.r=flame?.34:.21;
+      pools.setColorAt(pools.count++,params);
+      if(!flame){
+        matrix.makeScale(4,3.5,1).premultiply(new T.Matrix4().makeRotationY(Math.atan2(n.x,n.z)));
+        pools.setMatrixAt(pools.count,matrix.setPosition(centre.copy(p).addScaledVector(n,.035)));
+        for(const row of rows)row.setXYZ(pools.count,0,0,0);
+        params.r=.19;
+        pools.setColorAt(pools.count++,params);
+      }
+    }
+    for(const row of rows)row.needsUpdate=true;
+    for(const batch of [halos,pools]){
+      batch.instanceMatrix.needsUpdate=true;
+      if(batch.instanceColor)batch.instanceColor.needsUpdate=true;
+    }
+  }
+}

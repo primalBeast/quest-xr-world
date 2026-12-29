@@ -1,3 +1,10 @@
+## v0.6.8 — 2026-12-28
+
+- Eleven photographic CC0 material sets bring out the grain of painted doors, weathered timber, thatch, slate and bridge masonry. Wheel tracks follow the winding lanes and the mill wheel throws spray.
+- Wind stirs leafy tree crowns, hedges and washing lines. Look for wildflowers along the verges, terraced kitchen gardens at Bag End and hand-built fences, barrels and mailboxes.
+- Windows and lanterns brighten at dusk. Flickering lamps cast warm light over paths, doors and stonework, with soft halos visible across the millpond. Eight nearby lights share the work with instanced glow effects.
+- Stronger moonlight and cool starlight improve visibility in every world, including Starter Island. Saved placements, damage and world choices carry forward.
+
 ## v0.6.7 — 2026-12-28
 
 - Start on Shire Lane facing Bag End and the Party Tree on desktop, phone and Quest. The first upgrade opens Middle-earth and preserves Starter Island and user builds.

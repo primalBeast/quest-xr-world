@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.7**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.8**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.7`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.8`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.7"
+APP_VERSION = "0.6.8"
 SCHEMA_VERSION = 1
 ```
 
@@ -279,9 +279,16 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Add The Shire to Worlds on desktop and Quest. Use the same first-person lane view for the shortcut, spawn and landmark camera. Sample ground at (−6249, −2241), initially Y 20.082097920554283. Use yaw π − 0.31 and pitch 0.165 radians, widening the portrait field of view to at most 104°. In VR apply yaw to the rig and keep head tracking free. Preserve the fallback overlook on alternate bakes.
 - Migrate the active library once using `shire-0.6.7` in SQLite world metadata and the exported Postgres catalog. Save the previous world first and preserve Starter Island, edits and user objects. Reopen the saved selection on subsequent boots.
 - Seed Bag End, twelve varied smials, the Green Dragon, the watermill and double-arch bridge as 16 fixed building templates and objects, plus the hill oak and Party Tree. Keep the original `shire-field` marker for these placements. Upgrade surviving tree templates in place. Use `shire-gardens` for the second installation. Preserve moved, damaged and deleted objects, template isolation and schema 1. Use shared four-point structural hits, HP, debris and save/restore. Hold the bridge at water datum until destruction. Support walkers and dropped bodies across its 4 × 16 m footprint at local height `2.65 − 1.45 (z/8)²`.
+- Use eleven sets of cached Poly Haven WebP albedo (sRGB), normal and roughness (data) maps from `public/textures/shire` with repeat wrapping and 4× anisotropy. Use metre-scale UVs, share finishes per building tier, and skip image loading in Node. Blend grass and dirt normals, colour and roughness with the lane mask, using red for coverage and green for ruts. Respect terrain paint.
+- Verify recessed painted round doors of about 1.95 m (2.15 m at Bag End) after object scaling, curved retaining walls, turf eaves and brick stacks. Check the inn's thatch dormers and porch, the mill's slate roof and paddle spray at water level, and both rings of wedge-shaped bridge stones and bevelled parapet caps. Tag glass meshes with `userData.shireEmissive` set to `window` or `lantern`. Keep the four damageable supports independent of the static finish batches.
 - The full layout has 390 persistent objects. Count 16 buildings, 54 trees, 14 vegetable plots, 30 flowerbeds, 84 hedges, 66 reed beds and 126 props including the fences, gates and walls. Five lane splines and twelve doorstep paths use the terrain material. Preserve each bed, section and prop as a separate physics target with material-specific debris and portable items defined in `src/shared/shire.ts`.
-- Use `ShireBatches` to instance merged meshes by kind, finish and distance tier. Keep individual raycast surfaces in the object hierarchy. Animate wind on flexible vertices and use daylight to dim lantern glass. Use tree cutoffs of 37/104/290 m and garden and prop cutoffs of 19/54/112 m, with crossed cutouts at the last tier. Cull by frustum and distance.
-- Enforce `SHIRE_BUDGET` in the automated spawn test with a square 90° single-eye colour pass. Limit village submissions to 95,000 triangles and 105 calls, and village plus terrain, ocean and inland water to 240,000 triangles and 220 calls. Exclude sky, HUD, shadows and the second eye from this deterministic check. Check the 72–90 Hz goal separately on Quest 3.
+- Use `ShireBatches` to instance merged meshes by kind, finish and distance tier. Keep individual raycast surfaces in the object hierarchy. Animate wind on flexible vertices and use daylight to dim lantern glass. Use tree cutoffs of 37/104/290 m and garden and prop cutoffs of 19/54/112 m, with simplified branches and leaf cards for distant trees and crossed cutouts for distant static props. Cull by frustum and distance.
+- Use tapered, forked bark tubes and a shared procedural 2048 × 1536 sheet of twelve 512 px botanical cutouts. Check beneath the Party Tree for open spaces between heavy boughs and verify that no solid crown appears at any tier. Keep the hedge branches recessed. Check pink and white blossom, narrow hanging willow leaves, wind movement, and layered foxgloves, lupines, daisies, hollyhocks and lavender at the fences and smials.
+- Draw nearby lawn tufts in one instanced batch on the Shire bake. Jitter crossed cards on a half-metre grid around the viewer, skip lanes and submerged terrain, fade from 7 to 22 m and refresh ground samples after sculpting. Keep this ground cover out of the saved object list.
+- Verify Bag End’s terraced beds, ruffled cabbages, fluted pumpkins and bean teepees in dark dirt with timber edging. Use weathered wood on pointed pickets, pitched mailboxes, curved barrel staves and furniture. Pin the swaying laundry to the rope. Keep iron lantern cages separate from the glass instances tagged `userData.shireEmissive = "lantern"`.
+- Use `nightGlow(S) = 1 − smoothstep(−4°, 6°, S)` for emissive glass, warm halos and spill. Preserve pane centres before merging. Check Bag End’s gate, every round doorway, the inn porch, mill yard and both bridge approaches. Use deterministic position and time for gentle flame flicker. Keep one instanced draw for terrain and facade patches and one for billboards. Resample terrain after edits.
+- Reuse eight shadowless #ffb46b point lights with inverse-square decay and 23 m range. Rank nearby sources with a forward preference every 0.2 s or after 1 m of camera travel. Follow moved objects, drop destroyed sources and switch off at full daylight. Keep the 72 m physics focus unchanged.
+- Enforce `SHIRE_BUDGET` in the automated spawn test with a square 90° single-eye colour pass. Test day and night, including lawn instances, light pools and halos in the village count. Limit village submissions to 140,000 triangles and 130 calls, and village plus terrain, ocean and inland water to 280,000 triangles and 240 calls. Exclude sky, HUD, shadows and the second eye from this deterministic check. Check the 72–90 Hz goal separately on Quest 3.
 - Batch procedural masonry, plaster, timber, turf, glazing, metal and thatch by finish and instance breakable supports. Cache near, middle and far models at 32, 95 and 360 m cutoffs. Animate the wheel at 0.29 rad/s and drift smoke near chimneys. Keep the pass exterior-only.
 - Trace all lane and doorstep splines for dry footing and grades below 0.62 m/m, including the spur ending at the dry mill loading yard. Verify the green paneled door, gate and bench at Bag End, all six door colours along the lanes, flat water beneath the rotating paddles and an uninterrupted walk across both arches to the inn. Destroy the bridge and check loss of deck support, then round-trip via Starter Island and check that damage persists and no Shire objects or templates appeared there.
 
@@ -443,9 +450,9 @@ Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized di
 
 ### Island lighting
 
-Use one hemisphere light for cool sky fill and subdued ground bounce. Blend daylight smoothly across solar elevations −10° to +12°. For daylight factor D, cloud cover C and cloud-attenuated lunar light M, set hemisphere intensity to 0.055 + D × (0.405 + 0.075 C) + 0.085 M. Scale the existing environment map by 0.012 + D × (0.168 − 0.055 C) + 0.016 M, including in portal views. Keep ACES exposure at 0.64 + 0.36 D + 0.045 M before lightning.
+Use one hemisphere light for cool sky fill and subdued ground bounce. Blend daylight smoothly across solar elevations −10° to +12°. For daylight factor D, cloud cover C and cloud-attenuated lunar light M, set base hemisphere intensity to 0.055 + D × (0.405 + 0.075 C) + 0.085 M. Add a cool sky and ground contribution (#7895cd and #414f69) weighted by 1.05 × nightGlow(S) in linear light, retaining the local Shire daylight boost. Scale the existing environment map by 0.012 + D × (0.168 − 0.055 C) + 0.016 M, including in portal views. Keep ACES exposure at 0.64 + 0.36 D + 0.045 M before lightning.
 
-For solar altitude S and lunar altitude L in degrees, use independent directional lights in every preset and portal view. Multiply each intensity by smoothstep from 0° to 6° of its own altitude. Sunlight uses (0.52 + 1.96 × max(0, sin S)) × (1 − 0.82 C), blending #ff924c to #fff2dc from 1° to 22°. Moonlight uses #b8cef7 at 0.12 × max(0, sin L) × illuminated fraction × (1 − 0.75 C). Only indirect lunar fill M includes the twilight factor smoothstep(0°, 7°, −S) in addition to lunar sine, illumination and cloud attenuation.
+For solar altitude S and lunar altitude L in degrees, use independent directional lights in every preset and portal view. Multiply each intensity by smoothstep from 0° to 6° of its own altitude. Sunlight uses (0.52 + 1.96 × max(0, sin S)) × (1 − 0.82 C), blending #ff924c to #fff2dc from 1° to 22°. Moonlight uses #b8cef7 at (0.22 − 0.10 × smoothstep(1°, 6°, S)) × max(0, sin L) × illuminated fraction × (1 − 0.75 C). Only indirect lunar fill M includes the twilight factor smoothstep(0°, 7°, −S) in addition to lunar sine, illumination and cloud attenuation.
 
 Use the brighter direct source for the single PCF shadow map. Both lights target the same texel-snapped player X/Z at player Y from 140 m away. Use ephemeris azimuth and altitude, raising only the shadow caster to at least 6° to bound shadow length. Portal previews use both lights without shadows.
 
@@ -1114,4 +1121,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.7`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.8`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

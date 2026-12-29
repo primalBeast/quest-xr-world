@@ -1,23 +1,25 @@
+import { nightGlow, ShireLighting } from "../src/client/shireLighting.ts";
+import { ShireLawn } from "../src/client/shireLawn.ts";
 import { collapseField } from "../src/client/debris.ts";
 import * as T from "three";
 import { scenery, scenerySites, sceneryKind, portable, shireArrival } from "../src/shared/shire.ts";
 import { applyPhysicalForce, readPhysics } from "../src/shared/physics.ts";
 import { IslandTerrain } from "../src/client/islandTerrain.ts";
 import { shireModel } from "../src/client/shireModels.ts";
-import { sceneryRoot, ShireBatches } from "../src/client/shireScenery.ts";
+import { sceneryModel, sceneryRoot, ShireBatches } from "../src/client/shireScenery.ts";
 import { SHIRE_BUDGET } from "../src/shared/xrPerf.ts";
 import { measureView } from "../src/client/shirePerf.ts";
 import { BodyMotion } from "../src/client/bodyMotion.ts";
 
 import { seedShire } from "../src/shared/shireSeed.ts";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { buildHydrology } from "../src/client/hydrology.ts";
 import { WorldLibrary } from "../src/server/library.ts";
 import { createMemoryStore } from "../src/server/store.ts";
 import { openWorld } from "../src/server/world.ts";
 import { installIsland, islandFolder, loadIsland } from "../src/shared/heightmap.ts";
-import { bag, bridge, buildings, deckHeight, footpaths, walks, SHIRE_X, SHIRE_Z, WATER_Y, shirePosts } from "../src/shared/shire.ts";
+import { bag, inn, mill, bridge, buildings, deckHeight, footpaths, walks, SHIRE_X, SHIRE_Z, WATER_Y, shirePosts } from "../src/shared/shire.ts";
 import { sampleHeight } from "../src/shared/terrain.ts";
 import { supportHeight } from "../src/shared/waterPhysics.ts";
 
@@ -123,23 +125,40 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
     expect(motion.active(object,spawn)).toBe(Math.hypot(p.x-x,p.z-z)<=72);
     const building=kind?null:shireModel(object.templateId);
     const root=building?.root??sceneryRoot(kind!);
+    root.userData.objectId=object.id;
     root.position.copy(p);root.quaternion.copy(object.rotation);root.scale.copy(object.scale);
     building?.tick(0,0,x,z);
     village.add(root);
   }
   batches.update(village.children,x,z,0,camera);
-  village.add(batches.group);
+  const lawn=new ShireLawn();
+  lawn.update(x,z,(a,b)=>data.grid.elevation(a,b));
+  expect(lawn.mesh.count).toBeGreaterThan(2500);
+  village.add(batches.group,lawn.mesh);
   const scene=new T.Group(),terrain=new IslandTerrain(data.grid,new T.MeshBasicMaterial());
   terrain.update(x,z,new Map());
   const ocean=new T.Mesh(new T.PlaneGeometry(2400,2400,48,48));
   ocean.rotation.x=-Math.PI/2;ocean.scale.setScalar(data.grid.size/1200);
   scene.add(village,terrain.group,new T.Mesh(buildHydrology(data.water).geometry),ocean);
-  const metrics={village:measureView(village,camera),landscapeAndVillage:measureView(scene,camera)};
-  console.log("Shire spawn",spawn,metrics);
-  for(const key of ["village","landscapeAndVillage"] as const){
-    expect(metrics[key].triangles).toBeGreaterThan(10000);
-    expect(metrics[key].triangles).toBeLessThanOrEqual(SHIRE_BUDGET[key].triangles);
-    expect(metrics[key].calls).toBeLessThanOrEqual(SHIRE_BUDGET[key].calls);
+  const lighting=new ShireLighting();
+  village.add(lighting.group);
+  const forward=camera.getWorldDirection(new T.Vector3());
+  for(const sun of [25,-15]){
+    lighting.update(village.children,camera.position,forward,1,nightGlow(sun),{x:0,z:0},(x,z)=>data.grid.elevation(x,z));
+    expect(lighting.group.visible).toBe(sun<0);
+    if(sun<0){
+      expect(lighting.halos.count).toBeGreaterThan(80);
+      expect(lighting.pools.count).toBeGreaterThan(80);
+      expect(lighting.lights.every(l=>l.intensity>0)).toBe(true);
+      expect(village.children.find(r=>r.userData.objectId==="shire-bag-gate-left")?.userData.shirePanes).toHaveLength(1);
+    }
+    const metrics={village:measureView(village,camera),landscapeAndVillage:measureView(scene,camera)};
+    console.log("Shire spawn",sun,metrics);
+    for(const key of ["village","landscapeAndVillage"] as const){
+      expect(metrics[key].triangles).toBeGreaterThan(10000);
+      expect(metrics[key].triangles).toBeLessThanOrEqual(SHIRE_BUDGET[key].triangles);
+      expect(metrics[key].calls).toBeLessThanOrEqual(SHIRE_BUDGET[key].calls);
+    }
   }
 },15000);
 
@@ -241,4 +260,150 @@ it("culls against both tracked eyes in the translated and turned XR rig",()=>{
   const matrix=new T.Matrix4();
   batch.getMatrixAt(0,matrix);
   expect(matrix.elements[14]).toBe(18);
+});
+
+it("keeps Shire finishes usable without a DOM and separates emissive batches",()=>{
+  for(const b of buildings){
+    const {root,tick}=shireModel(b.id);
+    tick(0,0,0,0);
+    const surfaces=new Set<string>();
+    root.traverse(o=>{
+      if(!(o instanceof T.Mesh))return;
+      const name=o.material.name;
+      surfaces.add(name);
+      if(name==="shire-glass")expect(o.userData.shireEmissive).toBe("window");
+      if(name==="shire-lantern")expect(o.userData.shireEmissive).toBe("lantern");
+      expect(o.geometry.attributes.uv.array.every(Number.isFinite)).toBe(true);
+    });
+    expect(surfaces.has("shire-stone")).toBe(true);
+    if(b===bridge){
+      expect(surfaces.has("shire-moss")).toBe(true);
+      continue;
+    }
+    expect(surfaces.has("shire-glass")).toBe(true);
+    if(b===inn){
+      expect(surfaces.has("shire-thatch")).toBe(true);
+      expect(surfaces.has("shire-lantern")).toBe(true);
+    }else if(b===mill){
+      expect(surfaces.has("shire-slate")).toBe(true);
+      const foam=root.getObjectByName("foam")!;
+      const before=foam.children[0].position.clone();
+      tick(.1,.1,0,0);
+      expect(foam.children[0].position.equals(before)).toBe(false);
+      expect(foam.position.y+b.y).toBeCloseTo(WATER_Y);
+    }else{
+      expect(surfaces.has("shire-painted_wood")).toBe(true);
+      expect(surfaces.has("shire-grass")).toBe(true);
+    }
+  }
+});
+
+it("keeps the crowns and hedges cut out across all three scenery tiers",()=>{
+  for(const kind of ["party-tree","oak-tree","fruit-tree","blossom-tree","willow-tree","hedge","flowers"] as const){
+    for(const lod of [0,1,2]){
+      const parts=sceneryModel(kind,lod).children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+      const leaves=parts.find(m=>m.material.name==="shire-foliage")!;
+      expect(leaves.material.alphaTest).toBeGreaterThan(0);
+      expect(leaves.material.side).toBe(T.DoubleSide);
+      expect(leaves.geometry.attributes.flex.array.some(n=>n>0)).toBe(true);
+      expect(leaves.geometry.attributes.uv.array.every(n=>n>=0 && n<=1)).toBe(true);
+      const wood=parts.filter(m=>m!==leaves);
+      expect(wood.every(m=>m.material.name==="shire-bark")).toBe(true);
+      if(kind.endsWith("tree"))expect(wood).toHaveLength(1);
+    }
+  }
+});
+
+it("preserves lantern pane tags when batching and keeps the laundry flexible",()=>{
+  const lamp=sceneryRoot("lantern"),batches=new ShireBatches();
+  for(const z of [0,32,70]){
+    batches.update([lamp],0,z,1);
+    const panes=batches.group.children.filter(o=>o.visible && o.userData.shireEmissive==="lantern");
+    expect(panes).toHaveLength(1);
+    expect((panes[0] as T.InstancedMesh).count).toBe(1);
+    expect(batches.group.children.some(o=>o instanceof T.Light)).toBe(false);
+  }
+  const cloth=sceneryModel("laundry",0).children.find(o=>o instanceof T.Mesh && o.geometry.attributes.flex) as T.Mesh;
+  const flex=cloth.geometry.attributes.flex.array;
+  expect(Math.min(...flex)).toBe(0);
+  expect(Math.max(...flex)).toBeGreaterThan(.06);
+});
+
+it("anchors one lawn batch to world samples, skips the lane and refreshes after edits",()=>{
+  const lawn=new ShireLawn(),{x,z}=shireArrival;
+  lawn.update(x,z,()=>20);
+  const m=lawn.mesh,matrix=new T.Matrix4();
+  expect(m.geometry.index!.count).toBe(12);
+  const first=m.instanceMatrix.array.slice(0,m.count*16);
+  for(let i=0;i<m.count;i++){
+    m.getMatrixAt(i,matrix);
+    expect(Math.hypot(matrix.elements[12]+SHIRE_X-x,matrix.elements[14]+SHIRE_Z-z)).toBeGreaterThan(1);
+  }
+  lawn.update(x+8,z,()=>20);
+  lawn.update(x,z,()=>20);
+  expect(m.instanceMatrix.array.slice(0,m.count*16)).toEqual(first);
+  lawn.update(x,z,()=>21,true);
+  m.getMatrixAt(0,matrix);
+  expect(matrix.elements[13]).toBe(21);
+  lawn.update(x,z,()=>WATER_Y-1,true);
+  expect(m.visible).toBe(false);
+  lawn.update(0,0,()=>20);
+  expect(m.count).toBe(0);
+});
+
+it("ships eleven credited CC0 WebP sets under 3 MiB",async()=>{
+  const folder="public/textures/shire/";
+  const credits=await readFile(folder+"CREDITS.md","utf8");
+  expect(credits).toContain("CC0");
+  for(const set of ["grass","dirt","brick","stone","wood","painted_wood","bark","moss","plaster","thatch","slate"]){
+    expect(credits).toContain(set+"_*");
+    for(const suffix of ["albedo","normal","rough"]){
+      const file=await readFile(folder+set+"_"+suffix+".webp");
+      expect(file.toString("ascii",8,12)).toBe("WEBP");
+    }
+  }
+  let total=0;
+  for(const name of await readdir(folder))total+=(await stat(folder+name)).size;
+  expect(total).toBeLessThan(3*1024*1024);
+});
+
+it("fades warm lighting smoothly across twilight",()=>{
+  expect([45,6,3.5,1,-1.5,-4,-30].map(nightGlow)).toEqual([0,0,.15625,.5,.84375,1,1]);
+});
+
+it("reuses nearby shadowless lamps, follows moved sources and extinguishes at dawn",()=>{
+  const lighting=new ShireLighting(),batches=new ShireBatches();
+  const lamps=Array.from({length:12},(_,i)=>{
+    const lamp=sceneryRoot("lantern");
+    lamp.position.x=i*3;
+    return lamp;
+  });
+  batches.update(lamps,0,0,0);
+  const eye=new T.Vector3(),forward=new T.Vector3(1,0,0);
+  const update=(time:number,sun=-6)=>lighting.update(lamps,eye,forward,time,nightGlow(sun),{x:0,z:0},()=>0);
+  update(0);
+  const lights=lighting.group.children.filter(l=>l instanceof T.PointLight);
+  expect(lights.length).toBeGreaterThanOrEqual(6);
+  expect(lights.length).toBeLessThanOrEqual(8);
+  expect(lights.every(l=>!l.castShadow && l.decay===2 && l.distance>=18 && l.distance<=26)).toBe(true);
+  expect(lighting.halos.count).toBe(12);
+  expect(lighting.pools.count).toBe(12);
+  const first=lights[0],brightness=first.intensity;
+  expect(first.position.x).toBeCloseTo(.49);
+  update(.06);
+  expect(first.intensity).not.toBe(brightness);
+  expect(Math.abs(first.intensity-brightness)).toBeLessThan(brightness*.05);
+  eye.x=33;
+  update(.07);
+  expect(first.position.x).toBeCloseTo(33.49);
+  lamps[11].position.x=36;
+  update(.3);
+  expect(first.position.x).toBeCloseTo(30.49);
+  lamps[10].visible=false;
+  update(.4);
+  expect(lighting.halos.count).toBe(11);
+  update(.5,6);
+  expect(lights.every(l=>l.intensity===0)).toBe(true);
+  expect(lighting.group.visible).toBe(false);
+  expect(lamps[0].userData.shirePanes[0].material.emissiveIntensity).toBeLessThan(.1);
 });

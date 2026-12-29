@@ -1,5 +1,7 @@
+import { nightGlow, ShireLighting } from "./shireLighting.ts";
+import { ShireLawn } from "./shireLawn.ts";
 import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
-import { BRIDGE, shireArrival, sceneryKind } from "../shared/shire.ts";
+import { BRIDGE, SHIRE_X, SHIRE_Z, shireArrival, sceneryKind } from "../shared/shire.ts";
 import { seedShire } from "../shared/shireSeed.ts";
 import { island } from "../shared/heightmap.ts";
 import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
@@ -203,8 +205,12 @@ scene.environmentIntensity = .18;
 
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
+let shireLawn:ShireLawn|undefined;
+let lawnDirty=true;
 const shireBatches=new ShireBatches();
-scene.add(shireBatches.group);
+const shireLighting=new ShireLighting();
+let glow=0;
+scene.add(shireBatches.group,shireLighting.group);
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
 ocean.rotation.x = -Math.PI / 2;
@@ -656,6 +662,7 @@ function applyXrPresentation(presenting: boolean) {
 const flashTint=new THREE.Color("#c5deff");
 const skyFill=new THREE.Color(0xc9dcff);
 const cloudFill=new THREE.Color(0xe1e5ef);
+const nightSky=new THREE.Color(0x7895cd),nightGround=new THREE.Color(0x414f69);
 const earthBounce=new THREE.Color(0x79695b);
 function applyEnvironment(lightning = 0) {
   const snap = atmosphereSnapshot(atmosphere);
@@ -671,9 +678,14 @@ function applyEnvironment(lightning = 0) {
   const shire=onIsland() && island?.grid.shire
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-shireArrival.x,player.z-shireArrival.z),102,158) : 0;
   hemi.intensity = snap.ambient+shire*snap.daylight*1.18;
-  shireBatches.daylight=snap.daylight;
+  glow=nightGlow(snap.sunAltitude);
   hemi.color.set(0x819cd4).lerp(skyFill,snap.daylight).lerp(cloudFill,snap.cloudCover*.6*snap.daylight);
   hemi.groundColor.set(0x282c40).lerp(earthBounce,snap.daylight);
+  // Combine starlight with the existing hemisphere in linear light, even at new moon.
+  const stars=1.05*glow;
+  hemi.intensity+=stars;
+  hemi.color.lerp(nightSky,stars/hemi.intensity);
+  hemi.groundColor.lerp(nightGround,stars/hemi.intensity);
   applyMallQuality();
 
   const fogDensity = weather === "misty_fog" ? .03 : weather === "rainstorm" ? .016
@@ -812,6 +824,7 @@ function recycleChunk(mesh:THREE.Mesh){
 
 function refreshChunks(force = false) {
   if (!state) return;
+  if(force)lawnDirty=true;
   if(landscape && !onIsland())terrainGroup.remove(landscape.terrain.group);
   if (onIsland() || state.biomeRules.preset === "object-mall") {
     if(onIsland() && landscape){
@@ -1684,6 +1697,7 @@ function patchSculpt(x: number, z: number, radius:number) {
   if (!state) return;
   if(onIsland()){
     landscape?.terrain.patch(x,z,radius,deltas);
+    lawnDirty=true;
     return;
   }
   const brush = { x, z, radius };
@@ -2188,8 +2202,7 @@ function setHeadlamp(on: boolean) {
 }
 
 const lampPosition=new THREE.Vector3(),lampDirection=new THREE.Vector3();
-function updateHeadlamp() {
-  if (!headlampOn) return;
+function updateViewPose() {
   const position = lampPosition;
   const direction = lampDirection;
   if (renderer.xr.isPresenting) {
@@ -2200,6 +2213,10 @@ function updateHeadlamp() {
     camera.getWorldPosition(position);
     camera.getWorldDirection(direction);
   }
+}
+function updateHeadlamp() {
+  if (!headlampOn) return;
+  const position=lampPosition,direction=lampDirection;
   headlamp.position.copy(position);
   headlampFill.position.copy(position);
   headlamp.target.position.copy(position).addScaledVector(direction, 10);
@@ -3556,11 +3573,26 @@ renderer.setAnimationLoop((time) => {
       if (child.userData.santa) animateSanta(child, clock, mallDistance);
     }
   }
+  const terrainChanged=lawnDirty;
+  if(onIsland() && island?.grid.shire && landscape){
+    if(!shireLawn){
+      shireLawn=new ShireLawn();
+      shireBatches.group.add(shireLawn.mesh);
+    }
+    shireLawn.mesh.position.set(SHIRE_X-origin.x,0,SHIRE_Z-origin.z);
+    shireLawn.update(player.x,player.z,(x,z)=>sampleHeight(x,z,state!.biomeRules,deltas),lawnDirty);
+    lawnDirty=false;
+  }else if(shireLawn){
+    shireLawn.mesh.visible=false;
+    lawnDirty=true;
+  }
   shireBatches.update(objectGroup.children,player.x-origin.x,player.z-origin.z,clock,renderer.xr.isPresenting?renderer.xr.getCamera():cam,xrRig);
   tickFir(clock);
   animateBurns(clock);
   syncFireAudio(time);
   tickTransporters(performance.now(), scene);
+  updateViewPose();
+  shireLighting.update(objectGroup.children,lampPosition,lampDirection,clock,glow,origin,meshHeightAt,terrainChanged);
   updateHeadlamp();
   drawPortal(clock);
   renderer.render(scene, cam);

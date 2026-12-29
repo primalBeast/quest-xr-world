@@ -166,6 +166,6 @@ export function sceneLuminance(sunAltitude:number,moonAltitude:number,moonIllumi
   // Diffuse overcast light softens contrast while the direct key recedes.
   const solar=fade(0,6,sunAltitude)*(.52+1.96*Math.max(0,sinD(sunAltitude)));
   const sunlight=solar*(1-.82*cover);
-  const moonlight=.12*lunar*fade(0,6,moonAltitude);
+  const moonlight=(.22-.10*fade(1,6,sunAltitude))*lunar*fade(0,6,moonAltitude);
   return {day,moon,ambient,environment,exposure,sunlight,moonlight,directional:sunlight+moonlight};
 }
