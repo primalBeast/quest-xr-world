@@ -1,3 +1,10 @@
+## v0.6.7 — 2026-12-28
+
+- Start on Shire Lane facing Bag End and the Party Tree on desktop, phone and Quest. The first upgrade opens Middle-earth and preserves Starter Island and user builds.
+- Follow five winding lanes and twelve paths past round doors, kitchen gardens, flowerbeds, hedgerows and washing lines. Look for the Party Business sign, evening lanterns and orchard blossoms.
+- Cross the double-arch bridge to the Green Dragon. The millpond supports wading and buoyancy, and the watermill has a turning wheel and dry loading yard.
+- Added 390 persistent village objects with shared physics, damage and debris. Trees, garden beds and props use instancing, three detail levels and distance culling. Automated tests enforce triangle and draw-call limits at spawn.
+
 ## v0.6.6 — 2026-12-28
 
 - Doubled the apparent diameters of the Sun and Moon and scaled their halos and reflections across all worlds on desktop, mobile and VR.

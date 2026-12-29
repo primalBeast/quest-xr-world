@@ -1,3 +1,4 @@
+import { BRIDGE, deckHeight } from "./shire.ts";
 import { scaledMass } from "./physics.ts";
 import type { WorldObject } from "./schema.ts";
 
@@ -37,6 +38,15 @@ export function supportHeight(
 ) {
   let support = seabedHeight(terrain, waterLevel);
   for (const object of objects) {
+    if(object.templateId===BRIDGE && !object.props.destroyed){
+      const {rotation:q,position:p,scale:s}=object;
+      const c=1-2*q.y*q.y, sin=2*q.w*q.y;
+      const u=((x-p.x)*c-(z-p.z)*sin)/s.x;
+      const v=((z-p.z)*c+(x-p.x)*sin)/s.z;
+      const deck=p.y+deckHeight(v)*s.y;
+      if(Math.abs(u)<=2 && Math.abs(v)<=8 && feetY>=deck-STEP_UP) support=Math.max(support,deck);
+      continue;
+    }
     if (!onDock(object, x, z)) continue;
     const top = dockDeckTop(object);
     if (feetY >= top - STEP_UP) support = Math.max(support, top);

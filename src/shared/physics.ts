@@ -1,3 +1,4 @@
+import { sceneryKind, portable, BRIDGE, isShireBuilding } from "./shire.ts";
 import { framed, strikeFrame } from "./structure.ts";
 import type { Vec3, WorldObject } from "./schema.ts";
 
@@ -69,6 +70,9 @@ const RESIST: Record<MaterialKind, number> = {
 
 export function materialFor(templateId: string, name = ""): MaterialKind {
   const key = `${templateId} ${name}`.toLowerCase();
+  if (templateId===BRIDGE || templateId==="shire-wall") return "stone";
+  if (templateId==="shire-bench") return "wood";
+  if (["shire-hedge","shire-flowers","shire-vegetables","shire-reeds"].includes(templateId)) return "organic";
   if (templateId==="village-grey") return "organic";
   if (key.includes("glass") || key.includes("window")) return "glass";
   if (key.includes("snow")) return "snow";
@@ -80,14 +84,15 @@ export function materialFor(templateId: string, name = ""): MaterialKind {
 
 export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const material = materialFor(templateId, name);
+  const kind=sceneryKind(templateId);
   const tree = templateId.includes("tree") || name.toLowerCase().includes("tree");
-  const building = /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || templateId === "dock" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
+  const building = isShireBuilding(templateId) || /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || templateId === "dock" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
   const maxHp = building ? 5 : material==="stone" ? 4 : tree || material==="metal" ? 3
     : material==="glass" || material==="snow" || ["tuft","flower","pebble"].includes(templateId) ? 1 : 2;
   const key = `${templateId} ${name}`.toLowerCase();
   const character = /rowan|santa|elf|alien|grey|worker|snowman/.test(key) || templateId.startsWith("starlight-") || templateId === "village-grey" || templateId === "santa_claus";
   const boat = templateId === "rowboat" || key.includes("boat");
-  const mass = building ? 12000 : tree ? 420 : boat ? 90 : material === "stone" ? (templateId === "pebble" ? 3 : 800)
+  const mass = templateId===BRIDGE ? 96000 : templateId==="shire-inn" ? 48000 : templateId==="shire-mill" ? 32000 : building ? 12000 : tree ? 420 : boat ? 90 : material === "stone" ? (templateId === "pebble" ? 3 : 800)
     : character ? 72 : key.includes("gift") ? 2 : key.includes("crate") ? 14 : material === "snow" ? 18 : material === "metal" ? 36 : 9;
   const crushability = building ? 0.12 : material === "stone" ? 0.05 : material === "metal" ? 0.08
     : tree ? 0.28 : character ? 0.86 : key.includes("gift") || material === "snow" ? 0.94 : key.includes("crate") ? 0.48 : 0.4;
@@ -100,7 +105,7 @@ export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
     crush: 0,
     material,
     flammable: material === "wood" || material === "organic",
-    grabbable: !building && !tree,
+    grabbable: kind ? portable.has(kind) : !building && !tree,
     destroyed: false,
     burning: false,
     lean: 0,

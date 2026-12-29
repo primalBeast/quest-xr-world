@@ -31,6 +31,7 @@ export function walls(root:T.Group,body:T.Mesh<T.BoxGeometry,T.Material>) {
 }
 
 export function syncPosts(root:T.Object3D, mask:number) {
+  root.userData.syncPosts?.(mask);
   for (const mesh of root.children) {
     if (mesh.userData.post!==undefined) mesh.visible=!(mask & (1<<mesh.userData.post));
   }

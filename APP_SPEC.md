@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.6**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.7**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.6`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.7`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -32,8 +32,8 @@ Acceptance of the rebuild is the checklist in section 16.
 
 The experience must feel finished:
 
-- A lush starter island is visible around spawn on first load, including land, water, trees, cabin, dock, and a Christmas village within teleport range.
-- Desktop and mobile start in **Building Mode**, **third-person**, with the interactive **Island Jump Map expanded**.
+- First load with the shipped map opens on Shire Lane. Keep the cabin, dock and Christmas village in the separate Starter Island world.
+- Desktop and mobile start in **Building Mode**. Use first person with the map closed for The Shire.
 - Quest 3 VR grounds the player on the terrain, shows real controller models, and supports walk, snap turn, parabolic teleport, grab, and a stationary spatial menu opened by left Y, three metres ahead of the headset.
 - New MCP spawns appear live, without a reload, and materialize with a Star Trek transporter beam-in.
 - Nights are dark and starry. Sun and moon follow the real sky for London, Ontario, on the date the world is played.
@@ -164,7 +164,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.6"
+APP_VERSION = "0.6.7"
 SCHEMA_VERSION = 1
 ```
 
@@ -235,9 +235,9 @@ Full-screen `#scene` canvas. Overlays:
 On boot, after session, version, and world load:
 
 1. Mode is **Building**.
-2. Camera is **third person**. Force `mode: "third"` even if saved prefs say otherwise. Show the clothed avatar. Camera toggle label becomes **3rd Person**.
-3. Open the jump map and leave `#map-card` expanded (`map-open`, collapse control `aria-expanded="true"`). Default map view `satellite`, scale `0.65`, pan `{ x: 0, z: 0 }`.
-4. Place the player on landmark `spawn` (or the first landmark), `standOnGround()`, yaw `Math.PI`, pitch `-0.12`.
+2. On Shire arrival select first person, hide the avatar, collapse Comfort and label the toggle **1st Person**. For other startup scenes the camera is **third person**. Force `mode: "third"` even if saved prefs say otherwise. Show the clothed avatar. Camera toggle label becomes **3rd Person**.
+3. Keep the jump map closed at Shire arrival. Elsewhere open it and leave `#map-card` expanded (`map-open`, collapse control `aria-expanded="true"`). Default map view `satellite`, scale `0.65`, pan `{ x: 0, z: 0 }`.
+4. Place the player on landmark `spawn` (or the first landmark), `standOnGround()`, using the heading below for The Shire. Outside Middle-earth use yaw `Math.PI` and pitch `-0.12`.
 5. Third-person rig defaults: `azimuth 0.35`, `elevation 0.28`, `shoulder 0.55`, `distance 4.2`. Before prefs apply, use distance `5.6` on mobile and `4.6` on desktop.
 6. Eye height above ground for desktop cameras: `1.62` m.
 7. Connect WebSocket, start the 1-second world poll, load VR controller config.
@@ -265,7 +265,7 @@ Azimuth `-3.14…3.14`, elevation `-0.2…1.2`, shoulder `-1.5…1.5`, distance 
 
 ### Optional Middle-earth environment
 
-Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds.md). Create a separate schema 1 scene with only geographic landmarks, the heightfield, sea and solved hydrology. Never seed procedural vegetation, ground scatter, a portal, festive scenery or mall exhibits. Use the existing catalog for subsequent placement. Owner travel opens or creates a saved world. Visitors use their tab's scene cache and local slots. Keep snapshots and local edits isolated across switches.
+Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds.md). Create a separate schema 1 scene with geographic landmarks, the heightfield, sea, solved hydrology and the authored Shire village. Keep the generic island scatter, portal, festive scenery and mall exhibits out of Middle-earth. Use the existing catalog for subsequent placement. Owner travel opens or creates a saved world. Visitors use their tab's scene cache and local slots. Keep snapshots and local edits isolated across switches.
 
 - Share the decoded grid through `sampleHeight` and add existing sculpt deltas. Use constant-time bilinear samples and finite differences for walking, thrown bodies, placement, terrain following and editing. Index dock candidates separately. Check the 72 m radius against current positions every frame. Keep moving bodies active across the boundary. Sample support and water together and give each free body one vertical update. Release unsupported bodies from any height. Respect rotated bottom offsets. Patrols use live walker coordinates. Recheck stacks at any distance when either transform changes or the support is destroyed, including during the crush fade. Retain buoyancy in the ocean, rivers and lakes.
 - Track the seven runtime assets under `public/worlds/middle-earth/`. The production build must serve identical bytes. Test startup with a fresh production build, independent listening ports and confirmed process exits on restart.
@@ -273,10 +273,22 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
 
+### The Shire in Middle-earth
+
+- Enable the authored village on the matching The Shire landmark bake. Use the metre offsets from (−6253, −2215) in `src/shared/shire.ts`. Blend the hill, garden pads, Party Field and millrace into bilinear heights before adding sculpt deltas. Sample normals at 0.5 m locally. Project the feathered Catmull–Rom lane mask into the terrain shader, respecting user paint. Append a flat 14.2 m lake to decoded hydrology for the same indexed rendering, wading and buoyancy queries.
+- Add The Shire to Worlds on desktop and Quest. Use the same first-person lane view for the shortcut, spawn and landmark camera. Sample ground at (−6249, −2241), initially Y 20.082097920554283. Use yaw π − 0.31 and pitch 0.165 radians, widening the portrait field of view to at most 104°. In VR apply yaw to the rig and keep head tracking free. Preserve the fallback overlook on alternate bakes.
+- Migrate the active library once using `shire-0.6.7` in SQLite world metadata and the exported Postgres catalog. Save the previous world first and preserve Starter Island, edits and user objects. Reopen the saved selection on subsequent boots.
+- Seed Bag End, twelve varied smials, the Green Dragon, the watermill and double-arch bridge as 16 fixed building templates and objects, plus the hill oak and Party Tree. Keep the original `shire-field` marker for these placements. Upgrade surviving tree templates in place. Use `shire-gardens` for the second installation. Preserve moved, damaged and deleted objects, template isolation and schema 1. Use shared four-point structural hits, HP, debris and save/restore. Hold the bridge at water datum until destruction. Support walkers and dropped bodies across its 4 × 16 m footprint at local height `2.65 − 1.45 (z/8)²`.
+- The full layout has 390 persistent objects. Count 16 buildings, 54 trees, 14 vegetable plots, 30 flowerbeds, 84 hedges, 66 reed beds and 126 props including the fences, gates and walls. Five lane splines and twelve doorstep paths use the terrain material. Preserve each bed, section and prop as a separate physics target with material-specific debris and portable items defined in `src/shared/shire.ts`.
+- Use `ShireBatches` to instance merged meshes by kind, finish and distance tier. Keep individual raycast surfaces in the object hierarchy. Animate wind on flexible vertices and use daylight to dim lantern glass. Use tree cutoffs of 37/104/290 m and garden and prop cutoffs of 19/54/112 m, with crossed cutouts at the last tier. Cull by frustum and distance.
+- Enforce `SHIRE_BUDGET` in the automated spawn test with a square 90° single-eye colour pass. Limit village submissions to 95,000 triangles and 105 calls, and village plus terrain, ocean and inland water to 240,000 triangles and 220 calls. Exclude sky, HUD, shadows and the second eye from this deterministic check. Check the 72–90 Hz goal separately on Quest 3.
+- Batch procedural masonry, plaster, timber, turf, glazing, metal and thatch by finish and instance breakable supports. Cache near, middle and far models at 32, 95 and 360 m cutoffs. Animate the wheel at 0.29 rad/s and drift smoke near chimneys. Keep the pass exterior-only.
+- Trace all lane and doorstep splines for dry footing and grades below 0.62 m/m, including the spur ending at the dry mill loading yard. Verify the green paneled door, gate and bench at Bag End, all six door colours along the lanes, flat water beneath the rotating paddles and an uninterrupted walk across both arches to the inn. Destroy the bridge and check loss of deck support, then round-trip via Starter Island and check that damage persists and no Shire objects or templates appeared there.
+
 ### Stable world identity
 
 - `STARTER_WORLD_ID = "starter-island"`.
-- If the saved-world catalog is empty, create exactly one world with that id, name **Starter Island**, preset `starter-island`.
+- In an empty library create **Starter Island** with that id and preset `starter-island` before opening Middle-earth when available.
 - Restarts, serverless cold starts, and hydrate fallbacks reopen `starter-island` or the stored `activeWorldId`. Never call a random id generator for the default world.
 - `world.worldId` on the starter world is `starter-island`.
 - Max saved worlds: `24`.
@@ -376,7 +388,7 @@ The expanded jump map shows landmass, water, downhill water paths, landmarks, an
 
 **Spawn portals and travel**
 
-- Both desktop Worlds and VR Y → Worlds offer direct Starter Island, Christmas Café Island, Middle-earth and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
+- Both desktop Worlds and VR Y → Worlds offer direct Starter Island, Christmas Café Island, Middle-earth, The Shire and Object Mall actions. Keep saved-world cards, Return to spawn, Browse Designs and Next World. Owner travel uses the current world ID and destination preset. Resolve by preset, preferring the original starter ID then stable ID order. Create a destination only if absent. Reject stale requests. Keep revisions increasing across switches.
 - During the first upgrade of each Starter Island and Object Mall save, add a `spawn-portal` landmark three metres along each positive X and Z axis from spawn. Move only obstructing objects to clear, dry ground with the same terrain-relative elevation. Preserve IDs, rotations, damage and unrelated placements. Keep generated vegetation off the approach. The landmark records that migration is complete.
 - Draw a two-sided, brass-trimmed arch with a glowing animated surface and destination label. Teal leads to the mall and gold to the island. Use a 45-degree yaw, a 2.16 m wide passage and a 0.96 m deep trigger. Every player can activate it. Arm outside the door, suppress repeated requests and let the straight aisle bypass the trigger.
 - Render a live 320 × 544 view of the opposite spawn inside the arch. Resolve the owner’s actual saved destination with the same selection logic as travel. For solo players use the cached destination when present, otherwise the built-in preset. Load scene data on approach. Never open the save or change the active world to preview it.
@@ -1077,7 +1089,7 @@ Required coverage:
 
 The rebuild is complete only when all of the following are true:
 
-1. First load shows a finished glass HUD and a visible starter island around the player, in third person, Building Mode, jump map expanded.
+1. On the shipped map, first load shows Shire Lane, the Party Tree and Bag End in first person, Building Mode, with the jump map closed. Without the map assets verify third-person Starter Island startup with the map expanded.
 2. The saved default world id remains `starter-island` after process restart.
 3. The player and Quest headset stand on terrain at spawn and after teleport.
 4. A 24-hour cycle lasts 48 real minutes, starts at a random time and weather, and shows London, Ontario sun and moon for the current date, with dark starry nights. Verify on Middle-earth and Starter Island that both bodies light the scene when visible together, shadows point away from the brighter body at valley and mountain elevations, changing time repositions both discs immediately, thicker clouds obscure them, and walking does not shift their apparent directions.
@@ -1102,4 +1114,4 @@ The rebuild is complete only when all of the following are true:
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.6`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.7`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

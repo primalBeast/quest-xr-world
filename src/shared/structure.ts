@@ -1,9 +1,10 @@
+import { isShireBuilding, shirePosts } from "./shire.ts";
 import {market} from "./market.ts";
 import type { Vec3, WorldObject } from "./schema.ts";
 
 export const BLAST_RADIUS = 4;
 export const cottageYaw = [0.4,-0.5,2.4,-2.5,0.1];
-export const framed = (o: WorldObject) => o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
+export const framed = (o: WorldObject) => isShireBuilding(o.templateId) || o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
 
 export function posts(dock: boolean, village: boolean, stall=false) {
   const x = stall ? 1.46 : dock ? 1 : village ? 2.1 : 2.3;
@@ -31,7 +32,8 @@ export function strikeFrame(o: WorldObject, point: Vec3, damage: number, area: b
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   let mask = Number(o.props.brokenPosts ?? 0);
   const before = mask;
-  for (const [i,p] of posts(o.templateId==="dock",village || o.templateId.startsWith("lodge-"),!!stall || o.templateId.startsWith("booth-")).entries()) {
+  const supports=isShireBuilding(o.templateId) ? shirePosts(o.templateId) : posts(o.templateId==="dock",village || o.templateId.startsWith("lodge-"),!!stall || o.templateId.startsWith("booth-"));
+  for (const [i,p] of supports.entries()) {
     const dy = Math.max(0,Math.abs(y-p.y*o.scale.y)-p.height*o.scale.y/2);
     const distance = Math.hypot(x-p.x*o.scale.x,z-p.z*o.scale.z,dy);
     if (distance <= (area ? 3.45 : .38) && damage >= 9) mask |= 1<<i;

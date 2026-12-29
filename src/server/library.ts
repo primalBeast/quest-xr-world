@@ -93,16 +93,20 @@ export class WorldLibrary {
     return MIDDLE_EARTH_WORLD_ID;
   }
 
-  openDefaultWorld(): void {
-    if (!island || this.meta("defaultStartup") === "middle-earth-0.6.5") return;
+  openDefaultWorld(): boolean {
+    if (!island) return false;
+    const startup=island.grid.shire?"shire-0.6.7":"middle-earth-0.6.5";
+    if(this.meta("defaultStartup")===startup)return false;
     if (this.activeId && this.row(this.activeId)) this.saveActive();
     const id = this.ensureMiddleEarth();
-    if (!id) return;
-    this.setMeta("defaultStartup", "middle-earth-0.6.5");
+    if (!id) return false;
     this.activeId = id;
     this.load(this.row(id)!);
+    this.saveActive();
+    this.setMeta("defaultStartup", startup);
     this.setMeta("activeWorldId", id);
     this.world.announce();
+    return true;
   }
 
   list(): WorldCard[] {
@@ -273,7 +277,7 @@ export class WorldLibrary {
     return { deleted: id, worlds: this.list() };
   }
 
-  exportCatalog(): { activeId: string; worlds: Array<WorldCard & { payload: string }> } {
+  exportCatalog(): { defaultStartup:string; activeId: string; worlds: Array<WorldCard & { payload: string }> } {
     const rows = this.db.prepare("select id, name, preset, updated_at, thumbnail, payload from saved_worlds").all() as Array<{
       id: string;
       name: string;
@@ -283,6 +287,7 @@ export class WorldLibrary {
       payload: string;
     }>;
     return {
+      defaultStartup:this.meta("defaultStartup"),
       activeId: this.activeId,
       worlds: rows.map((row) => ({
         id: row.id,
@@ -296,7 +301,7 @@ export class WorldLibrary {
     };
   }
 
-  importCatalog(catalog: { activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): boolean {
+  importCatalog(catalog: { defaultStartup?:string; activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): boolean {
     const worlds = Array.isArray(catalog.worlds) ? catalog.worlds : [];
     if (!worlds.length) throw new Error("catalog has no worlds");
     this.db.prepare("delete from saved_worlds").run();
@@ -321,6 +326,7 @@ export class WorldLibrary {
       imported += 1;
     }
     if (!imported) throw new Error("catalog worlds could not be imported");
+    this.setMeta("defaultStartup",catalog.defaultStartup??"");
     const upgraded = this.upgradeIsland();
     const activeId = catalog.activeId && this.row(catalog.activeId) ? catalog.activeId : (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
     this.activeId = activeId;

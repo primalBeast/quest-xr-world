@@ -98,6 +98,7 @@ export interface XrContext {
   saveWorld: (name: string, replace?: boolean) => Promise<void>;
   loadSave: (id: string) => Promise<void>;
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
+  visitShire?: () => Promise<void>;
   visitMiddleEarth?: () => Promise<void>;
   visitIsland: () => Promise<void>;
   visitCafe: () => Promise<void>;
@@ -168,11 +169,12 @@ const MENU_BUTTONS = [
 export const MENU_CANVAS_HEIGHT = 1280;
 export const SAVE_BUTTONS = ["Save now", "Slot 1", "Slot 2", "Slot 3", "Back", "Exit VR"] as const;
 
-export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Christmas Café Island","Middle-earth","Back","Exit VR"] as const;
+export const WORLD_BUTTONS = ["Object Mall","Starter Island","Browse Designs","Next World","Christmas Café Island","Middle-earth","The Shire","Back","Exit VR"] as const;
 
-export function travelCommand(button:string, ctx:Pick<XrContext,"visitMiddleEarth"|"visitMall"|"visitIsland"|"visitCafe"|"cycleWorld">) {
+export function travelCommand(button:string, ctx:Pick<XrContext,"visitShire"|"visitMiddleEarth"|"visitMall"|"visitIsland"|"visitCafe"|"cycleWorld">) {
   switch (button) {
     case "Object Mall": return ctx.visitMall;
+    case "The Shire": return ctx.visitShire;
     case "Middle-earth": return ctx.visitMiddleEarth;
     case "Starter Island": return ctx.visitIsland;
     case "Christmas Café Island": return ctx.visitCafe;

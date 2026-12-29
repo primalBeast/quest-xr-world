@@ -1,3 +1,5 @@
+import { shireModel } from "./shireModels.ts";
+import { isShireBuilding } from "../shared/shire.ts";
 import { santaFigure } from "./santa.ts";
 import { laneModel } from "./hollyLane.ts";
 import * as T from "three";
@@ -15,6 +17,11 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
+  if(isShireBuilding(id)){
+    const {root,tick}=shireModel(id);
+    modelTicks.set(root,tick);
+    return root;
+  }
   if (id==="santa_claus") return santaFigure();
   if (id.startsWith("cafe-")) return laneModel(id);
   if (id==="festival-fir") return festiveFir();

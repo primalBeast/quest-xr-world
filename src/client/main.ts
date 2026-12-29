@@ -1,3 +1,6 @@
+import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
+import { BRIDGE, shireArrival, sceneryKind } from "../shared/shire.ts";
+import { seedShire } from "../shared/shireSeed.ts";
 import { island } from "../shared/heightmap.ts";
 import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
 import { inlandMaterial } from "./hydrology.ts";
@@ -200,6 +203,8 @@ scene.environmentIntensity = .18;
 
 const terrainGroup = new THREE.Group();
 const objectGroup = new THREE.Group();
+const shireBatches=new ShireBatches();
+scene.add(shireBatches.group);
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
 ocean.rotation.x = -Math.PI / 2;
@@ -268,10 +273,15 @@ function viewportHeight() {
   return Math.max(1, Math.round(window.visualViewport?.height ?? innerHeight));
 }
 
+function arrivalFov(large:boolean){
+  return large && island?.grid.shire ? Math.min(104,Math.max(68,2*Math.atan(.55/camera.aspect)*180/Math.PI)):68;
+}
+
 function resizeRenderer() {
   const width = viewportWidth();
   const height = viewportHeight();
   camera.aspect = width / height;
+  if(state)camera.fov=arrivalFov(onIsland());
   camera.updateProjectionMatrix();
   renderer.setSize(width, height, false);
   canvas.style.width = `${width}px`;
@@ -324,6 +334,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.position.set(object.position.x - base.x, object.position.y, object.position.z - base.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
+  if(object.templateId===BRIDGE){mesh.scale.copy(object.scale);mesh.updateMatrix();return;}
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   const crush = Math.max(0, Math.min(1, Number(object.props.crush ?? 0)));
   const pancake = object.props.crushed === true || crush >= 0.98;
@@ -368,7 +379,8 @@ function makeObjectMesh(object: WorldObject): THREE.Object3D | null {
   const dist = Math.hypot(object.position.x - player.x, object.position.z - player.z);
   const lod = dist < 48 ? 0 : dist < 140 ? 1 : 2;
   if (villageOnly(object) || object.props.destroyed === true) return null;
-  const mesh=propModel(object,template,lod);
+  const kind=sceneryKind(object.templateId);
+  const mesh=kind?sceneryRoot(kind):propModel(object,template,lod);
   const isNew = !knownObjects.has(object.id);
   const alreadyVisible = sceneHasObject(object.id) || quietArrivals.has(object.id);
   knownObjects.add(object.id);
@@ -463,6 +475,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     restingOn.clear();
     motion.clear();
     walkerVy.clear();
+    camera.fov=arrivalFov(large);
     camera.far=large ? island!.grid.size*1.65 : 1200;
     camera.near=large ? .25 : .12;
     camera.updateProjectionMatrix();
@@ -475,6 +488,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     const peak=large ? next.landmarks.find(mark=>mark.name==="Caradhras")?.position : undefined;
     player.yaw=peak?Math.atan2(player.x-peak.x,player.z-peak.z):Math.PI;
     player.pitch=large ? .22 : -.12;
+    if(large && island?.grid.shire)faceShire();
     glide=null;
     dragging=false;
     heldId=selectedId=null;
@@ -654,7 +668,10 @@ function applyEnvironment(lightning = 0) {
 
   renderer.toneMappingExposure = snap.exposure + lightning * 0.35;
   scene.environmentIntensity = snap.environment;
-  hemi.intensity = snap.ambient;
+  const shire=onIsland() && island?.grid.shire
+    ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-shireArrival.x,player.z-shireArrival.z),102,158) : 0;
+  hemi.intensity = snap.ambient+shire*snap.daylight*1.18;
+  shireBatches.daylight=snap.daylight;
   hemi.color.set(0x819cd4).lerp(skyFill,snap.daylight).lerp(cloudFill,snap.cloudCover*.6*snap.daylight);
   hemi.groundColor.set(0x282c40).lerp(earthBounce,snap.daylight);
   applyMallQuality();
@@ -1143,7 +1160,7 @@ const bottomOffsets = new Map<string, number>();
 
 function resetBodies() {
   docks.length = 0;
-  for (const object of state?.objects ?? []) if (object.templateId === "dock") docks.push(object);
+  for (const object of state?.objects ?? []) if (object.templateId === "dock" || object.templateId===BRIDGE) docks.push(object);
   seated.clear();
   bottomOffsets.clear();
 }
@@ -1183,7 +1200,7 @@ function tickBodies(dt: number, time: number) {
     }
     // Docks provide a deck, and patrols sample water at their live coordinates
     // in settleWalker, independent of the saved home position.
-    if (templateId === "dock" || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
+    if (templateId === "dock" || templateId===BRIDGE || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
       motion.stop(id);
       continue;
     }
@@ -1980,6 +1997,30 @@ async function switchWorld(request:()=>Promise<WorldState>) {
   }
 }
 
+function faceShire(){
+  player.yaw=shireArrival.yaw;
+  player.pitch=shireArrival.pitch;
+  rig.mode="first";
+  avatar.visible=false;
+  document.body.classList.remove("third","map-open");
+  setPanelCollapsed("comfort-panel",true);
+  $("camera-toggle").textContent="1st Person";
+}
+
+async function visitShire(){
+  if(switching || !state)return;
+  if(!onIsland())await visit("middle-earth");
+  if(!onIsland() || !island?.grid.shire)throw Error("The Shire is unavailable on this map");
+  glide=null;
+  keys.clear();
+  faceShire();
+  teleportTo(shireArrival.x,shireArrival.z);
+  xrSystem.arrive();
+  ($("world-manager") as HTMLDialogElement).close();
+  setStatus("The Shire • Bag End");
+  sendPose(true);
+}
+
 async function visitCafe(){
   if (switching || !state) return;
   if (state.biomeRules.preset!=="starter-island") await visit("starter-island");
@@ -2240,7 +2281,7 @@ async function loadProgress(id: string) {
   } else {
     world = await readLocalSave(id);
   }
-  if(world.biomeRules.preset==="middle-earth")await ensureIsland();
+  if(world.biomeRules.preset==="middle-earth"){await ensureIsland();seedShire(world);}
   if(localSlot && world.worldId!==state?.worldId && (world.biomeRules.preset==="middle-earth" || onIsland())){
     const destination=world.biomeRules.preset;
     if(destination!=="middle-earth" && destination!=="starter-island" && destination!=="object-mall")
@@ -2441,6 +2482,7 @@ async function boot() {
   document.body.classList.toggle("third", true);
   $("camera-toggle").textContent = "3rd Person";
   avatar.visible = true;
+  if(onIsland() && island?.grid.shire)faceShire();
   syncRigInputs();
   const notes = await api("/api/release-notes");
   $("notes-body").textContent = notes.markdown;
@@ -2595,6 +2637,7 @@ function bindUi() {
     $("btn-mute").textContent = audio.muted ? "Unmute" : "Mute";
   };
   $("open-mall").onclick = () => visit("object-mall").catch(console.error);
+  $("open-shire").onclick = () => visitShire().catch(error=>setStatus(String(error)));
   $("open-cafe").onclick = () => visitCafe().catch(error=>setStatus(String(error)));
   $("open-middle-earth").onclick = () => visit("middle-earth").catch(console.error);
   $("open-island").onclick = () => visit("starter-island").catch(console.error);
@@ -3075,7 +3118,7 @@ const xrSystem = createXrSystem({
     await api("/api/redo", {});
   },
   visitMall: ()=>visit("object-mall"),
-  visitCafe,
+  visitCafe, visitShire,
   visitMiddleEarth: ()=>visit("middle-earth"),
   visitIsland: ()=>visit("starter-island"),
   cycleWorld: () => !owner ? visit(portalTarget(state?.biomeRules.preset) ?? "starter-island") : switchWorld(async () => {
@@ -3513,6 +3556,7 @@ renderer.setAnimationLoop((time) => {
       if (child.userData.santa) animateSanta(child, clock, mallDistance);
     }
   }
+  shireBatches.update(objectGroup.children,player.x-origin.x,player.z-origin.z,clock,renderer.xr.isPresenting?renderer.xr.getCamera():cam,xrRig);
   tickFir(clock);
   animateBurns(clock);
   syncFireAudio(time);

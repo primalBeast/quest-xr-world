@@ -1,3 +1,5 @@
+import { laneMask } from "./shireRoads.ts";
+import { SHIRE_X, SHIRE_Z } from "../shared/shire.ts";
 import * as T from "three";
 import { islandFolder, installIsland, loadIsland, type HeightGrid } from "../shared/heightmap.ts";
 import { sampleDeltaHeight,samplePaint } from "../shared/terrain.ts";
@@ -140,7 +142,8 @@ export class IslandTerrain {
   }
 }
 
-function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture){
+function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture,shire:boolean){
+  const lanes=shire?laneMask():null;
   map.colorSpace=T.SRGBColorSpace;
   for(const tex of [map,baked,ao])tex.flipY=false;
   const mat=new T.MeshStandardMaterial({map,roughness:.89});
@@ -148,12 +151,19 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
     if(!mat.map)return; // wireframe
     shader.vertexShader="attribute vec4 paint; varying vec4 painted; varying vec3 terrainPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>",
       "#include <begin_vertex>\nterrainPoint=position; painted=paint;");
-    Object.assign(shader.uniforms,{cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
+    Object.assign(shader.uniforms,{lanes:{value:lanes},cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
     shader.fragmentShader=`
       varying vec3 terrainPoint;
       varying vec4 painted;
-      uniform sampler2D baked,occlusion,cliff;
+      uniform sampler2D lanes,baked,occlusion,cliff;
       uniform float metres;
+      float meadow(vec2 p){
+        vec2 f=fract(p);f=f*f*(3.-2.*f);
+        vec2 cell=floor(p);
+        vec4 h=cell.x+cell.y*137.+vec4(0.,1.,137.,138.);
+        h=fract(h*.1031);h*=h+33.33;h=fract(h*(h+h));
+        return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y)-.5;
+      }
       float grain(vec2 p){
         vec2 f=fract(p);f=f*f*(3.-2.*f);
         vec3 q=fract(floor(p).xyx*vec3(.1031,.103,.0973));
@@ -185,12 +195,21 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
           diffuseColor.rgb*=mix(vec3(1.),clamp(grit*3.7+.23,.45,1.85),.63*(1.-smoothstep(15.,120.,distanceM)));
         }
       }
+      vec2 village=terrainPoint.xz-vec2(${SHIRE_X}.0,${SHIRE_Z}.0);
+      float pasture=${shire?"1.":"0."}*(1.-smoothstep(96.,127.,max(abs(village.x),abs(village.y)*1.2)));
+      if(pasture>0.){
+        float fleck=meadow(village*3.)+.6*meadow(village*17.);
+        float road=smoothstep(.08,.97,texture2D(lanes,(village+.14*fleck)/256.+.5).r+.14*fleck);
+        vec3 grass=mix(vec3(.052,.119,.021),vec3(.22,.34,.062),.5+meadow(village*.12)+.34*fleck);
+        vec3 clay=vec3(.39,.252,.129)*(1.+.62*fleck+.32*meadow(village*.7));
+        diffuseColor.rgb=mix(diffuseColor.rgb,mix(grass,clay,road),pasture);
+      }
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
-      if(closeUp>0.) detail=closeUp*(grain(ground*2.)+.45*grain(ground*13.));
+      if(closeUp>0.) detail=closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
       diffuseColor.rgb*=mix(.38,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
     `).replace("#include <normal_fragment_maps>",`
       vec3 relief=mat3(viewMatrix)*vec3(n.x+detail*.09,n.z,-n.y);
-      normal=normalize(mix(normal,relief,.82-.45*closeUp));
+      normal=normalize(mix(normal,relief,(.82-.45*closeUp)*(1.-pasture)));
     `);
   };
   return mat;
@@ -217,7 +236,7 @@ export async function prepareIsland(cliff:T.Texture){
     })
   ] as const);
   const water=buildHydrology(data.water);
-  const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff));
+  const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff,data.grid.shire));
   installIsland(data);
   return {terrain,water};
 }

@@ -77,4 +77,10 @@ Each upstream-to-downstream point gives X, water Y, Z and full width in metres. 
 ]
 ```
 
-An array or a `landmarks` or `viewpoints` wrapper is accepted. Each position is XYZ in metres as an array or object. The loader also accepts `worldPosition`, `suggestedCameraPosition` and `target`. Suggested camera fields are optional metadata. The headset remains player-controlled. Missing IDs use the array index. Without a spawn ID the loader adds an arrival on a level overlook selected from the grid 680–1,300 m from Caradhras when available, otherwise the first dry landmark or the centre. The player starts grounded and turns toward Caradhras when available.
+An array or a `landmarks` or `viewpoints` wrapper is accepted. Each position is XYZ in metres as an array or object. The loader also accepts `worldPosition`, `suggestedCameraPosition` and `target`. Suggested camera fields are optional metadata. The headset remains player-controlled. Missing IDs use the array index. On the shipped Shire bake the loader sets spawn on Shire Lane and updates The Shire camera and look target. On other maps without a spawn ID the loader adds an arrival on a level overlook selected from the grid 680–1,300 m from Caradhras when available, otherwise the first dry landmark or the centre. This fallback turns the grounded player toward Caradhras when available.
+
+## Shire runtime layer
+
+On the shipped bake, the landmark named The Shire within one metre of (−6253, −2215) enables a local elevation blend in `HeightGrid.elevation`. Both processes apply it after bilinear interpolation and before sculpt deltas. The seven files stay unchanged. The loader appends one 14.2 m millpond polygon to the five baked lakes. Its submerged margins extend under dry ground to hide triangulation edges. The client shades the roads in world space. Keep bank profiles, water coverage, bridge support and site coordinates synchronized in `src/shared/shire.ts`.
+
+The lane arrival uses (−6249, −2241) and samples the current terrain including saved edits. The camera sits 1.62 m above the lane and looks uphill between Bag End and the Party Tree. Use separate installation markers for the original village and the gardens to preserve deletions across upgrades. The 72 m physics focus is independent of the rendering cutoffs.

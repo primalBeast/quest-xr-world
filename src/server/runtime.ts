@@ -350,10 +350,9 @@ export async function activateIslandWorld(): Promise<void> {
     return;
   }
   if (!library) return;
-  const before = library.activeId;
-  library.openDefaultWorld();
+  const migrated=library.openDefaultWorld();
   if (library.activeId) library.saveActive();
-  if (library.activeId !== before) await persistPostgres();
+  if (migrated) await persistPostgres();
 }
 
 async function bootStore(): Promise<void> {
@@ -480,7 +479,7 @@ async function hydrateFromPostgres(): Promise<void> {
   try {
     world.ensureIslandPreset();
     world.repairStarterIsland();
-    library.openDefaultWorld();
+    upgradedIsland=library.openDefaultWorld() || upgradedIsland;
     if (library.activeId) library.saveActive();
   } catch (error) {
     console.error("[hydrate] island repair failed", error);
@@ -1297,10 +1296,9 @@ export async function handleAppRequest(req: IncomingMessage, res: ServerResponse
     try {
       await ensureIsland();
       if (library) {
-        const before = library.activeId;
-        library.openDefaultWorld();
+        const migrated=library.openDefaultWorld();
         if (library.activeId) library.saveActive();
-        if (library.activeId !== before) await persistPostgres();
+        if (migrated) await persistPostgres();
       }
     } catch (error) {
       console.warn("Middle-earth unavailable", error);

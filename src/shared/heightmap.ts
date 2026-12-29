@@ -1,3 +1,4 @@
+import { shireArrival, shireView, millpond, shireHeight, SHIRE_X, SHIRE_Z } from "./shire.ts";
 import { unzlibSync } from "three/addons/libs/fflate.module.js";
 import type { Landmark, Vec3 } from "./schema.ts";
 
@@ -38,6 +39,7 @@ export function decodeHeightPNG(bytes: Uint8Array) {
 }
 
 export class HeightGrid {
+  shire=false;
   constructor(readonly width:number, readonly height:number, readonly samples:Uint16Array,
     readonly size:number, readonly min:number, readonly max:number, readonly sea:number){
     if(![size,min,max,sea].every(Number.isFinite) || size<=0 || max<=min || width*height!==samples.length)
@@ -50,10 +52,11 @@ export class HeightGrid {
     const col=Math.min(w-2,Math.floor(u)),row=Math.min(h-2,Math.floor(v));
     const i=row*w+col, fx=u-col,fy=v-row;
     const a=s[i]+(s[i+1]-s[i])*fx,b=s[i+w]+(s[i+w+1]-s[i+w])*fx;
-    return this.min+(a+(b-a)*fy)*((this.max-this.min)/65535);
+    const raw=this.min+(a+(b-a)*fy)*((this.max-this.min)/65535);
+    return this.shire ? shireHeight(x,z,raw) : raw;
   }
   normal(x:number,z:number,out:Vec3){
-    const e=this.size/(this.width-1);
+    const e=this.shire && Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100 ? .5 : this.size/(this.width-1);
     const half=this.size/2;
     const loX=Math.max(-half,x-e),hiX=Math.min(half,x+e);
     const loZ=Math.max(-half,z-e),hiZ=Math.min(half,z+e);
@@ -107,13 +110,23 @@ export async function loadIsland(read:(file:string)=>Promise<Uint8Array>):Promis
     return {id:String(m.id??i),name:String(m.name??m.id??i),position:xyz(m.position??m.worldPosition??m),
       camera:camera && xyz(camera),lookAt:look && xyz(look)};
   });
-  if(!landmarks.some(m=>m.id==="spawn")){
+  grid.shire=landmarks.some(m=>m.name==="The Shire" && Math.hypot(m.position.x-SHIRE_X,m.position.z-SHIRE_Z)<1);
+  if(grid.shire){
+    const {x,z}=shireArrival,y=grid.elevation(x,z);
+    const spawn={id:"spawn",name:"Shire Lane",position:{x,y,z}};
+    const old=landmarks.find(m=>m.id==="spawn");
+    if(old)Object.assign(old,spawn);
+    else landmarks.unshift(spawn);
+    Object.assign(landmarks.find(m=>m.name==="The Shire")!,shireView(y));
+  }else if(!landmarks.some(m=>m.id==="spawn")){
     const summit=landmarks.find(m=>m.name==="Caradhras")?.position;
     const {x,z}=summit && findOverlook(grid,summit) ||
       landmarks.find(m=>grid.elevation(m.position.x,m.position.z)>grid.sea)?.position || {x:0,z:0};
     landmarks.unshift({id:"spawn",name:"Arrival",position:{x,y:grid.elevation(x,z),z}});
   }
-  return {grid,landmarks,water:parseHydrology(water)};
+  const hydrology=parseHydrology(water);
+  if(grid.shire)hydrology.lakes.push(millpond());
+  return {grid,landmarks,water:hydrology};
 }
 
 // Evaluate once per bake, never on a frame. Prefer a level shoulder with a clear

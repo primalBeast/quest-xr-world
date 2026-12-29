@@ -66,3 +66,10 @@ export function withinRayRange(distance: number, range = XR_RAY_RANGE): boolean 
 export function quantizeHour(timeOfDay: number, stepsPerHour = 120): number {
   return Math.round(timeOfDay * stepsPerHour) / stepsPerHour;
 }
+
+// Single-eye main colour pass, square 90° reference frustum. Headset frame
+// time (11.1–13.9 ms) needs separate on-device verification.
+export const SHIRE_BUDGET={
+  village:{triangles:95000,calls:105},
+  landscapeAndVillage:{triangles:240000,calls:220}
+};

@@ -43,7 +43,7 @@ it("loads the Middle-earth heightmap, hydrology and landmarks",async()=>{
   const {grid,water,landmarks}=await loadIsland(name=>readFile("public"+islandFolder+name));
   expect(grid).toMatchObject({size:24576,width:4096,height:4096,min:-80,max:1400});
   expect(water.rivers).toHaveLength(44);
-  expect(water.lakes).toHaveLength(5);
+  expect(water.lakes).toHaveLength(6); // five baked lakes plus the millpond
   expect(landmarks.map(m=>m.name)).toEqual(expect.arrayContaining(["The Shire","Rivendell"]));
 });
 

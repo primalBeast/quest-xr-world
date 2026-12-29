@@ -4,15 +4,19 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.6**
+Current version: **0.6.7**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
 
-Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The optional 24.576 km square world opens on a mountain overlook facing Caradhras. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. It starts with terrain, rivers, lakes and ocean only. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
+Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
 
-Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
+Choose **Worlds → The Shire** or **Y → Worlds → The Shire** to return to the lane. Follow Bagshot Row past twelve round doors, then walk downhill through Party Field to the watermill. The mill lane ends at the dry loading yard. Cross the double-arch bridge to the Green Dragon Inn. The buildings are exteriors. The millpond supports wading and floating objects. Building damage persists in saves and destroying the bridge removes its walkable deck.
+
+Look for the No Admittance sign at Bag End, raised kitchen gardens, apple orchards, flowering crabapples, washing lines and the reed beds beneath the willows. Lanterns brighten at dusk. Try Grab on a bench, wheelbarrow, mailbox, barrel or stack of crates. Strike a fence or garden bed to break it. Each section or bed has its own saved damage.
+
+Version 0.6.7 switches existing libraries to Middle-earth once and keeps Starter Island and your builds. Later owner world choices persist. Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
 
 Lower terrain under a prop or remove its support to watch it settle. Throw a crate from dry land into a river or lake to see it float. Heavy rocks sink.
 
@@ -122,7 +126,7 @@ Destroyed models shed their own parts or surface fragments. They spin, fall and 
 
 ## Worlds
 
-As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. The creation form offers Starter Island, Archipelago, Alpine Valley, Calm Ocean and Object Mall. Visit Middle-earth creates its own saved world on the first owner visit.
+As owner, open **Worlds** to create, rename, duplicate, or delete saved worlds. **Close World** saves a screenshot and returns to the World Manager. The creation form offers Starter Island, Archipelago, Alpine Valley, Calm Ocean and Object Mall. The first startup with the shipped map creates or reopens the saved Middle-earth world.
 
 ### Christmas Island repair in v0.5.50
 

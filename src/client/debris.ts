@@ -71,7 +71,7 @@ export function collapseField(scene:T.Scene){
     root.updateWorldMatrix(true,true);
     root.traverseVisible(node=>{
       if(!(node instanceof T.Mesh) || node.userData.post!==undefined)return;
-      const material=Array.isArray(node.material)?node.material[0]:node.material;
+      const material=node.userData.debrisMaterial ?? (Array.isArray(node.material)?node.material[0]:node.material);
       if(!material || material.isShaderMaterial || material.blending===T.AdditiveBlending)return;
       const geometry=node.geometry as T.BufferGeometry;
       if(!geometry.getAttribute("position"))return;
