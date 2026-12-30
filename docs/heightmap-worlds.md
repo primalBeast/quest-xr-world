@@ -116,3 +116,11 @@ Use landmark 18 at (−1068.759, 246.54, −2511.088) as the fixed origin. Local
 The two channels at X ±26 follow different profiles in `cascade`. Use these for the terrain cuts, rocky banks and animated water. Start the ribbons inside the mountain and finish submerged at Z 103. Bend the lower ribbons independently of the channel centreline and submerge the banks before the final row. Fit the two foam patches to the local river slope near (−26, 98) and (26, 96). Three shorter visual cascades drain from the side vaults onto the slope. Keep the original river width, elevation and buoyancy mesh. The cascades and fountains are visual effects. Batch the gorge vegetation, ledges, falls and spray separately from the destructible architecture. Use the graded surface normals for cliff shading.
 
 Retain the original Rivendell mark and add Council of Elrond at local (48, 0, 6) once. Use the shared yaw, datum and deck heights for all three seeded assemblies, even where their origins lie above the terrain. Keep the seven baked assets unchanged.
+
+## Minas Tirith runtime layer (v0.6.23)
+
+At the eastern foot of Mindolluin, subtract (2270, 3452) from world XZ and measure radius as `hypot(max(0, x), z / 0.92)`. The seven half ellipses have east radii of 105, 91, 80, 69, 58, 47 and 36 m. The outer wall spans 193.2 m north to south. The terraces rise from 30 to 180 m at 25 m intervals. Place the terrain 6 cm beneath the paving and smooth each rise over 2.1 m behind its retaining wall. Fade into the rear slope from X 2268 to 2254 and into the outer hillside from radius 108 to 126 m. Use the graded normals for cliff shading.
+
+Run the 8 m wide paved road from the Great Gate at (2375, 30, 3452) to X 2391. Keep the apron level through the Minas Tirith mark at X 2389 and fade out by X 2396. The river mesh begins near X 2398 on this line. Verify clearance against the triangles along the bend. Apply grading before sparse edits and preserve the seven baked files, riverbed and water physics. The summit fountain uses a visual water surface only.
+
+Install the three fixed assemblies at a common Y datum of 30 m. The White Tower destination is in the court at (2301, 180, 3455). Use the installed templates as the migration marker so deleting a structure or either landmark persists.

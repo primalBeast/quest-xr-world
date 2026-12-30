@@ -115,3 +115,10 @@ export const RIVENDELL_BUDGET = {
   mid: { triangles: 31000, calls: 21 },
   far: { triangles: 3800, calls: 10 }
 };
+
+// All seven tiers, the prow, court water and intact supports per eye.
+export const MINAS_TIRITH_BUDGET = {
+  near: { triangles: 110000, calls: 24 },
+  mid: { triangles: 31000, calls: 21 },
+  far: { triangles: 3800, calls: 10 }
+};

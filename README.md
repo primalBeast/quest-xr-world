@@ -4,15 +4,17 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.22**
+Current version: **0.6.23**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
 
-Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Council of Elrond, Rohan, Minas Tirith, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
+Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Council of Elrond, Rohan, Minas Tirith, White Tower, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
 
 Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
+
+**Minas Tirith** — Choose **Teleport → Minas Tirith** to arrive on the dry road between Mindolluin and the Anduin. Look up past the Great Gate to the ribbed grey-beige cliff and the White Tower’s slate spire, then walk between the open bronze-bound doors into the first circle. The five intermediate gates are closed. Choose **Teleport → White Tower** to explore the Court of the Fountain, the leafless White Tree and the steps out onto the prow. Look down over the pilastered walls, slate hips, gables and domes. At dusk, look for dark stone mullions against the warm windows of the Hall and White Tower. The lower city, upper city and Citadel can collapse independently. Existing Middle-earth saves receive the city once.
 
 **Rivendell (Imladris)** — Choose **Teleport → Rivendell** for the arrival court. Climb the lantern-lined stairs between the fountains to Elrond’s balcony. Cross the side streams to explore the domed pavilion and the Council circle, or walk northwest across the high arch over the Bruinen and turn around for the valley view. From the bridge, look for three smaller falls beneath the stone vaults and foam rings where the two main streams meet the river. At dusk the water dims to cool blue and the windows and spire glow through the autumn woods. **Teleport → Council of Elrond** puts you inside the ring of sixteen seats facing the pedestal and gorge.
 

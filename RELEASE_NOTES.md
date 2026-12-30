@@ -1,3 +1,11 @@
+## v0.6.23 — 2026-12-30
+
+- Built Minas Tirith into Mindolluin with seven stepped limestone walls, 175 townhouses, a fractured rock prow and an open Great Gate facing the Anduin.
+- Sculpted the prow with grey-beige rock ribs, ledges and a broken crest. Added tapered pilasters, varied slate roofs, a sharper tower spire with corner pinnacles and mullioned Citadel windows.
+- Added Minas Tirith and White Tower teleports, the Court of the Fountain with animated water and a bare White Tree, the Hall of the Kings, a 72 m tower and warm dusk lighting.
+- Graded the terraces and dry approach without changing baked water or saved placements. Existing Middle-earth saves gain three independently destructible assemblies once.
+- Added tests for both arrivals, river clearance, solid walls, rendered steps, tower sightlines, rotated support damage, save upgrades, culling and per-eye budgets.
+
 ## v0.6.22 — 2026-12-30
 
 - Built Rivendell around landmark 18 with Elrond’s house, two wings, a lit spire, a domed pavilion and a new Council of Elrond teleport.

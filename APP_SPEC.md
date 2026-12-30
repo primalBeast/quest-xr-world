@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.22**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.23**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.22`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.23`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.22"
+APP_VERSION = "0.6.23"
 SCHEMA_VERSION = 1
 ```
 
@@ -274,6 +274,16 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Cover the full heightmap square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. For Middle-earth only, multiply `min(0.00045, 0.00013 + fogDensity * 0.012)` by `6144 / worldSizeMeters` when the loaded grid exceeds 6,144 m. Keep the base density for smaller, equal or unknown sizes. Verify quarter density on the 24,576 m grid, including when the weather reaches the cap.
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
+
+### Minas Tirith and the White Tower in Middle-earth
+
+Use the schema-1 layout in `src/shared/minasTirith.ts`. Face +X from Mindolluin. Set the rear seam at (2270, 30, 3452). Give the seven half ellipses east radii of 105, 91, 80, 69, 58, 47 and 36 m, scaling their north and south radii by 0.92. Rise from 30 to 180 m in six 25 m increments. Grade the interpolated heightmap before edits, end all grading by X 2396 and leave the Anduin triangles and bed intact. Reproject cliff detail using the graded normals.
+
+Build weathered ivory ashlar walls with battered buttresses, crenellations, arcaded flanks and bastions. Alternate the five intermediate gatehouses at ±0.62 radians from east with seven treads each. Pack the terraces with 175 houses, varied slate gables, hipped roofs and small domes. Add tapered pilasters between buttresses on tiers 2–6 at near and mid detail. Open the iron-bound leaves inside the Great Gate at (2375, 30, 3452). Run the central fractured rock prow from X 2304 to a tip at X 2368, Y 178. Keep the central walk at Y 178 and break its edges into an uneven crest, vertical ribs, stepped ledges and a broader root. Use grey-beige rock with irregular fissures and cool dusk highlights. Leave room to cross the first terrace behind the gate. Climb ten 20 cm steps from the prow to the summit arch. Centre a patterned circular court on (2295, 180, 3452) with a rippling basin, pale bare White Tree and buttressed Hall of the Kings. Raise the octagonal White Tower at (2286, 180, 3438) with ribs, paired lancets, eight slender corner pinnacles and a dark octagonal slate spire with a needle tip reaching Y 252. Divide the tall Hall and tower windows with dark stone mullions and add transoms at near detail. Add tree and star banners and use the shared night uniform for warm windows and braziers.
+
+Install the lower three tiers, upper three tiers with prow, and Citadel as separate fixed fortress objects with six, six and four supports respectively. Add the three templates and two landmarks once, respecting removals, portal transfers and saved coordinates. Confirm rotated strikes, individual post visibility across detail changes and independent collapse on the third support loss. Verify dry, clear arrivals 8 cm above the apron at (2389, 30, 3452) facing the gate and court at (2301, 180, 3455) facing (2295, 3451) in XZ. Raycast the passage, paving, stairs and spire sightlines.
+
+Switch cached geometry at 190 and 680 m and cull at 4,200 m. Enforce `MINAS_TIRITH_BUDGET` for all three intact objects per eye, including the fountain and supports. Limit near to 110,000 triangles and 24 calls, mid to 31,000 and 21, far to 3,800 and 10. Check daylight and dusk from the Pelennor, both flanks and the court. Verify Quest frame time separately.
 
 ### Rivendell and the Council of Elrond in Middle-earth
 
@@ -1234,4 +1244,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.22`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.23`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

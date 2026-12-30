@@ -1,3 +1,4 @@
+import { minasTirithSite, minasTirithDeck, minasTirithBlocked } from "./minasTirith.ts";
 import { rivendellSite, rivendellDeck, rivendellBlocked } from "./rivendell.ts";
 import { blackGateSite, blackGateBlocked, blackGateDeck } from "./blackGate.ts";
 import { baradDurBlocked, baradDurDeck } from "./baradDur.ts";
@@ -60,7 +61,8 @@ export function supportHeight(
         }
         // Select the reachable level below a gatehouse or balcony.
         const reachable=(feetY+STEP_UP-p.y)/s.y;
-        const h=site.id.startsWith("rivendell-") ? rivendellDeck(site.id,localX,localZ,reachable)
+        const h=minasTirithSite(site.id) ? minasTirithDeck(site.id,localX,localZ,reachable)
+          : site.id.startsWith("rivendell-") ? rivendellDeck(site.id,localX,localZ,reachable)
           : site.id.startsWith("black-gate-") ? blackGateDeck(site.id,localX,localZ,reachable)
           : site.id==="barad-dur-base" ? baradDurDeck(localX,localZ,reachable)
           : site.id.startsWith("barad-dur-") ? undefined
@@ -176,10 +178,12 @@ export function blockedAtFortress(x:number,y:number,z:number,objects:readonly Wo
   for(const o of objects){
     const gate=blackGateSite(o.templateId);
     const valley=rivendellSite(o.templateId);
-    if((!valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
+    const city=minasTirithSite(o.templateId);
+    if((!city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
     const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
     const u=((x-p.x)*c-(z-p.z)*a)/s.x,v=((z-p.z)*c+(x-p.x)*a)/s.z,h=(y-p.y)/s.y;
-    if(valley ? rivendellBlocked(valley.id,u+valley.x,h,v+valley.z,Number(o.props.brokenPosts??0))
+    if(city ? minasTirithBlocked(city.id,u+city.x,h,v+city.z,Number(o.props.brokenPosts??0))
+      : valley ? rivendellBlocked(valley.id,u+valley.x,h,v+valley.z,Number(o.props.brokenPosts??0))
       : gate ? blackGateBlocked(gate.id,u+gate.x,h,v+gate.z,Number(o.props.brokenPosts??0))
       : baradDurBlocked(u,h,v))return true;
   }

@@ -1,3 +1,4 @@
+import { MINAS_TIRITH_X, MINAS_TIRITH_Z } from "../shared/minasTirith.ts";
 import { rivendellLandscape } from "./rivendellModels.ts";
 import { RIVENDELL_X, RIVENDELL_Z, rivendellRanges } from "../shared/rivendell.ts";
 import { BLACK_GATE_FRONT, BLACK_GATE_X, BLACK_GATE_Z } from "../shared/blackGate.ts";
@@ -285,6 +286,8 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         // Reproject the gneiss using the new escarpment, not the baked slope.
         vec2 dell=terrainPoint.xz-vec2(${RIVENDELL_X},${RIVENDELL_Z});
         float valley=1.-smoothstep(140.,200.,length(dell));
+        vec2 city=terrainPoint.xz-vec2(${MINAS_TIRITH_X}.0,${MINAS_TIRITH_Z}.0);
+        valley=max(valley,1.-smoothstep(116.,135.,length(city)));
         if(valley>0.){
           vec3 slope=transformNormalByInverseViewMatrix(vNormal,viewMatrix);
           n=normalize(mix(n,vec3(slope.x,-slope.z,slope.y),valley));
