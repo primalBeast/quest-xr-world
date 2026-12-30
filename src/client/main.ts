@@ -61,6 +61,8 @@ import { contactFootprint, StackContacts, visibleBottom } from "./contact.ts";
 import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
 import { computeAllFlows, type WaterPath } from "../shared/water.ts";
+import { mordorCoverage } from "../shared/mordor.ts";
+import { MordorStorm } from "./mordorStorm.ts";
 import { SpatialAudio } from "./audio.ts";
 import { createCharacter, createProp } from "./props.ts";
 import { animateCharacter } from "./avatar.ts";
@@ -183,6 +185,13 @@ let atmosphere: AtmosphereState = createAtmosphere();
 let seenAtmosphereEpoch = 0;
 let atmosphereReady = false;
 const sky=skyRig.dome;
+const storm=new MordorStorm(sky.material.uniforms.field.value);
+scene.add(storm.group);
+let stormFlash=0;
+const smoke=new THREE.Color(), smokeDay=new THREE.Color(0x63554c);
+function localThunder(distance:number){
+  if(mordorCoverage(state?.biomeRules.preset,player.x,player.z)>0)audio.thunder(distance);
+}
 
 const maps = makeSurfaceMaps();
 const powder=new Powder();
@@ -452,7 +461,7 @@ let stateSerial=0;
 async function ensureIsland(){
   if(landscape)return;
   try{
-    landscape=await (loading??=prepareIsland(terrainMaterial.userData.cliff));
+    landscape=await (loading??=prepareIsland(terrainMaterial.userData.cliff,storm.groundFlash));
     inland??=new THREE.Mesh(landscape.water.geometry,inlandMaterial(waterMaterial));
   }catch{
     loading=undefined;
@@ -707,7 +716,8 @@ function applyEnvironment(lightning = 0) {
     : weather === "light_rain" ? .012 : weather === "snow_flurry" ? .011 : .004+.0025*snap.daylight;
   const village = state?.biomeRules.preset==="starter-island"
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-cafe.x,player.z-cafe.z),30,46) : 0;
-  (scene.fog as THREE.FogExp2).density=onIsland() ? islandFogDensity(fogDensity,island?.grid.size) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
+  const fog=scene.fog as THREE.FogExp2;
+  fog.density=onIsland() ? islandFogDensity(fogDensity,island?.grid.size) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
@@ -719,7 +729,17 @@ function applyEnvironment(lightning = 0) {
     top.uniforms.top.value.lerp(flashTint,lightning*.16);
     top.uniforms.horizon.value.lerp(flashTint,lightning*.24);
   }
-  (scene.fog as THREE.FogExp2).color.set(palette.horizon);
+  fog.color.set(palette.horizon);
+  const ash=mordorCoverage(state?.biomeRules.preset,player.x,player.z);
+  if(ash>0){
+    keyLight.intensity*=1-.78*ash;
+    fillLight.intensity*=1-.78*ash;
+    scene.environmentIntensity*=1-.63*ash;
+    hemi.intensity=hemi.intensity*(1-.49*ash)+ash*stormFlash*3.6;
+    fog.density+=.00078*ash;
+    fog.color.lerp(smoke.set(0x171418).lerp(smokeDay,snap.daylight),ash);
+    for(const name of ["bottom","horizon","top"])top.uniforms[name].value.lerp(smoke,ash*.93);
+  }
   if (!renderer.xr.isPresenting) {
     const time=formatClock(atmosphere.timeOfDay), label=weatherLabel(weather);
     if ($("sky-time").textContent!==time) $("sky-time").textContent=time;
@@ -3535,7 +3555,11 @@ renderer.setAnimationLoop((time) => {
   }
   cafePowder.walk(player.x,player.z,cafeDistance<27 && !glide && Math.abs(player.y-groundY(player.x,player.z))<.09);
   const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30 || cafeSnow.visible);
-  const lightningChanged = Math.abs(skyNow.lightning - lastLightning) > 0.02 || (skyNow.lightning===0 && lastLightning>0);
+  const previousFlash=stormFlash;
+  stormFlash=storm.update(onIsland()?state!.biomeRules.seed:undefined,clock,player,origin,
+    sky.material.uniforms.sunDir.value.y,sky.material.uniforms.horizon.value,meshHeightAt,localThunder);
+  const localFlashChanged=stormFlash!==previousFlash && (stormFlash===0 || mordorCoverage(state?.biomeRules.preset,player.x,player.z)>0);
+  const lightningChanged = localFlashChanged || Math.abs(skyNow.lightning - lastLightning) > 0.02 || (skyNow.lightning===0 && lastLightning>0);
   if (due(time, lastAtmosphereAt, ATMOSPHERE_INTERVAL_MS) || lightningChanged) {
     applyEnvironment(skyNow.lightning);
     lastAtmosphereAt = time;

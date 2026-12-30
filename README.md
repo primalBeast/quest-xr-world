@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.11**
+Current version: **0.6.12**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -61,7 +61,9 @@ Use the clock and weather controls to see the Sun warm near the horizon, clouds 
 
 Look up on a clear night to see the Milky Way and occasional shooting stars. The first meteor appears after 7–17 seconds of darkness and can cross any part of the sky. Moonlight makes the band fainter. At the shore, look toward the Sun or Moon to see rippling reflections. The water also reflects clouds, sunset colours, lightning and meteors.
 
-The sky, Sun, Moon and clouds share one draw per view. The app ships both textures locally. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
+Look east from western Rohan or Minas Tirith, or southeast from the Dead Marshes, to see the broad charcoal bank over Mordor. Even at noon the clouds form a dark ceiling over Gorgoroth. Near Mount Doom, a dull red glow catches the folds in the cloud base. The bank follows the Ash Mountains and the Mountains of Shadow, covering Gorgoroth and Nurn to the Sea of Nurnen. Daytime flashes light the folds nearest the bolt. At night they spread farther across the clouds, which remain visible between strikes. Beneath it, sunlight and moonlight dim and the air turns smoky. Even in clear weather, branching lightning with white cores and amber edges lights a broad patch of cloud and ground every 3–9 seconds. Look toward the western slopes of Mount Doom for exposed bolts. Nearby strikes bring a delayed rumble after audio unlocks. Mute silences it. Changing the weather leaves this storm in place.
+
+The sky, Sun, Moon and global clouds share one draw per view. Mordor adds one draw for its cloud bank and one during nearby lightning. The client generates a small 3D noise texture and a mask of the mountain rim once for the storm. The app ships both textures locally. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
 
 Lunar image credit goes to NASA’s Goddard Space Flight Center Scientific Visualization Studio, Ernie Wright, using Lunar Reconnaissance Orbiter data. See [Moon Phase and Libration, 2026](https://svs.gsfc.nasa.gov/5587/) and [frame 2177](https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.2177.jpg).
 

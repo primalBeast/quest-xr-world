@@ -48,6 +48,20 @@ export class SpatialAudio {
     }
   }
 
+  thunder(distance:number) {
+    const ctx=this.ctx, clip=this.clips.get("boom");
+    if(ctx?.state!=="running" || !this.master || this.muted || !clip || distance>=2400)return;
+    const source=ctx.createBufferSource(), gain=ctx.createGain(), filter=ctx.createBiquadFilter();
+    source.buffer=clip;
+    source.playbackRate.value=.48;
+    filter.type="lowpass";
+    filter.frequency.value=220;
+    gain.gain.value=.22*(1-distance/2400);
+    source.connect(filter).connect(gain).connect(this.master);
+    source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};
+    source.start();
+  }
+
   effect(name: Effect, point: { x: number; y: number; z: number }) {
     const clip = this.clips.get(name);
     const ctx = this.ctx;

@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.11**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.12**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.11`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.12`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -109,6 +109,8 @@ public/moon-lro.jpg
 public/cloud-field.jpg
 scripts/bake-clouds.mjs
 src/client/lightning.ts
+src/client/mordorStorm.ts
+src/shared/mordor.ts
 src/client/terrainMesh.ts
 src/client/trees.ts
 src/client/textures.ts
@@ -164,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.11"
+APP_VERSION = "0.6.12"
 SCHEMA_VERSION = 1
 ```
 
@@ -462,7 +464,7 @@ lon -81.2453
 timeZone America/Toronto
 ```
 
-Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.010 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.014 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Scale both halos and water glints by disc radius. Mask stars within 0.016 radians of the lunar centre.
+Sample `skyFrame(timeOfDay)` every 1/120 game hour and interpolate normalized directions each frame. Reset on clock jumps. Render the gradient, Sun, Moon and global clouds in one 24 × 12 back-facing sphere draw at far depth with view rotation only, so both eyes see the sky at infinity. The Sun has a 0.010 radian radius, limb darkening, atmospheric glow and warmer light at low elevations. Map the NASA LRO disc onto the Moon with a 0.014 radian radius for headset visibility. Orient the terminator using solar direction and phase, leaving faint earthshine on the dark side. Scale both halos and water glints by disc radius. Mask stars within 0.016 radians of the lunar centre.
 
 ### Island lighting
 
@@ -482,6 +484,9 @@ Keep Holly Lane’s amber glow local to the storefront, windows and decorations.
 - Start weights: clear 0.22, partly cloudy 0.24, overcast 0.14, misty fog 0.10, light rain 0.12, rainstorm 0.08, snow flurry 0.10.
 - Transitions only move to adjacent states. Blend lasts `45 + random()*30` seconds. Time between changes is `180 + random()*180` seconds.
 - Rain: 700 segments. Snow: 500 points. While rain is visible, pick an active cloud for a branching blue-white lightning bolt. Fade the bolt, clouds, sky and terrain lighting together. Use one reusable additive mesh. The first strike occurs after 5–13 seconds in rainstorms or 12–20 seconds in light rain. Subsequent strikes occur every 12–25 seconds or 35–70 seconds respectively. Cancel lightning when rain stops or local snow replaces rain.
+- Only on `middle-earth`, keep a permanent storm independent of global weather. Sample the 4,096² heightmap in world metres. Trace the Ash Mountains, close the eastern plain beyond Nurnen, then follow the southern and western Shadow ridges. Use the clockwise X/Z rim (3190,2550), (3670,2310), (4800,2320), (6300,2100), (6770,2390), (6830,3230), (7130,4080), (7220,4900), (6900,5630), (5960,6120), (5200,6280), (3660,6220), (3110,5780), (3310,4880), (3100,4000), (3210,3400). Smoothstep signed distance from 180 m outside to 180 m inside.
+- Render the storm in one transparent back-face draw using a rebased box centred at (5150,2250,4190) with half-extents (2310,1810,2350) m. Integrate up to nine density samples per eye ray with early exit at 99.5% opacity. Bake a 128² R8 mask of signed rim distance in 5 m increments starting at −180 m. Keep a dense layer along both ranges including the northwest pass. Raise the nominal base from 880 to 1,040 m and the crown from 2,030 to 2,560 m across signed distances −110 to +540 m. Raise the shoulders by up to 520 m as the absolute difference between eastward and southward offsets from (3190,2550) increases to 1,550 m. Break up the sides with drifting lobes and pull the base inward below 1,650 m. Confine the outer wisps to the terrain transition. Generate a repeating 64³ R8 volume of overlapping lobes at three scales once on entering Middle-earth. Start all rays at the eye’s shortest distance to the box to prevent streaks along grazing views. Sample the drifting volume at two scales for extinction and folds, then add fine surface relief from the packed sky field. Fade fine detail over 4.5–8.5 km from the centre. Keep the interior opaque from above. Composite after lakes with terrain depth testing at the weighted cloud distance and depth writes off. Shade the top dark charcoal and the underside darker with a dull red glow at (3823.9,2995.5), half intensity at 570 m, fading vertically from 1,190 to 2,030 m. Keep 47% of daytime ash shading at night. Budget 12 triangles for the volume and 300 for the reusable bolt, at most two calls per eye.
+- Jitter six-second slots by ±1.5 seconds using world seed and strike index against the animation clock. Place 55% of strikes on the exposed northwest and west slopes of Mount Doom. Alternate amber forks around a white-hot channel. Scale the branching mesh 21× horizontally and stretch it from 1,850 m to terrain. Draw after the bank for viewers below, retaining terrain depth tests. Double-pulse over 0.52 s, illuminating the bank even beyond the 4.8–7.2 km bolt fade. If a frame under one second skips both peaks, show the second peak once. Light the surrounding cloud with a warm 1,780 m half-intensity radius at night. In daylight concentrate the flash within a roughly 727 m half-intensity radius and reduce the warm tint so the rest of the ceiling stays charcoal. Add up to 3.6 hemisphere intensity locally. Use a normalized byte per terrain vertex to mask a warm flash falling to zero about 2.5 km from the strike, visible from outside the rim. Inside the rim blend to 22% sun and moon, 51% hemisphere, 37% environment, +0.00078 fog density and smoky brown-grey fog with a 93% sky tint. Recompute from base lighting each refresh. Within the footprint and 2.4 km of a strike, delay quiet low-pass filtered boom audio by distance to mid-bolt divided by 343 m/s. Respect lock and mute.
 - Fog density and sky palette follow time of day and weather.
 - HUD sky badge (desktop/mobile, not while presenting XR): gold clock with `HH:MM` and blue cloud with weather label. A quiet HUD toggle sits at the upper right and hides or shows the badge. On desktop, the VR HUD cards, and all VR menu pages, activating the clock or time jumps ahead 1–23 in-game hours modulo 24. Activating the cloud or weather label immediately selects one of the other six conditions and schedules the next natural transition in 180–360 seconds. Writers persist the new time or weather to the shared world. Visitors keep the change in the current session. The time control is labeled "Click for random time" and the weather control is labeled "Click for random weather".
 - Server environment stores `timeOfDay`, `sunElevation`, `weather`, `skyPreset`, `atmosphereEpoch`. Clients adopt a newer server epoch so MCP weather changes apply live.
@@ -1129,12 +1134,13 @@ The rebuild is complete only when all of the following are true:
 15. Invite uses increase only after a signed-in visitor receives the invited role.
 16. Verify in seeded simulations that both the village runner and new copies explore beyond 20 m without crossing water or colliding. Verify that the original runner covers all four sides of the village, stays put after builder relocation and survives save migration. Place an alien at fractional coordinates, check its initial pose, then block its route and verify a detour. Check that the runner takes a 0.9 m angled lane between chalet foundations without contact and goes around a 0.5 m gap. Check clear-night meteors, the Milky Way and the ocean at sunset and after dark. Approach, move, mute and destroy a fire pit. Equip Torch in either and both hands at night, rotate the wrists, check illumination and confirm the light and sound disappear on unequip.
 17. Verify Torch strokes with either hand, contact at short range and under an overhang, retraction, idle safety, continued burning after release and cancellation on restoration. Check the live menu header after changing islands, time and weather. Confirm buttons, including Exit VR, still align with their hit regions.
-18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional lightning that stops when the weather clears.
+18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional blue-white lightning that stops when the weather clears.
 19. Check repeated debris impacts and rocket occlusion, four-metre splash cutoff, stereo HUD centring, day and night readability, permanent icon persistence, independent hand equipment with either pointing controller, six-item paging and partial last pages, all ten slider stops, trigger capture outside the panels and precise cuts across saved chunk boundaries.
-20. Typecheck, tests, and production build pass.
+20. With clear weather at noon and at night, check the broad charcoal bank and local underside glow from Minas Tirith, the Dead Marshes and an elevated, unobstructed position in Rohan. Repeat at 900 m above sea level in the Dead Marshes. Check for a deep, ragged wall, visible branching bolts against illuminated cloud near Mount Doom and a dark, textured ceiling over Gorgoroth between and around flashes. Fly above 3,600 m to confirm the interior obscures lakes and terrain. Cross the western ridge into Gorgoroth and fly to Nurnen. Verify local dimming, flashes, delayed thunder, mute, stereo alignment across origin shifts and restoration of ordinary lighting on exit. Check the Shire and Starter Island for unaffected overhead skies. Test seeded timing, coverage and per-eye geometry limits in Vitest.
+21. Typecheck, tests, and production build pass.
 
 ---
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.11`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.12`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

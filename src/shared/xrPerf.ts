@@ -73,3 +73,6 @@ export const SHIRE_BUDGET={
   village:{triangles:140000,calls:132},
   landscapeAndVillage:{triangles:280000,calls:241}
 };
+
+// Per eye, including transparent back faces and the brightest strike.
+export const MORDOR_STORM_BUDGET = { calls: 2, triangles: 312 };

@@ -1,3 +1,9 @@
+## v0.6.12 — 2026-12-29
+
+- A permanent storm now covers Gorgoroth, Nurn and the Sea of Nurnen. Dense charcoal clouds extend to both mountain ranges, including the northwest pass. Daytime flashes stay concentrated around the strike while night flashes light a wider area. A dull red glow lights its underside near Mount Doom. Dim light and smoky fog fade across the mountain walls.
+- Seeded lightning with bright branching channels and amber halos favours the exposed slopes of Mount Doom and illuminates the clouds and ground every 3–9 seconds, even in clear weather. Slow frames recover missed flashes. Nearby strikes have quiet, distance-delayed thunder that follows Mute.
+- Added coverage, strike timing, thunder and per-eye rendering budget tests. The storm uses one draw plus one for visible bolts. Saved world coordinates and schema 1 are unchanged.
+
 ## v0.6.11 — 2026-12-29
 
 - Moved the Green Dragon gathering to the stone porch and dry approach, clear of the millpond, bench, posts and cargo. Daytime regulars and night owls use the same dry meeting places.

@@ -1,8 +1,8 @@
 import * as T from "three";
 import type { WeatherState } from "../shared/atmosphere.ts";
 
-// One reusable mesh for the entire bolt. Each fork has a white core and a
-// translucent blue fringe, both visible in stereo without postprocessing.
+// One reusable mesh for the entire bolt. Each fork has a bright core and a
+// translucent fringe, both visible in stereo without postprocessing.
 export class Lightning {
   private readonly positions=new T.BufferAttribute(new Float32Array(120*12*3),3);
   private readonly colors=new T.BufferAttribute(new Float32Array(120*12*3),3);
@@ -22,33 +22,45 @@ export class Lightning {
     this.bolt.material.forceSinglePass=true;
   }
 
-  private strike(cloud:{x:number;y:number;z:number}) {
+  strike(cloud:{x:number;y:number;z:number}, warm=false, random=this.random) {
     const {x,y,z}=cloud;
     this.bolt.position.set(x,y,z);
     this.bolt.rotation.y=Math.atan2(-x,-z);
+    const core=warm ? [1,.89,.58] : [.78,.9,1];
+    const fringe=warm ? [.14,.027,.002] : [.012,.035,.11];
     let count=0;
+    let forkDirection=warm && random()<.5 ? -1 : 1;
     const branch=(u:number,v:number,steps:number,dx:number,width:number)=>{
       for(let i=0;i<steps;i++) {
-        const next=u+dx+(this.random()-.5)*6;
-        const down=v-2-this.random()*2;
-        const w=width*(1-.8*i/steps);
+        const next=u+dx*(warm ? .65 : 1)+(random()-.5)*(warm ? 3 : 6);
+        const down=v-(2+random()*2)*(warm && dx!==0 ? 1.45 : 1);
+        const w=width*(1-(warm ? .56 : .8)*i/steps);
         for(const halo of [true,false]) {
+          const color=halo ? fringe : core;
           const r=halo ? w*4 : w;
+          // Share horizontal joints so consecutive additive segments
+          // meet cleanly, even on a foreshortened slope strike.
           for(const [a,b] of [[u-r,v],[u+r,v],[next+r,down],[next+r,down],[next-r,down],[u-r,v]]) {
             this.positions.setXYZ(count,a,b,0);
-            if (halo) this.colors.setXYZ(count,.012,.035,.11);
-            else this.colors.setXYZ(count,.78,.9,1);
+            this.colors.setXYZ(count,color[0],color[1],color[2]);
             count++;
           }
         }
         u=next;
         v=down;
-        if (dx===0 && i%9===4 && i<31) branch(u,v,9,this.random()<.5?-2:2,.17);
+        if(dx===0 && i%9===4 && i<31){
+          // Alternate warm forks to keep the silhouette open from either side.
+          const drift=warm ? forkDirection*(1.35+random()*.85) : (random()<.5?-2:2);
+          branch(u,v,9,drift,warm ? .26 : .17);
+          forkDirection*=-1;
+        }
       }
+      return -v;
     };
-    branch(0,0,48,0,.36);
+    const length=branch(0,0,48,0,.36);
     this.bolt.geometry.setDrawRange(0,count);
     this.positions.needsUpdate=this.colors.needsUpdate=true;
+    return length;
   }
 
   update(weather:WeatherState,dt:number,clouds:{x:number;y:number;z:number}[],active:number) {

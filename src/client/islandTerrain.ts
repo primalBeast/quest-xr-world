@@ -1,3 +1,4 @@
+import { mordorCoverage } from "../shared/mordor.ts";
 import { maps } from "./shireMaterials.ts";
 import { laneMask, laneSurface } from "./shireRoads.ts";
 import { SHIRE_X, SHIRE_Z } from "../shared/shire.ts";
@@ -77,6 +78,7 @@ export class IslandTerrain {
       const count=attr==="uv"?2:3;
       geo.setAttribute(attr,new T.BufferAttribute(new Float32Array((segments+1)**2*count),count).setUsage(T.DynamicDrawUsage));
     }
+    geo.setAttribute("ash",new T.BufferAttribute(new Uint8Array((segments+1)**2),1,true));
     geo.setAttribute("paint",new T.BufferAttribute(new Uint8Array((segments+1)**2*4),4,true));
     geo.setIndex(new T.BufferAttribute(new Uint16Array(patterns[0].length),1));
     const mesh=new T.Mesh(geo,this.material);
@@ -115,7 +117,7 @@ export class IslandTerrain {
     }
   }
   private fill(g:T.BufferGeometry,t:Tile,deltas:Map<string,TerrainChunkDelta>){
-    const {position,normal,uv,paint}=g.attributes,grid=this.grid;
+    const {position,normal,uv,paint,ash}=g.attributes,grid=this.grid;
     const edited=deltas.size>0 && overlaps(t,deltas);
     if(!edited)paint.array.fill(0);
     const dx=(grid.width-1)/grid.width,dz=(grid.height-1)/grid.height;
@@ -133,17 +135,18 @@ export class IslandTerrain {
         n.z+=sampleDeltaHeight(deltas,x,z-.5)-sampleDeltaHeight(deltas,x,z+.5);
         n.normalize();
       }
+      ash.setX(i,mordorCoverage("middle-earth",x,z));
       position.setXYZ(i,x,y+(edited?sampleDeltaHeight(deltas,x,z):0),z);
       normal.setXYZ(i,n.x,n.y,n.z);
       uv.setXY(i,.5+x/grid.size*dx,.5+z/grid.size*dz);
     }
-    paint.needsUpdate=position.needsUpdate=normal.needsUpdate=uv.needsUpdate=true;
+    ash.needsUpdate=paint.needsUpdate=position.needsUpdate=normal.needsUpdate=uv.needsUpdate=true;
     g.computeBoundingBox();g.computeBoundingSphere();
     return edited;
   }
 }
 
-function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture,shire:boolean){
+function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture,shire:boolean,groundFlash:T.Uniform<T.Vector3>){
   const lanes=shire?laneMask():null;
   map.colorSpace=T.SRGBColorSpace;
   for(const tex of [map,baked,ao])tex.flipY=false;
@@ -156,12 +159,26 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       dirtColor:{value:dirt.map},dirtNormal:{value:dirt.normalMap},dirtRough:{value:dirt.roughnessMap}
     });
     if(!mat.map)return; // wireframe
-    shader.vertexShader="attribute vec4 paint; varying vec4 painted; varying vec3 terrainPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-      "#include <begin_vertex>\nterrainPoint=position; painted=paint;");
+    shader.uniforms.groundFlash=groundFlash;
+    shader.vertexShader=`
+      attribute float ash;
+      attribute vec4 paint;
+      varying vec4 painted;
+      varying vec3 terrainPoint;
+      varying float strikeLight;
+      uniform vec3 groundFlash;
+    `+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      terrainPoint=position;
+      painted=paint;
+      vec2 delta=(position.xz-groundFlash.xy)/1580.;
+      strikeLight=ash*groundFlash.z*max(0.,1.-dot(delta,delta)*.4);
+    `);
     Object.assign(shader.uniforms,{lanes:{value:lanes},cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
     shader.fragmentShader=`
       varying vec3 terrainPoint;
       varying vec4 painted;
+      varying float strikeLight;
       uniform sampler2D lanes,baked,occlusion,cliff;
       uniform float metres;
       ${shire?"uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
@@ -213,6 +230,9 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0.) detail=closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
       diffuseColor.rgb*=mix(.38,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
+    `).replace("#include <opaque_fragment>",`
+      outgoingLight+=strikeLight*vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
+      #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`
       #include <roughnessmap_fragment>
       roughnessFactor=groundRough;
@@ -225,7 +245,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
   return mat;
 }
 
-export async function prepareIsland(cliff:T.Texture){
+export async function prepareIsland(cliff:T.Texture,groundFlash:T.Uniform<T.Vector3>){
   const textures=new T.TextureLoader();
   const [data,map,normal,ao]=await Promise.all([
     loadIsland(async name=>{
@@ -246,7 +266,7 @@ export async function prepareIsland(cliff:T.Texture){
     })
   ] as const);
   const water=buildHydrology(data.water);
-  const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff,data.grid.shire));
+  const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff,data.grid.shire,groundFlash));
   installIsland(data);
   return {terrain,water};
 }
