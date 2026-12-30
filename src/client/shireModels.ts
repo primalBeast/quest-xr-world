@@ -21,7 +21,7 @@ export class Kit {
   constructor(readonly lod:number,readonly building=false){}
   add(g:T.BufferGeometry,k:Finish,c:number,x:number,y:number,z:number,rz=0,rx=0,ry=0){
     if(k!=="foliage" && k!=="cloth" && k!=="produce" && k!=="bark" && k!=="turf" && k!=="glass" && k!=="metal" && k!=="lantern"){
-      if(!(g instanceof T.LatheGeometry || g instanceof T.TorusGeometry))project(g,k,x,y,z);
+      if(!g.userData.coursed && !(g instanceof T.LatheGeometry || g instanceof T.TorusGeometry))project(g,k,x,y,z);
     }
     g.rotateX(rx).rotateZ(rz).rotateY(ry).translate(x,y,z);
     const count=g.attributes.position.count;

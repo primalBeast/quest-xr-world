@@ -87,3 +87,10 @@ export const HELMS_DEEP_BUDGET = {
   mid: { triangles: 28000, calls: 23 },
   far: { triangles: 1800, calls: 10 }
 };
+
+// All four intact Isengard assemblies, including instanced supports, per eye.
+export const ISENGARD_BUDGET = {
+  near: { triangles: 90000, calls: 22 },
+  mid: { triangles: 25000, calls: 20 },
+  far: { triangles: 2500, calls: 8 }
+};

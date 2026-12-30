@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.18**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.19**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.18`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.19`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.18"
+APP_VERSION = "0.6.19"
 SCHEMA_VERSION = 1
 ```
 
@@ -274,6 +274,16 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Cover the full heightmap square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. For Middle-earth only, multiply `min(0.00045, 0.00013 + fogDensity * 0.012)` by `6144 / worldSizeMeters` when the loaded grid exceeds 6,144 m. Keep the base density for smaller, equal or unknown sizes. Verify quarter density on the 24,576 m grid, including when the weather reaches the cap.
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
+
+### Isengard in Middle-earth
+
+Use the schema-1 plan in `src/shared/isengard.ts` at (−810, 990) in Nan Curunir. Seed four fixed assemblies and the Isengard and Orthanc landmarks once on the shipped map. In new and upgraded saves, land at (−810, 55.08, 1064) and (−810, 55.08, 1017) respectively on unedited ground. Face Orthanc and restrict fallback searches to the open south avenue. Preserve deletions on reload and leave Starter Island unchanged. Grade the 55 m plain, six excavations and southern approach before terrain edits. Shade irregular ash patches, worn wheel tracks and dark pit beds on the terrain. Blend the worn dirt road into grass at its shoulders and omit radial stripes. Preserve the river and saved object coordinates.
+
+Fuse four broad tapered piers around Orthanc’s core with faceted ribs and one tall slit on each outward diagonal. Darken the recessed faces at every tier and flare the four horns from 77 m to 94 m. Project a 7.6 m wide south balcony at 69 m over the closed entrance and 20 steps. Resolve support at the reachable height where the balcony overlaps the stair. Build the 96 m radius ring with 8 m thick battered masonry, a 12 m walk, parapets, buttresses and an open south vault flanked by matching buttresses under a continuous parapet. Line the steep banks with rock cuts and timber shoring. Include ladders following the pit grades, recessed mine entrances, six cranes, three sheds, six stacks, glowing hearths and carts. Mine entrances imply depth and have no playable underground space. Reuse Shire CC0 maps for stone courses, slate facets, dirt, rock and timber. Merge by finish and instance the breakable supports. Use the Helm’s Deep damage thresholds. Select tiers at 140 and 500 m and cull at 4,200 m.
+
+Batch view-facing smoke quads into one draw per emitting assembly for the six stacks and three pit mouths. Increase puff size by up to 39% and opacity by up to 34% between 90 and 260 m. Drift and fade them in the vertex shader and omit both batches beyond the middle tier. Use local night shading, a vertex attribute for reflected firelight and terrain shading around intact hearths and pit mouths. Keep other regions’ lights unchanged.
+
+Acceptance requires dry arrivals, an unobstructed 8 m avenue through the gate, terrain support in the pits and ray agreement at the stair, landing, balcony and wall walk. Check that destroyed assemblies lose support and broken shafts stay hidden across tier changes. Verify all four assemblies together against `ISENGARD_BUDGET` in `src/shared/xrPerf.ts` and inspect the silhouette at 1–3 km on the headset.
 
 ### Helm’s Deep in Middle-earth
 
@@ -1194,4 +1204,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.18`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.19`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

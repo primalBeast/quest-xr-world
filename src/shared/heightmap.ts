@@ -1,3 +1,4 @@
+import { isengardHeight, nearIsengard } from "./isengard.ts";
 import { dikeRelief, helmsDike, helmsWorld, helmsDeepHeight, nearHelmsDeep } from "./helmsDeep.ts";
 import { DOOM_CAMP } from "./mordor.ts";
 import { shireArrival, shireView, millpond, shireHeight, SHIRE_X, SHIRE_Z } from "./shire.ts";
@@ -58,6 +59,7 @@ export class HeightGrid {
     if(!this.shire)return raw;
     // Local Middle-earth grading precedes saved terrain edits.
     if(nearHelmsDeep(x,z))return helmsDeepHeight(x,z,raw);
+    if(nearIsengard(x,z))return isengardHeight(x,z,raw);
     // Retain some natural relief under the camp and ease back into the apron.
     const dx=x-DOOM_CAMP.x,dz=z-DOOM_CAMP.z;
     if(Math.abs(dx)<48 && Math.abs(dz)<48){
@@ -67,7 +69,7 @@ export class HeightGrid {
     return shireHeight(x,z,raw);
   }
   normal(x:number,z:number,out:Vec3){
-    const e=this.shire && (nearHelmsDeep(x,z) || (Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100)) ? .5 : this.size/(this.width-1);
+    const e=this.shire && (nearHelmsDeep(x,z) || nearIsengard(x,z) || (Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100)) ? .5 : this.size/(this.width-1);
     const half=this.size/2;
     const loX=Math.max(-half,x-e),hiX=Math.min(half,x+e);
     const loZ=Math.max(-half,z-e),hiZ=Math.min(half,z+e);

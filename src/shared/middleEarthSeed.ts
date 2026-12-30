@@ -1,3 +1,4 @@
+import { seedIsengard } from "./isengardSeed.ts";
 import { seedHelmsDeep } from "./helmsDeepSeed.ts";
 import { island } from "./heightmap.ts";
 import { isOrcWalkable, MORDOR_ORCS, orcTemplate } from "./mordorOrcs.ts";
@@ -8,7 +9,8 @@ import { chunkKey, sampleHeight } from "./terrain.ts";
 export function seedMiddleEarth(state:WorldState){
   const shireChanged=seedShire(state);
   const mordorChanged=seedMordorOrcs(state);
-  return seedHelmsDeep(state) || mordorChanged || shireChanged;
+  const helmsChanged=seedHelmsDeep(state);
+  return seedIsengard(state) || helmsChanged || mordorChanged || shireChanged;
 }
 
 export function seedMordorOrcs(state:WorldState){

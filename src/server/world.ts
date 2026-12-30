@@ -1,4 +1,4 @@
-import { helmsSite } from "../shared/helmsDeep.ts";
+import { fortressSite } from "../shared/fortress.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
 import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
@@ -953,7 +953,7 @@ export class WorldEngine {
         const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
         const distance = blastDistance(o,point,Math.hypot(x,y,z));
         // A roaming alien's saved anchor can be on the far side of the island.
-        const site=helmsSite(o.templateId);
+        const site=fortressSite(o.templateId);
         const reach=site ? site.radius*Math.max(o.scale.x,o.scale.y,o.scale.z) : 14;
         if (distance >= BLAST_RADIUS && !(o.id===direct && (distance<reach || o.templateId==="village-grey"))) continue;
         const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);

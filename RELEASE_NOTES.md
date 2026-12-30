@@ -1,3 +1,10 @@
+## v0.6.19 — 2026-12-30
+
+- Added Isengard and Orthanc to Teleport for new and upgraded Middle-earth saves. Both arrivals face the tower from the south avenue. Existing placements and subsequent deletions survive upgrades.
+- Built Orthanc with four shaded piers, flared horns, a balcony and 20 steps to the closed door. A graded road passes through the ring’s vaulted south gate between stone buttresses.
+- Added six timber-shored pits, cranes and three forges across a patchy ash plain. Smoke rises from six chimneys and three mine mouths, with larger puffs at medium range. Embers light nearby ground and structures at night.
+- Added three levels of detail, walkable stairs and decks, and breakable supports. Tested arrival safety, terrain blending, riverbanks, save upgrades and rendering budgets.
+
 ## v0.6.18 — 2026-12-30
 
 - Added Helm’s Deep and Hornburg to Teleport in new and upgraded Middle-earth saves, grading along the Deeping Stream and five persistent structures.

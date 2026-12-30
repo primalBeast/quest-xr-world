@@ -1,4 +1,5 @@
-import { helmsSite } from "../shared/helmsDeep.ts";
+import { night as isengardNight, forgeHeat, pitHeat } from "./isengardLighting.ts";
+import { fortressSite } from "../shared/fortress.ts";
 import { ShireGandalf } from "./shireGandalf.ts";
 import { GANDALF_TEMPLATE_ID } from "../shared/shireGandalf.ts";
 import { MordorOrcs } from "./mordorOrcs.ts";
@@ -363,7 +364,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.position.set(object.position.x - base.x, object.position.y, object.position.z - base.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
-  if(helmsSite(object.templateId) || object.templateId===BRIDGE){mesh.scale.copy(object.scale);mesh.updateMatrix();return;}
+  if(fortressSite(object.templateId) || object.templateId===BRIDGE){mesh.scale.copy(object.scale);mesh.updateMatrix();return;}
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   const crush = Math.max(0, Math.min(1, Number(object.props.crush ?? 0)));
   const pancake = object.props.crushed === true || crush >= 0.98;
@@ -720,6 +721,7 @@ function applyEnvironment(lightning = 0) {
   sunAltitude=snap.sunAltitude;
   glow=nightGlow(sunAltitude);
   fortressGlow.value=glow;
+  isengardNight.value=glow;
   hemi.color.set(0x819cd4).lerp(skyFill,snap.daylight).lerp(cloudFill,snap.cloudCover*.6*snap.daylight);
   hemi.groundColor.set(0x282c40).lerp(earthBounce,snap.daylight);
   // Combine starlight with the existing hemisphere in linear light, even at new moon.
@@ -1231,7 +1233,7 @@ const bottomOffsets = new Map<string, number>();
 
 function resetBodies() {
   docks.length = 0;
-  for (const object of state?.objects ?? []) if (object.templateId === "dock" || object.templateId===BRIDGE || helmsSite(object.templateId)) docks.push(object);
+  for (const object of state?.objects ?? []) if (object.templateId === "dock" || object.templateId===BRIDGE || fortressSite(object.templateId)) docks.push(object);
   seated.clear();
   bottomOffsets.clear();
 }
@@ -1271,7 +1273,7 @@ function tickBodies(dt: number, time: number) {
     }
     // Docks provide a deck, and patrols sample water at their live coordinates
     // in settleWalker, independent of the saved home position.
-    if (templateId === "dock" || templateId===BRIDGE || helmsSite(templateId) || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
+    if (templateId === "dock" || templateId===BRIDGE || fortressSite(templateId) || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
       motion.stop(id);
       continue;
     }
@@ -3692,6 +3694,7 @@ renderer.setAnimationLoop((time) => {
       held.position.set(player.x - origin.x - Math.sin(player.yaw) * 1.2, player.y + 1.1, player.z - origin.z - Math.cos(player.yaw) * 1.2);
     }
   }
+  forgeHeat.value=pitHeat.value=0;
   for (const child of objectGroup.children) {
     const mallDistance = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
     if (child.userData.lane) laneDetail(child,mallDistance);
@@ -3701,6 +3704,8 @@ renderer.setAnimationLoop((time) => {
     }
     if (state?.biomeRules.preset!=="object-mall" || mallDistance<20 || xrSystem.manipulating(String(child.userData.objectId ?? ""))) {
       modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
+      if(child.userData.objectId==="isengard-forges")forgeHeat.value=1-THREE.MathUtils.smoothstep(mallDistance,390,500);
+      if(child.userData.objectId==="isengard-pits")pitHeat.value=1-THREE.MathUtils.smoothstep(mallDistance,390,500);
       if (child.userData.composite) animateComposite(child, clock);
       if (child.userData.festive) animateFigure(child, clock, mallDistance);
       if (child.userData.santa) animateSanta(child, clock, mallDistance);

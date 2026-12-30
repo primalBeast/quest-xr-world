@@ -1,4 +1,4 @@
-import { helmsSite } from "./helmsDeep.ts";
+import { fortressSite } from "./fortress.ts";
 import { BRIDGE } from "./shire.ts";
 import type { WorldObject } from "./schema.ts";
 
@@ -11,7 +11,7 @@ export function followTerrain(
   nextGround: (x: number, z: number) => number,
   held: ReadonlySet<string> = new Set(),
 ) {
-  const live = objects.filter((object) => !helmsSite(object.templateId) && object.templateId!==BRIDGE && object.props.destroyed !== true && !held.has(object.id));
+  const live = objects.filter((object) => !fortressSite(object.templateId) && object.templateId!==BRIDGE && object.props.destroyed !== true && !held.has(object.id));
   const before = new Map(live.map((object) => [object.id, object.position.y]));
   const order = [...live].sort((a, b) => a.position.y - b.position.y);
   for (const object of order) {

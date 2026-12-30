@@ -1,5 +1,7 @@
+import { isengardDeck } from "./isengard.ts";
 import { dikeSurface } from "./heightmap.ts";
-import { dikeRelief, helmsDeck, helmsSite } from "./helmsDeep.ts";
+import { dikeRelief, helmsDeck } from "./helmsDeep.ts";
+import { fortressSite } from "./fortress.ts";
 import { BRIDGE, deckHeight } from "./shire.ts";
 import { scaledMass } from "./physics.ts";
 import type { WorldObject } from "./schema.ts";
@@ -40,7 +42,7 @@ export function supportHeight(
 ) {
   let support = seabedHeight(terrain, waterLevel);
   for (const object of objects) {
-    const site=helmsSite(object.templateId);
+    const site=fortressSite(object.templateId);
     if((site || object.templateId===BRIDGE) && !object.props.destroyed){
       const {rotation:q,position:p,scale:s}=object;
       const c=1-2*q.y*q.y, sin=2*q.w*q.y;
@@ -53,7 +55,10 @@ export function supportHeight(
             support=Math.max(support,p.y+dikeSurface(localX,localZ)*s.y);
           continue;
         }
-        const h=helmsDeck(site.id,localX,localZ);
+        // Orthanc’s balcony projects over the entrance stair. Select the reachable level.
+        const h=site.id.startsWith("isengard-")
+          ? isengardDeck(site.id,localX,localZ,(feetY+STEP_UP-p.y)/s.y)
+          : helmsDeck(site.id,localX,localZ);
         if(h!==undefined && feetY>=p.y+h*s.y-STEP_UP)support=Math.max(support,p.y+h*s.y);
         continue;
       }
@@ -81,7 +86,7 @@ export function stepWalker(y: number, vy: number, support: number, dt: number, w
 
 export function objectDensity(object: WorldObject) {
   const key = `${object.templateId} ${object.name}`.toLowerCase();
-  if (helmsSite(object.templateId)) return 2500;
+  if (fortressSite(object.templateId)) return 2500;
   if (object.templateId === "rowboat" || key.includes("boat")) return 380;
   if (key.includes("crate") || key.includes("log") || object.templateId === "crate") return 620;
   if (key.includes("rock") || key.includes("stone") || key.includes("granite") || object.templateId === "granite-rock") return 2500;

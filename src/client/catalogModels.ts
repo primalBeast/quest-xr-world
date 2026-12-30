@@ -1,3 +1,5 @@
+import { isengardSite } from "../shared/isengard.ts";
+import { isengardModel } from "./isengardModels.ts";
 import { helmsSite } from "../shared/helmsDeep.ts";
 import { helmsDeepModel } from "./helmsDeepModels.ts";
 import { shireModel } from "./shireModels.ts";
@@ -19,8 +21,8 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
-  if(helmsSite(id)){
-    const {root,tick}=helmsDeepModel(id);
+  if(isengardSite(id) || helmsSite(id)){
+    const {root,tick}=isengardSite(id) ? isengardModel(id) : helmsDeepModel(id);
     modelTicks.set(root,tick);
     return root;
   }

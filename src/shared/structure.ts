@@ -1,11 +1,13 @@
-import { helmsPosts, helmsSite } from "./helmsDeep.ts";
+import { isengardPosts, isengardSite } from "./isengard.ts";
+import { helmsPosts } from "./helmsDeep.ts";
+import { fortressSite } from "./fortress.ts";
 import { isShireBuilding, shirePosts } from "./shire.ts";
 import {market} from "./market.ts";
 import type { Vec3, WorldObject } from "./schema.ts";
 
 export const BLAST_RADIUS = 4;
 export const cottageYaw = [0.4,-0.5,2.4,-2.5,0.1];
-export const framed = (o: WorldObject) => !!helmsSite(o.templateId) || isShireBuilding(o.templateId) || o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
+export const framed = (o: WorldObject) => !!fortressSite(o.templateId) || isShireBuilding(o.templateId) || o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
 
 export function posts(dock: boolean, village: boolean, stall=false) {
   const x = stall ? 1.46 : dock ? 1 : village ? 2.1 : 2.3;
@@ -32,7 +34,8 @@ function frameDistances(o:WorldObject,point:Vec3) {
   const x = u*Math.cos(yaw)-v*Math.sin(yaw);
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   const supports:(Vec3 & {height:number;width?:number;depth?:number})[]=
-    helmsSite(o.templateId) ? helmsPosts(o.templateId) :
+    isengardSite(o.templateId) ? isengardPosts(o.templateId) :
+    fortressSite(o.templateId) ? helmsPosts(o.templateId) :
     isShireBuilding(o.templateId) ? shirePosts(o.templateId) :
     posts(o.templateId==="dock",village || o.templateId.startsWith("lodge-"),!!stall || o.templateId.startsWith("booth-"));
   return supports.map(p=>{
@@ -44,13 +47,13 @@ function frameDistances(o:WorldObject,point:Vec3) {
 }
 
 export function blastDistance(o:WorldObject,point:Vec3,distance:number){
-  return helmsSite(o.templateId) ? Math.min(distance,...frameDistances(o,point)) : distance;
+  return fortressSite(o.templateId) ? Math.min(distance,...frameDistances(o,point)) : distance;
 }
 
 export function strikeFrame(o: WorldObject, point: Vec3, damage: number, area: boolean) {
   let mask = Number(o.props.brokenPosts ?? 0);
   const before = mask;
-  const fortress=helmsSite(o.templateId);
+  const fortress=fortressSite(o.templateId);
   const distances=frameDistances(o,point);
   for(const [i,distance] of distances.entries()){
     if (distance <= (area ? 3.45 : .38) && damage >= (fortress ? 18 : 9)) mask |= 1<<i;

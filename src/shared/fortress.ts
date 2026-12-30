@@ -1,0 +1,7 @@
+import { helmsSite } from "./helmsDeep.ts";
+import { isengardSite } from "./isengard.ts";
+
+// Fixed assemblies share damage, targeting and terrain-following rules.
+export function fortressSite(id:string){
+  return helmsSite(id) ?? isengardSite(id);
+}

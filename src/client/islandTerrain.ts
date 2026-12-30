@@ -1,3 +1,5 @@
+import { night, forgeHeat, pitHeat, hearths, mouths } from "./isengardLighting.ts";
+import { ISENGARD_X, ISENGARD_Z, isengardPits, isengardRoad, isengardRing } from "../shared/isengard.ts";
 import { mordorCoverage } from "../shared/mordor.ts";
 import { maps } from "./shireMaterials.ts";
 import { laneMask, laneSurface } from "./shireRoads.ts";
@@ -146,6 +148,58 @@ export class IslandTerrain {
   }
 }
 
+// Grade and colour use the same pit centres. Leave painted edits on top.
+// Source centres match the fire recesses in the merged meshes. Limit work
+// to the yard and fade with the detailed tier of each intact assembly.
+function spill(points:{x:number,z:number}[]){
+  return points.map(({x,z})=>`{
+    vec2 delta=yard-vec2(${x.toFixed(3)},${z.toFixed(3)});
+    nearest=min(nearest,dot(delta,delta));
+  }`).join("");
+}
+const ironworksSurface=`
+  vec3 yardLight=vec3(0.);
+  vec2 yard=terrainPoint.xz-vec2(${ISENGARD_X}.0,${ISENGARD_Z}.0);
+  float radiusYard=length(yard);
+  if(radiusYard<165.){
+    float drift=meadow(yard*.083);
+    float grit=meadow(yard*.87)+.7*meadow(yard*.22);
+    float road=abs(yard.x+drift*1.4)-${isengardRoad.width/2}.0+grit*1.8;
+    float lane=(1.-smoothstep(-1.8,2.,road))*smoothstep(6.,13.,yard.y)
+      *(1.-smoothstep(${isengardRoad.endZ-12}.0,160.,yard.y+grit*5.));
+    float plain=1.-smoothstep(${isengardRing.radius}.0,104.,radiusYard+grit*3.+drift*5.);
+    float excavation=0.;
+    ${isengardPits.map(({x,z,radius})=>`
+      excavation=max(excavation,1.-smoothstep(.44,1.1,(length(yard-vec2(${x}.0,${z}.0))+grit)/${radius}.0));`).join("")}
+    vec2 soilUv=yard*vec2(1.,-1.)/3.4;
+    vec3 dirt=texture2D(dirtColor,soilUv).rgb;
+    float wear=1.-smoothstep(.08,.68,abs(abs(yard.x+drift*1.5)-1.52+grit*.53));
+    vec3 soil=mix(vec3(.195,.186,.178),vec3(.28,.241,.211),.41+drift);
+    // Wind-streaked ash breaks up the yard without changing walking support.
+    float cinders=meadow(yard*vec2(.36,.88)+drift*2.)+.46*grit-.38*drift;
+    soil=mix(soil,vec3(.345,.343,.334),.56*smoothstep(.18,.54,cinders));
+    soil*=1.-.32*smoothstep(.29,.55,-cinders);
+    soil=mix(soil,vec3(.345,.273,.202)*(1.-.21*wear*(.55+grit)),lane);
+    soil*=1.-.51*(1.-smoothstep(3.,6.,abs(radiusYard-92.)));
+    soil*=clamp(.68+dirt*2.4+grit*.49+drift*.4,.33,1.85)*(1.-.81*excavation);
+    float coverage=max(plain,lane);
+    diffuseColor.rgb=mix(diffuseColor.rgb,soil,coverage);
+    groundSlope=(texture2D(dirtNormal,soilUv).rg*2.-1.)*.72*coverage*(1.-painted.a);
+    groundRough=mix(groundRough,texture2D(dirtRough,soilUv).g,coverage);
+    pasture=max(pasture,coverage);
+    yardLight=soil*plain*night*vec3(.057,.085,.145);
+    if(radiusYard<88. && forgeHeat+pitHeat>0.){
+      float nearest=999.;
+      ${spill(hearths)}
+      float heat=forgeHeat*exp(-nearest*.022);
+      nearest=999.;
+      ${spill(mouths)}
+      heat+=pitHeat*exp(-nearest*.047);
+      yardLight+=vec3(1.,.235,.035)*heat*(.11+.89*night)*(.15+soil*2.);
+    }
+  }
+`;
+
 function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture,shire:boolean,groundFlash:T.Uniform<T.Vector3>){
   const lanes=shire?laneMask():null;
   map.colorSpace=T.SRGBColorSpace;
@@ -155,7 +209,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
   const grass=shire?maps("grass"):null,dirt=shire?maps("dirt"):null;
   mat.onBeforeCompile=shader=>{
     if(grass && dirt)Object.assign(shader.uniforms,{
-      grassColor:{value:grass.map},grassNormal:{value:grass.normalMap},grassRough:{value:grass.roughnessMap},
+      night,forgeHeat,pitHeat,grassColor:{value:grass.map},grassNormal:{value:grass.normalMap},grassRough:{value:grass.roughnessMap},
       dirtColor:{value:dirt.map},dirtNormal:{value:dirt.normalMap},dirtRough:{value:dirt.roughnessMap}
     });
     if(!mat.map)return; // wireframe
@@ -182,7 +236,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       varying float strikeLight, ashCoverage;
       uniform sampler2D lanes,baked,occlusion,cliff;
       uniform float metres;
-      ${shire?"uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
+      ${shire?"uniform float night,forgeHeat,pitHeat; uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
       float meadow(vec2 p){
         vec2 f=fract(p);f=f*f*(3.-2.*f);
         vec2 cell=floor(p);
@@ -234,6 +288,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         float fleck=meadow(village*3.)+.6*meadow(village*17.);
         ${shire?laneSurface:""}
       }
+      ${shire?ironworksSurface:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0.) detail=closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
       diffuseColor.rgb*=mix(.38+.36*gorge,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
@@ -244,6 +299,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       // Keep sunlit facets of the grotto backing in the same deep shade as the arch.
       vec3 shade=reflectedLight.indirectDiffuse;
       outgoingLight=mix(outgoingLight,shade/(1.+15.*shade),roofShade);
+      ${shire?"outgoingLight+=yardLight;":""}
       outgoingLight+=strikeLight*vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
       #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`

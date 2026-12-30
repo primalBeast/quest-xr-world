@@ -1,4 +1,4 @@
-import { helmsSite } from "./helmsDeep.ts";
+import { fortressSite } from "./fortress.ts";
 import { isShireGandalf } from "./shireGandalf.ts";
 import { ORC_TEMPLATE_ID } from "./mordorOrcs.ts";
 import { isShireHobbit } from "./shireHobbits.ts";
@@ -74,7 +74,7 @@ const RESIST: Record<MaterialKind, number> = {
 
 export function materialFor(templateId: string, name = ""): MaterialKind {
   const key = `${templateId} ${name}`.toLowerCase();
-  if (helmsSite(templateId) || templateId===BRIDGE || templateId==="shire-wall") return "stone";
+  if (fortressSite(templateId) || templateId===BRIDGE || templateId==="shire-wall") return "stone";
   if (templateId==="shire-bench") return "wood";
   if (["shire-hedge","shire-flowers","shire-vegetables","shire-reeds"].includes(templateId)) return "organic";
   if (isShireHobbit(templateId) || isShireGandalf(templateId) || templateId===ORC_TEMPLATE_ID || templateId==="village-grey") return "organic";
@@ -90,14 +90,14 @@ export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const material = materialFor(templateId, name);
   const kind=sceneryKind(templateId);
   const tree = templateId.includes("tree") || name.toLowerCase().includes("tree");
-  const building = !!helmsSite(templateId) || isShireBuilding(templateId) || /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || templateId === "dock" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
+  const building = !!fortressSite(templateId) || isShireBuilding(templateId) || /^cafe-(shop|inn|porch|chapel)$/.test(templateId) || templateId === "cabin" || templateId === "dock" || /^(lodge|booth)-/.test(templateId) || name.toLowerCase().includes("cottage") || name.toLowerCase().includes("cabin");
   const maxHp = building ? 5 : material==="stone" ? 4 : tree || material==="metal" ? 3
     : material==="glass" || material==="snow" || ["tuft","flower","pebble"].includes(templateId) ? 1 : 2;
   const key = `${templateId} ${name}`.toLowerCase();
   const resident=isShireHobbit(templateId) || isShireGandalf(templateId) || templateId===ORC_TEMPLATE_ID;
   const character = resident || /rowan|santa|elf|alien|grey|worker|snowman/.test(key) || templateId.startsWith("starlight-") || templateId === "village-grey" || templateId === "santa_claus";
   const boat = templateId === "rowboat" || key.includes("boat");
-  const mass = helmsSite(templateId) ? 480000 : templateId===BRIDGE ? 96000 : templateId==="shire-inn" ? 48000 : templateId==="shire-mill" ? 32000 : building ? 12000 : tree ? 420 : boat ? 90 : material === "stone" ? (templateId === "pebble" ? 3 : 800)
+  const mass = fortressSite(templateId) ? 480000 : templateId===BRIDGE ? 96000 : templateId==="shire-inn" ? 48000 : templateId==="shire-mill" ? 32000 : building ? 12000 : tree ? 420 : boat ? 90 : material === "stone" ? (templateId === "pebble" ? 3 : 800)
     : character ? 72 : key.includes("gift") ? 2 : key.includes("crate") ? 14 : material === "snow" ? 18 : material === "metal" ? 36 : 9;
   const crushability = building ? 0.12 : material === "stone" ? 0.05 : material === "metal" ? 0.08
     : tree ? 0.28 : character ? 0.86 : key.includes("gift") || material === "snow" ? 0.94 : key.includes("crate") ? 0.48 : 0.4;
@@ -227,8 +227,8 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
     damage=input.area ? Math.ceil(force/16) : force>=140 ? 5 : 1;
   }
   // Fortress stone shrugs off light blows. Structural failure can still exhaust HP.
-  if(helmsSite(object.templateId)) damage=energy>=12 ? Math.min(1,damage) : 0;
-  if (kind==="torch" && !helmsSite(object.templateId) && !body.destroyed && !object.props.torchUntil && force>0) {
+  if(fortressSite(object.templateId)) damage=energy>=12 ? Math.min(1,damage) : 0;
+  if (kind==="torch" && !fortressSite(object.templateId) && !body.destroyed && !object.props.torchUntil && force>0) {
     // Even glass and snow should visibly catch before they disintegrate.
     damage=Math.min(1,body.hp-1);
     body.burning=true;
