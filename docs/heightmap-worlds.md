@@ -108,3 +108,11 @@ Cracked ash and gravel fade across the flats near Z 400, reaching roughly Z 550 
 ## Mount Doom camp
 
 On the same Middle-earth bake, the server and client grade a saddle around `DOOM_CAMP` at (4656, 4092) after bilinear interpolation and before saved edits. Within 23 m, keep 18% of the natural relief around 342.38 m. Fade the adjustment smoothly to zero by 48 m. This leaves the source PNG and saved coordinates unchanged. On the unedited runtime terrain, the 30 m square averages 2.15° and peaks at 5.22° using half-metre spacing and the steeper 3 m rise on each axis.
+
+## Rivendell runtime layer (v0.6.22)
+
+Use landmark 18 at (−1068.759, 246.54, −2511.088) as the fixed origin. Local +Z points northwest across river 20 and +X points downstream. Apply `rivendellHeight` after interpolation and before edits. Blend the stepped shelf and upper cliff into the bake between local Z −163 and 72, within 92 m of the centre line. Grade only the opposite landing near Z 202. Keep the river span from Z 72 through 175 unchanged. Check the bridge crown at Z 114 against the actual water triangles.
+
+The two channels at X ±26 follow different profiles in `cascade`. Use these for the terrain cuts, rocky banks and animated water. Start the ribbons inside the mountain and finish submerged at Z 103. Bend the lower ribbons independently of the channel centreline and submerge the banks before the final row. Fit the two foam patches to the local river slope near (−26, 98) and (26, 96). Three shorter visual cascades drain from the side vaults onto the slope. Keep the original river width, elevation and buoyancy mesh. The cascades and fountains are visual effects. Batch the gorge vegetation, ledges, falls and spray separately from the destructible architecture. Use the graded surface normals for cliff shading.
+
+Retain the original Rivendell mark and add Council of Elrond at local (48, 0, 6) once. Use the shared yaw, datum and deck heights for all three seeded assemblies, even where their origins lie above the terrain. Keep the seven baked assets unchanged.

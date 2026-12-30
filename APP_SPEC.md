@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.21**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.22**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.21`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.22`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.21"
+APP_VERSION = "0.6.22"
 SCHEMA_VERSION = 1
 ```
 
@@ -274,6 +274,16 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Cover the full heightmap square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. For Middle-earth only, multiply `min(0.00045, 0.00013 + fogDensity * 0.012)` by `6144 / worldSizeMeters` when the loaded grid exceeds 6,144 m. Keep the base density for smaller, equal or unknown sizes. Verify quarter density on the 24,576 m grid, including when the weather reaches the cap.
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
+
+### Rivendell and the Council of Elrond in Middle-earth
+
+Use the schema-1 layout in `src/shared/rivendell.ts`. Retain landmark 18 at (−1068.759, 246.54, −2511.088) with its original camera metadata. Rotate local coordinates −120° about Y so +Z crosses the Bruinen northwest and +X runs downstream. Seed the house, gardens, long bridge and `council-of-elrond` once on the shipped bake, including pre-0.6.22 saves. Use the installed templates to respect removals. Apply terrain grading before sparse edits and leave saved placements and baked hydrology unchanged.
+
+Build three halls with concave patterned slate eaves, branching arches, open loggias and a slender illuminated spire. Frame the 35 steps to the 7 m high main terrace with fountains. Fit two short arched footbridges over the channels at local X ±26. Centre the two-storey open lattice pavilion at (−48, 25) and the 12 m radius Council court at (48, 10). Set sixteen seats around a low stone pedestal with a half-circle of arches behind them. Use pale ashlar, damp lower courses, weathered wood, warm emissive traceries and lanterns. Cluster gold, amber and russet foliage with conifers on broken, mossy cliffs. Animate downstream foam streaks, grazing reflections, white plunge foam and rising spray on two multi-stage cascades. Continue each under the arcades into the existing river. Bend and flare the lower ribbons over staggered ledges. Fade their ends into animated foam rings fitted to the sloping Bruinen and dim spray and streaks with the night uniform. At near and mid range, add three smaller cascades beneath the side vaults. Carry the terraces on deep arched retaining walls with flared piers and step mossy buttresses into the slope. Scatter irregular groves across the cliff rim, flanking ridges and bank while preserving both arrival courts.
+
+Check both arrivals 8 cm above dry, level decks with no wall or furniture overlap. Face local (−17, −29) from the original mark and (48, 10) from (48, 6). Verify the 176 m crossing from local Z 26 to 202, its 9 m crown, intact riverbed, open space under the arch, landings, tread heights, wing walls and the upper pavilion walk at 6.8 m. Use saved transforms for physics. Keep seven house, six garden and four bridge supports in stable mask order. Remove broken instances across tier changes. After three losses remove that assembly and its collision independently of the landscape.
+
+Use cached batches with detail changes at 190 and 680 m and cull at 4,200 m. Enforce `RIVENDELL_BUDGET` including all three intact assemblies, supports, foliage, rocks, water and mist. Allow 110,000 triangles and 23 calls near, 31,000 and 21 mid, 3,800 and 10 far per eye. Verify stereo frame time on Quest hardware separately.
 
 ### Black Gate and Towers of the Teeth in Middle-earth
 
@@ -1224,4 +1234,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.21`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.22`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

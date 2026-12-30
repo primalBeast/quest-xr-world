@@ -1,3 +1,5 @@
+import { rivendellArrivals, rivendellWorld } from "./rivendell.ts";
+import { blockedAtFortress, supportHeight } from "./waterPhysics.ts";
 import { blackGateArrivals, blackGateWorld, onBlackGateApproach } from "./blackGate.ts";
 import { baradDurArrivals, baradDurWorld, onBaradDurApproach } from "./baradDur.ts";
 import { isengardArrivals, isengardWorld, onIsengardAvenue } from "./isengard.ts";
@@ -50,7 +52,8 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
     const isengard = world.biomeRules.preset === "middle-earth" && isengardArrivals.find(a => a.id === mark.id);
     const baradDur = world.biomeRules.preset === "middle-earth" && baradDurArrivals.find(a => a.id === mark.id);
     const gate = world.biomeRules.preset === "middle-earth" && blackGateArrivals.find(a => a.id === mark.id);
-    const look = gate ? blackGateWorld(gate.look) : baradDur ? baradDurWorld(baradDur.look) :
+    const valley = world.biomeRules.preset === "middle-earth" && rivendellArrivals.find(a => a.id === mark.id && a.name === mark.name);
+    const look = valley ? rivendellWorld(valley.look) : gate ? blackGateWorld(gate.look) : baradDur ? baradDurWorld(baradDur.look) :
       isengard ? isengardWorld(isengard.look) : arrival ? helmsWorld(arrival.look) : mark.position;
     add({
       id: mark.id,
@@ -148,6 +151,11 @@ export function resolveTeleport(destination: TeleportDestination, world: Telepor
   const avenue = world.biomeRules.preset === "middle-earth" && isengardArrivals.some(a => a.id === destination.id);
   const approach = world.biomeRules.preset === "middle-earth" && baradDurArrivals.some(a => a.id === destination.id);
   const gate = world.biomeRules.preset === "middle-earth" && blackGateArrivals.some(a => a.id === destination.id);
+  const valley = world.biomeRules.preset === "middle-earth" && rivendellArrivals.some(a => a.id === destination.id && a.name === destination.name);
+  const floor = (x:number,z:number) => {
+    const y=height(x,z);
+    return valley ? supportHeight(x,z,y,y,world.biomeRules.waterLevel,world.objects) : y;
+  };
   const safe = (x: number, z: number) => {
     if (avenue && !onIsengardAvenue(x, z)) return false;
     if (approach && !onBaradDurApproach(x, z)) return false;
@@ -155,6 +163,7 @@ export function resolveTeleport(destination: TeleportDestination, world: Telepor
     const y = height(x, z);
     if (!Number.isFinite(y)) return false;
     if (y < waterLevel(x, z, world.biomeRules) + DRY) return false;
+    if (valley && blockedAtFortress(x,floor(x,z),z,world.objects)) return false;
     if (blocked(x, z, world.objects)) return false;
     if (slope(x, z, height) > 0.85) return false;
     if (destination.standoff > 0 && Math.hypot(x - destination.x, z - destination.z) < destination.standoff) return false;
@@ -179,7 +188,7 @@ export function resolveTeleport(destination: TeleportDestination, world: Telepor
     }
     if (!found) throw new Error("No safe ground near " + destination.name);
   }
-  const y = height(x, z) + CLEARANCE;
+  const y = floor(x, z) + CLEARANCE;
   const yaw = Math.atan2(x - destination.lookX, z - destination.lookZ);
   return { x, y, z, yaw: Number.isFinite(yaw) ? yaw : 0 };
 }

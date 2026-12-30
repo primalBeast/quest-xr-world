@@ -1,3 +1,5 @@
+import { rivendellSite } from "../shared/rivendell.ts";
+import { rivendellModel } from "./rivendellModels.ts";
 import { blackGateSite } from "../shared/blackGate.ts";
 import { blackGateModel } from "./blackGateModels.ts";
 import { baradDurSite } from "../shared/baradDur.ts";
@@ -25,7 +27,7 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
-  const fortress=blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
+  const fortress=rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
   if(fortress){
     const {root,tick}=fortress(id);
     modelTicks.set(root,tick);

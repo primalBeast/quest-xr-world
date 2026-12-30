@@ -108,3 +108,10 @@ export const BLACK_GATE_BUDGET = {
   mid: { triangles: 31000, calls: 18 },
   far: { triangles: 3800, calls: 8 }
 };
+
+// Three intact assemblies plus the gorge, foliage, water and spray per eye.
+export const RIVENDELL_BUDGET = {
+  near: { triangles: 110000, calls: 23 },
+  mid: { triangles: 31000, calls: 21 },
+  far: { triangles: 3800, calls: 10 }
+};

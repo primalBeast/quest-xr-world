@@ -1,3 +1,10 @@
+## v0.6.22 — 2026-12-30
+
+- Built Rivendell around landmark 18 with Elrond’s house, two wings, a lit spire, a domed pavilion and a new Council of Elrond teleport.
+- Added autumn groves and conifers along the rim, ridges and riverbanks, two staggered cliff cascades with foaming river plunge pools, three secondary terrace cascades, fountains and animated mist with softer moonlit whitewater after sunset. Kept the baked Bruinen river and its gorge crossing intact.
+- Added the 176 m arched stone bridge, footbridges, walkable balconies and stairs, vaulted retaining walls, mossy outcrops, solid walls and independent support damage for three assemblies.
+- Added one-time upgrades for existing Middle-earth saves and tests for safe arrivals, river clearance, mesh and collision alignment, collapse, culling and per-eye budgets.
+
 ## v0.6.21 — 2026-12-30
 
 - Added the Black Gate and Towers of the Teeth arrivals on the graded approach from the Dead Marshes.

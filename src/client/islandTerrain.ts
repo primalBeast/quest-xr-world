@@ -1,3 +1,5 @@
+import { rivendellLandscape } from "./rivendellModels.ts";
+import { RIVENDELL_X, RIVENDELL_Z, rivendellRanges } from "../shared/rivendell.ts";
 import { BLACK_GATE_FRONT, BLACK_GATE_X, BLACK_GATE_Z } from "../shared/blackGate.ts";
 import { beamWidth, searchOrigin, searchAxis, searchStrength } from "./baradDurLighting.ts";
 import { BARAD_DUR_X, BARAD_DUR_Z } from "../shared/baradDur.ts";
@@ -71,6 +73,7 @@ const patterns=Array.from({length:16},(_,i)=>tileIndices(i));
 
 export class IslandTerrain {
   readonly group=new T.Group();
+  private valley?:ReturnType<typeof rivendellLandscape>;
   private live=new Map<string,T.Mesh>();
   private pool:T.Mesh[]=[];
   private normal=new T.Vector3();
@@ -92,6 +95,13 @@ export class IslandTerrain {
     return mesh;
   }
   update(px:number,pz:number,deltas:Map<string,TerrainChunkDelta>,dirty=false){
+    if(this.grid.shire && (this.valley || Math.hypot(px-RIVENDELL_X,pz-RIVENDELL_Z)<rivendellRanges[2])){
+      if(!this.valley){
+        this.valley=rivendellLandscape(this.grid);
+        this.group.add(this.valley.root);
+      }
+      this.valley.tick(0,0,px,pz);
+    }
     const wanted=new Map(tiles(this.grid.size,px,pz).map(t=>[t.x+","+t.z+","+t.size,t]));
     for(const [key,m] of this.live)if(!wanted.has(key)){
       this.pool.push(m);this.live.delete(key);this.group.remove(m);
@@ -271,6 +281,15 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       vec2 ground=(vMapUv-.5)*metres;
       float closeUp=1.-smoothstep(3.,42.,length(vViewPosition));
       vec3 n=normalize(texture2D(baked,vMapUv).rgb*2.-1.);
+      ${shire?`
+        // Reproject the gneiss using the new escarpment, not the baked slope.
+        vec2 dell=terrainPoint.xz-vec2(${RIVENDELL_X},${RIVENDELL_Z});
+        float valley=1.-smoothstep(140.,200.,length(dell));
+        if(valley>0.){
+          vec3 slope=transformNormalByInverseViewMatrix(vNormal,viewMatrix);
+          n=normalize(mix(n,vec3(slope.x,-slope.z,slope.y),valley));
+        }
+      `:""}
       float detail=0.;
       float distanceM=length(vViewPosition);
       float stoneFade=1.-smoothstep(850.,2450.,distanceM);
@@ -304,6 +323,12 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       float ashPlain=0.;
       ${shire?ironworksSurface:""}
       ${shire?`
+        if(valley>0.){
+          float leaf=meadow(dell*.09)+.26*meadow(dell*2.);
+          vec3 moss=mix(vec3(.085,.12,.043),vec3(.34,.145,.035),smoothstep(-.12,.47,leaf));
+          diffuseColor.rgb=mix(diffuseColor.rgb,moss,(1.-smoothstep(75.,200.,length(dell)))*.56*smoothstep(.35,.95,n.z));
+          diffuseColor.rgb+=vec3(.047,.04,.03)*valley*(1.-smoothstep(.1,.66,n.z));
+        }
         vec2 passDelta=terrainPoint.xz-vec2(${BLACK_GATE_X}.0,${BLACK_GATE_Z}.0);
         vec2 front=vec2(${BLACK_GATE_FRONT.x},${BLACK_GATE_FRONT.z});
         vec2 passPoint=vec2(dot(passDelta,vec2(front.y,-front.x)),dot(passDelta,front));

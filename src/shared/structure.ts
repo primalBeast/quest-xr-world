@@ -1,3 +1,4 @@
+import { rivendellSite, rivendellPosts } from "./rivendell.ts";
 import { blackGateSite, blackGatePosts } from "./blackGate.ts";
 import { baradDurPosts, baradDurSite } from "./baradDur.ts";
 import { isengardPosts, isengardSite } from "./isengard.ts";
@@ -36,6 +37,7 @@ function frameDistances(o:WorldObject,point:Vec3) {
   const x = u*Math.cos(yaw)-v*Math.sin(yaw);
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   const supports:(Vec3 & {height:number;width?:number;depth?:number})[]=
+    rivendellSite(o.templateId) ? rivendellPosts(o.templateId) :
     blackGateSite(o.templateId) ? blackGatePosts(o.templateId) :
     baradDurSite(o.templateId) ? baradDurPosts(o.templateId) :
     isengardSite(o.templateId) ? isengardPosts(o.templateId) :
