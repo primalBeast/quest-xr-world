@@ -4,11 +4,13 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.13**
+Current version: **0.6.14**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
+
+Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Rohan, Minas Tirith, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
 
 Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
 

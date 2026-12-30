@@ -1,3 +1,7 @@
+## v0.6.14 — 2026-12-30
+
+- Added Teleport to the desktop, phone and Quest menus. It lists the current world’s landmarks and named places, then moves you onto dry ground facing the place. New landmarks appear in the list automatically.
+
 ## v0.6.13 — 2026-12-29
 
 - Extended the charcoal storm over the Ash and Shadow ranges. The cloud base and top stay level across Mordor, with shallow horizontal folds and a stronger dull red glow over Mount Doom.

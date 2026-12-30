@@ -5,6 +5,7 @@ import type { WorldLibrary } from "./library.ts";
 import type { ForceKind as ForceInputKind } from "../shared/physics.ts";
 import { atmosphereSnapshot, normalizeWeather, sunElevation } from "../shared/atmosphere.ts";
 import type { Weather } from "../shared/schema.ts";
+import { resolveTeleport, teleportDestinations, teleportPoseFor, worldTeleportInput } from "../shared/teleport.ts";
 
 export interface McpTool {
   name: string;
@@ -146,6 +147,8 @@ export const MCP_TOOLS: McpTool[] = [
   { name: "undo", description: "Undo the last world mutation.", inputSchema: { type: "object", properties: {} } },
   { name: "redo", description: "Redo the last undone mutation.", inputSchema: { type: "object", properties: {} } },
   { name: "list_landmarks", description: "List named landmarks.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_teleport_destinations", description: "List safe teleport destinations for the active world.", inputSchema: { type: "object", properties: {} } },
+  { name: "teleport_player", description: "Teleport connected players to a named destination on safe ground.", inputSchema: { type: "object", properties: { destinationId: { type: "string" } }, required: ["destinationId"] } },
   { name: "add_landmark", description: "Add a named landmark at world coordinates.", inputSchema: { type: "object", properties: { name: { type: "string" }, position: vec3 }, required: ["name", "position"] } },
   {
     name: "teleport_user",
@@ -247,7 +250,7 @@ export async function callTool(
   name: string,
   args: Record<string, unknown>,
   hooks?: {
-    teleport?: (position: Vec3) => void;
+    teleport?: (position: Vec3 & { yaw?: number }) => void;
     capture?: (payload: unknown) => Promise<string | undefined>;
     library?: WorldLibrary;
     getPose?: () => { worldId: string; x: number; y: number; z: number; yaw: number; fx: number; fz: number; connected: boolean } | null;
@@ -364,6 +367,20 @@ export async function callTool(
       return textResult(world.redo());
     case "list_landmarks":
       return textResult({ landmarks: [...world.landmarks.values()] });
+    case "list_teleport_destinations": {
+      const input = worldTeleportInput(world);
+      return textResult({
+        destinations: teleportDestinations(input).map((destination) => ({
+          ...destination,
+          arrival: resolveTeleport(destination, input),
+        })),
+      });
+    }
+    case "teleport_player": {
+      const pose = teleportPoseFor(worldTeleportInput(world), String(args.destinationId ?? ""));
+      hooks?.teleport?.(pose);
+      return textResult({ teleported: true, destinationId: pose.id, name: pose.name, position: { x: pose.x, y: pose.y, z: pose.z }, yaw: pose.yaw });
+    }
     case "add_landmark":
       return textResult(world.addLandmark(String(args.name), asVec3(args.position, "position")));
     case "teleport_user": {

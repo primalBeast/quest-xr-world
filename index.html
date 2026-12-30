@@ -45,7 +45,7 @@
       <div class="brand">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L9 8 L13 13 L16 9 L21 16 Z"/></svg>
         <strong>Quest XR</strong>
-        <span id="version-badge" class="badge">v0.6.13</span>
+        <span id="version-badge" class="badge">v0.6.14</span>
       </div>
       <div class="seg">
         <button type="button" id="mode-toggle">Building</button>
@@ -54,6 +54,7 @@
       <div class="spacer"></div>
       <div class="top-actions">
         <button type="button" id="btn-worlds" title="Worlds">Worlds</button>
+        <button type="button" id="btn-teleport" title="Teleport">Teleport</button>
         <button type="button" id="btn-close-world" title="Close world">Close World</button>
         <button type="button" id="btn-map" title="Jump map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8 V12 L15 14"/></svg>Map</button>
         <button type="button" id="btn-tools" title="Builder tools"><svg viewBox="0 0 24 24"><path d="M4 20 L14 10 L18 14 L8 24 Z"/><path d="M14 6 L18 10"/></svg>Tools</button>
@@ -188,6 +189,14 @@
       <div id="save-list" class="save-list"></div>
       <p id="load-status" class="hint"></p>
       <button type="button" id="btn-load-close">Close</button>
+    </dialog>
+    <dialog id="teleport-dialog" aria-labelledby="teleport-title">
+      <div class="panel-head">
+        <h2 id="teleport-title">Teleport</h2>
+        <button type="button" id="btn-teleport-close">Close</button>
+      </div>
+      <p class="hint">Choose a place in this world. You arrive on dry ground.</p>
+      <div id="teleport-list" class="teleport-list"></div>
     </dialog>
     <dialog id="world-manager" aria-labelledby="world-manager-title">
       <div class="panel-head">

@@ -698,7 +698,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
       await loadStoredPose();
       if (!library.activeId) library.migrate();
       result = await callTool(world, name, args, {
-        teleport: (position) => broadcast({ type: "teleport", position }),
+        teleport: (position) => broadcast({ type: "teleport", position, yaw: position.yaw }),
         capture: requestClientCapture,
         library,
         getPose: () => {

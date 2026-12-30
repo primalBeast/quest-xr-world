@@ -100,6 +100,8 @@ export interface XrContext {
   setSpeakPoint: (point: { x: number; y: number; z: number }) => void;
   visitShire?: () => Promise<void>;
   visitMiddleEarth?: () => Promise<void>;
+  teleportPlaces?: () => Array<{ id: string; name: string }>;
+  teleportToPlace?: (id: string) => void;
   visitIsland: () => Promise<void>;
   visitCafe: () => Promise<void>;
   visitMall: () => Promise<void>;
@@ -163,7 +165,7 @@ const MENU_BUTTONS = [
   "Headlamp",
   "Wireframe",
   "Exit VR",
-  "Worlds", "Weapons", "HUD",
+  "Worlds", "Weapons", "HUD", "Teleport",
 ] as const;
 
 export const MENU_CANVAS_HEIGHT = 1280;
@@ -304,7 +306,8 @@ export function createXrSystem(ctx: XrContext) {
       if(item!=="select")ctx.setMode("building");
     }
   }
-  let page: "main" | "departments" | "designs" | "worlds" | "weapons" | "hands" | "save" | "load" = "main";
+  let page: "main" | "departments" | "designs" | "worlds" | "weapons" | "hands" | "save" | "load" | "teleport" = "main";
+  let teleportOffset = 0;
   let saves: Array<{ id: string; name: string; createdAt: string }> = [];
   let saveOffset = 0;
   let department = "", offset = 0;
@@ -313,6 +316,14 @@ export function createXrSystem(ctx: XrContext) {
   function buttons(): readonly string[] {
     if (page === "main") return MENU_BUTTONS;
     if (page === "worlds") return WORLD_BUTTONS;
+    if (page === "teleport") {
+      const places = ctx.teleportPlaces?.() ?? [];
+      const labels = places.slice(teleportOffset, teleportOffset + 16).map((place) => place.name);
+      if (teleportOffset > 0) labels.push("Previous");
+      if (places.length > teleportOffset + 16) labels.push("More");
+      if (!places.length) labels.push("No places yet");
+      return [...labels, "Back", "Exit VR"];
+    }
     if (page === "save") return SAVE_BUTTONS;
     if (page === "load") {
       const labels = saves.slice(saveOffset, saveOffset + 8).map((save, index) => `${saveOffset + index + 1} · ${save.name}`);
@@ -765,7 +776,24 @@ export function createXrSystem(ctx: XrContext) {
       await ctx.renderer.xr.getSession()?.end();
       return;
     }
-    if (button === "Worlds") page = "worlds";
+    if (button === "Teleport") {
+      page = "teleport";
+      teleportOffset = 0;
+      menuMessage = "Choose a place";
+    }
+    else if (page === "teleport") {
+      if (button === "More") teleportOffset += 16;
+      else if (button === "Previous") teleportOffset = Math.max(0, teleportOffset - 16);
+      else if (button === "Back") page = "main";
+      else if (button !== "No places yet" && button !== "Exit VR") {
+        const place = (ctx.teleportPlaces?.() ?? []).find((item) => item.name === button);
+        if (place) {
+          ctx.teleportToPlace?.(place.id);
+          menuMessage = "Arrived at " + place.name;
+        }
+      }
+    }
+    else if (button === "Worlds") page = "worlds";
     else if (button === "Weapons") page = "weapons";
     else if (button === "Save") {
       page = "save";

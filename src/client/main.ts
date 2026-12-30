@@ -79,7 +79,8 @@ import { animateComposite, createComposite } from "./composite.ts";
 import { diffWorldObjects, type SceneObjectView } from "./sceneSync.ts";
 import type { ForceKind } from "../shared/physics.ts";
 import { randomizeSky, atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
-import { headsetWorldForward } from "../shared/xrControls.ts";
+import { groundedRigY, headsetWorldForward, teleportRigXZ } from "../shared/xrControls.ts";
+import { resolveTeleport, teleportDestinations, worldTeleportInput } from "../shared/teleport.ts";
 import { applyCelestialLights, createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
 import {
@@ -1689,13 +1690,64 @@ function drawMap() {
   ctx.restore();
 }
 
-function teleportTo(x: number, z: number) {
+function currentTeleportPlaces() {
+  if (!state) return [];
+  return teleportDestinations(worldTeleportInput({
+    landmarks: state.landmarks,
+    objects: state.objects,
+    biomeRules: state.biomeRules,
+    terrain: deltas,
+  }));
+}
+
+function teleportToPlace(id: string) {
+  if (!state) return;
+  const input = worldTeleportInput({
+    landmarks: state.landmarks,
+    objects: state.objects,
+    biomeRules: state.biomeRules,
+    terrain: deltas,
+  });
+  const destination = teleportDestinations(input).find((place) => place.id === id);
+  if (!destination) return;
+  const pose = resolveTeleport(destination, input);
+  teleportTo(pose.x, pose.z, pose.yaw);
+  setStatus("Teleported to " + destination.name);
+}
+
+function openTeleportMenu() {
+  const list = $("teleport-list");
+  list.replaceChildren();
+  for (const place of currentTeleportPlaces()) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = place.name;
+    button.onclick = () => {
+      teleportToPlace(place.id);
+      ($("teleport-dialog") as HTMLDialogElement).close();
+    };
+    list.append(button);
+  }
+  ($("teleport-dialog") as HTMLDialogElement).showModal();
+}
+
+function teleportTo(x: number, z: number, yaw?: number) {
   player.x = x;
   player.z = z;
+  if (typeof yaw === "number" && Number.isFinite(yaw)) player.yaw = yaw;
+  playerVy = 0;
+  glide = null;
   standOnGround();
+  if (renderer.xr.isPresenting) {
+    const head = renderer.xr.getCamera();
+    const next = teleportRigXZ(player.x - origin.x, player.z - origin.z, head.position.x, head.position.z, player.yaw);
+    xrRig.rotation.set(0, player.yaw, 0);
+    xrRig.position.set(next.x, groundedRigY(groundY(player.x, player.z), 0, xrLocalFloor), next.z);
+  }
   mapPan = { x, z };
   maybeShiftOrigin();
   refreshChunks();
+  sendPose(true);
 }
 
 function pick(event: PointerEvent) {
@@ -1968,7 +2020,7 @@ function connectSocket() {
     if (!switching && message.state && (!state || message.state.revision>=state.revision)) {
       applyState(message.state, message.waterPaths);
     }
-    if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z);
+    if (message.type === "teleport" && message.position) teleportTo(message.position.x, message.position.z, message.yaw);
     if (message.vrControllerConfig) applyVrControllerConfig(message.vrControllerConfig);
     if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
     if (message.type === "presence") $("status-presence").textContent = `${message.presence.length} here`;
@@ -2700,6 +2752,8 @@ function bindUi() {
   $("open-middle-earth").onclick = () => visit("middle-earth").catch(console.error);
   $("open-island").onclick = () => visit("starter-island").catch(console.error);
   $("btn-worlds").onclick = () => openWorldManager();
+  $("btn-teleport").onclick = () => openTeleportMenu();
+  $("btn-teleport-close").onclick = () => ($("teleport-dialog") as HTMLDialogElement).close();
   $("btn-worlds-close").onclick = () => {
     ($("world-manager") as HTMLDialogElement).close();
   };
@@ -3182,6 +3236,8 @@ const xrSystem = createXrSystem({
   visitMall: ()=>visit("object-mall"),
   visitCafe, visitShire,
   visitMiddleEarth: ()=>visit("middle-earth"),
+  teleportPlaces: () => currentTeleportPlaces().map((place) => ({ id: place.id, name: place.name })),
+  teleportToPlace: (id) => teleportToPlace(id),
   visitIsland: ()=>visit("starter-island"),
   cycleWorld: () => !owner ? visit(portalTarget(state?.biomeRules.preset) ?? "starter-island") : switchWorld(async () => {
     const data = await api("/api/worlds");
