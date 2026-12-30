@@ -1,3 +1,8 @@
+## v0.6.13 — 2026-12-29
+
+- Extended the charcoal storm over the Ash and Shadow ranges. The cloud base and top stay level across Mordor, with shallow horizontal folds and a stronger dull red glow over Mount Doom.
+- Preserved texture during lightning flashes and removed diagonal streaks from the cloud detail. Bolts start inside the deck at 1,460 m. The storm keeps its two-draw, 312-triangle limit per eye.
+
 ## v0.6.12 — 2026-12-29
 
 - A permanent storm now covers Gorgoroth, Nurn and the Sea of Nurnen. Dense charcoal clouds extend to both mountain ranges, including the northwest pass. Daytime flashes stay concentrated around the strike while night flashes light a wider area. A dull red glow lights its underside near Mount Doom. Dim light and smoky fog fade across the mountain walls.

@@ -58,7 +58,7 @@ describe("quest xr performance helpers", () => {
 });
 
 it("fits the per-eye Mordor budget with all branches and culls distant bolts",()=>{
-  const storm=new MordorStorm(new T.Texture());
+  const storm=new MordorStorm();
   const {x,z,time}=mordorStrike(75,0);
   const draw=(offset:number)=>{
     const flash=storm.update(75,time,{x:x+offset,y:50,z},{x,z},1,new T.Color(),()=>200,()=>{});

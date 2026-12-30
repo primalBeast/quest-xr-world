@@ -185,7 +185,7 @@ let atmosphere: AtmosphereState = createAtmosphere();
 let seenAtmosphereEpoch = 0;
 let atmosphereReady = false;
 const sky=skyRig.dome;
-const storm=new MordorStorm(sky.material.uniforms.field.value);
+const storm=new MordorStorm();
 scene.add(storm.group);
 let stormFlash=0;
 const smoke=new THREE.Color(), smokeDay=new THREE.Color(0x63554c);

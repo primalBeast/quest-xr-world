@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { AdditiveBlending, Color, Mesh, Raycaster, ShaderMaterial, Texture, Vector3 } from "three";
+import { AdditiveBlending, Color, Mesh, Raycaster, ShaderMaterial, Vector3 } from "three";
 import { MordorStorm } from "../src/client/mordorStorm.ts";
 import { SpatialAudio } from "../src/client/audio.ts";
-import { flashEnvelope, mordorCoverage, mordorRim, mordorStrike, strikeAt } from "../src/shared/mordor.ts";
+import { flashEnvelope, mordorCoverage, mordorRim, mordorRimDistance, mordorStrike, strikeAt } from "../src/shared/mordor.ts";
 
 describe("Mordor weather",()=>{
   const cover=(x:number,z:number)=>mordorCoverage("middle-earth",x,z);
@@ -14,24 +14,24 @@ describe("Mordor weather",()=>{
   });
 
   it("keeps the volume proxy over the whole interior after rebasing",()=>{
-    const storm=new MordorStorm(new Texture());
+    const storm=new MordorStorm();
     const origin={x:4096,z:3072};
     storm.update(75,0,{...origin,y:400},origin,1,new Color(),()=>0,()=>{});
     storm.group.updateMatrixWorld();
     const up=new Raycaster(new Vector3(),new Vector3(0,1,0));
     const down=new Raycaster(new Vector3(),new Vector3(0,-1,0));
-    for(let x=3200;x<7200;x+=200)for(let z=2200;z<6300;z+=200){
-      if(cover(x,z)!==1)continue;
+    for(let x=2600;x<7800;x+=200)for(let z=1800;z<6300;z+=200){
+      if(mordorRimDistance(x,z)<0)continue;
       up.ray.origin.set(x-origin.x,0,z-origin.z);
       down.ray.origin.set(x-origin.x,6000,z-origin.z);
       const volume=storm.group.children[0];
-      expect(up.intersectObject(volume)[0]?.point.y).toBeGreaterThan(3500);
-      expect(down.intersectObject(volume)[0]?.point.y).toBeLessThan(1100);
+      expect(up.intersectObject(volume)[0]?.point.y).toBe(1700);
+      expect(down.intersectObject(volume)[0]?.point.y).toBe(800);
     }
   });
 
   it("bakes the mountain rim into the cloud mask, including the eastern plain",()=>{
-    const storm=new MordorStorm(new Texture());
+    const storm=new MordorStorm();
     storm.update(75,0,{x:0,y:0,z:0},{x:0,z:0},1,new Color(),()=>0,()=>{});
     const bank=storm.group.children[0] as Mesh;
     const {rimMask,centre,halfSize}=(bank.material as ShaderMaterial).uniforms;
@@ -44,21 +44,21 @@ describe("Mordor weather",()=>{
     // A texel centre can be up to half a diagonal from the crest,
     // plus 2.5 m of R8 quantization. Check every arm and corner.
     const tolerance=Math.hypot(halfSize.value.x/width,halfSize.value.z/height)+2.5;
-    for(const [i,[x,z]] of mordorRim.entries()){
-      const [endX,endZ]=mordorRim[(i+1)%mordorRim.length];
+    for(const [i,[x,z]] of mordorRim.cloud.entries()){
+      const [endX,endZ]=mordorRim.cloud[(i+1)%mordorRim.cloud.length];
       for(let j=0;j<16;j++){
         const d=inland(x+(endX-x)*j/16,z+(endZ-z)*j/16);
         expect(Math.abs(d)).toBeLessThanOrEqual(tolerance);
       }
     }
-    for(const [x,z] of [[3824,2995],[6300,2370],[6950,4750],[3600,5350],[5250,5990]])
+    for(const [x,z] of [[3824,2995],[6300,2370],[7400,2400],[3120,3870],[4330,2250],[6950,4750],[3600,5350],[5250,5990]])
       expect(inland(x,z)).toBeGreaterThan(120);
-    for(const [x,z] of [[3050,2350],[4500,2040],[7130,2600],[3300,6210],[7000,6100]])
+    for(const [x,z] of [[3050,2350],[3235,1786],[3300,6410],[7000,6100]])
       expect(inland(x,z)).toBe(-180);
   });
 
   it("draws the branching channel over the cloud base with terrain depth testing",()=>{
-    const storm=new MordorStorm(new Texture());
+    const storm=new MordorStorm();
     const {x,z,time}=mordorStrike(75,0);
     storm.update(75,time+.335,{x:x-2500,y:400,z},{x,z},-1,new Color(),()=>600,()=>{});
     const [clouds,bolt]=storm.group.children as Mesh[];
@@ -67,7 +67,8 @@ describe("Mordor weather",()=>{
     expect(bolt.visible).toBe(true);
     expect(clouds.renderOrder).toBeGreaterThan(0);
     expect(clouds.material).toMatchObject({depthWrite:false});
-    expect(bolt.position.y).toBeGreaterThan(1500);
+    // The channel starts in the deck and reaches well below its base.
+    expect(bolt.position.y).toBe(1460);
     expect(bolt.renderOrder).toBeGreaterThan(clouds.renderOrder);
     expect(bolt.material).toMatchObject({
       depthTest:true,depthWrite:false,opacity:1,blending:AdditiveBlending,fog:false,toneMapped:false
@@ -84,7 +85,7 @@ describe("Mordor weather",()=>{
   });
 
   it("catches a skipped return stroke once and ignores suspended intervals",()=>{
-    const storm=new MordorStorm(new Texture());
+    const storm=new MordorStorm();
     const player={x:3050,y:410,z:2350};
     const tick=(t:number)=>storm.update(2204,t,player,{x:3072,z:2048},-1,new Color(),()=>950,()=>{});
     const strike=mordorStrike(2204,10);
@@ -92,7 +93,7 @@ describe("Mordor weather",()=>{
     tick(strike.time+.6);
     const [bank,bolt]=storm.group.children as Mesh[];
     expect(bolt.visible).toBe(true);
-    expect(bolt.position.toArray()).toEqual([strike.x,1850,strike.z]);
+    expect(bolt.position).toMatchObject({x:strike.x,y:1460,z:strike.z});
     expect(storm.groundFlash.value.z).toBeCloseTo(.72);
     expect(bank.material).toMatchObject({uniforms:{flash:{value:storm.groundFlash.value.z}}});
     tick(strike.time+.62);
@@ -104,6 +105,8 @@ describe("Mordor weather",()=>{
   it("keeps the outer approaches, Gondor, Rohan, Shire and other worlds clear",()=>{
     for(const [x,z] of [[3036,2280.8],[2527.2,1710.8],[3235,1786],[2989,3452],[2138.8,3654.8],
       [2590,3494],[-330,1795],[-6249,-2241],[5200,6600],[7500,4800]])expect(cover(x,z)).toBe(0);
+    for(const [x,z] of [[3036,2280.8],[2527,1711],[2139,3655],[2590,3494],[-750,1250],[-6249,-2241]])
+      expect(mordorRimDistance(x,z)).toBeLessThan(0);
     expect(mordorCoverage("starter-island",4195,3260)).toBe(0);
   });
 
@@ -124,6 +127,7 @@ describe("Mordor weather",()=>{
       expect(strike.time).not.toBe(mordorStrike(76,i).time);
       expect(strike.x).not.toBe(mordorStrike(76,i).x);
       expect(cover(strike.x,strike.z)).toBe(1);
+      expect(mordorRimDistance(strike.x,strike.z)).toBeGreaterThan(100);
       const gap=mordorStrike(75,i+1).time-strike.time;
       expect(gap).toBeGreaterThanOrEqual(3);
       expect(gap).toBeLessThanOrEqual(9);
@@ -138,10 +142,10 @@ describe("Mordor weather",()=>{
   });
 
   it("delays thunder once, tolerates locked audio and clears on world change",()=>{
-    const storm=new MordorStorm(new Texture()), thunder=vi.fn();
-    const {x,z,time}=mordorStrike(75,0);
-    const tick=(t:number,active=true)=>storm.update(active?75:undefined,time+t,
-      {x:x+343,y:1025,z},{x,z},1,new Color(),()=>200,thunder);
+    const storm=new MordorStorm(), thunder=vi.fn();
+    const {x,z,time}=mordorStrike(2204,0);
+    const tick=(t:number,active=true)=>storm.update(active?2204:undefined,time+t,
+      {x:x+343,y:(200+1460)/2,z},{x,z},1,new Color(),()=>200,thunder);
     tick(0);
     tick(.9);
     expect(thunder).not.toHaveBeenCalled();

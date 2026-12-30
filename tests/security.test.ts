@@ -50,7 +50,7 @@ describe("live server locks", () => {
       "test-mcp-token", { OWNER_EMAIL: "dev@example.com" });
     onTestFinished(() => stopServer(child));
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.6.12");
+    expect(health.version).toBe("0.6.13");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",

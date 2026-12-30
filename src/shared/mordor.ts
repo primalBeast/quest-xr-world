@@ -1,24 +1,35 @@
 // World metres, clockwise on a north-up map. Follow the northern and western
 // crests, then close the open eastern plain beyond the Sea of Nurnen.
-export const mordorRim = [
-  [3190,2550], [3670,2310], [4800,2320], [6300,2100],
-  [6770,2390], [6830,3230], [7130,4080], [7220,4900],
-  [6900,5630], [5960,6120], [5200,6280], [3660,6220],
-  [3110,5780], [3310,4880], [3100,4000], [3210,3400],
-] as const;
+export const mordorRim = {
+  cloud:[
+    [2810,3420], [4430,1710], [5320,1900], [6300,1930],
+    [7740,2110], [7440,2830], [7130,4080], [7220,4900],
+    [6900,5630], [5960,6120], [5200,6280], [3660,6220],
+    [3360,5780], [3160,4880], [2990,4280],
+  ],
+
+  // The anvil extends over the ridges. Keep the weather on the ground
+  // inside the pass and off the western approaches to Minas Ithil.
+  ground:[
+    [3190,2550], [3670,2310], [4800,2320], [6300,2100],
+    [7740,2110], [7440,2830], [7130,4080], [7220,4900],
+    [6900,5630], [5960,6120], [5200,6280], [3660,6220],
+    [3110,5780], [3310,4880], [3100,4000], [3210,3400],
+  ]
+} as const;
 
 export function mordorCoverage(preset:string|undefined,x:number,z:number) {
-  if(preset!=="middle-earth" || x<2920 || x>7400 || z<1920 || z>6460) return 0;
-  const f=.5+Math.max(-.5,Math.min(.5,mordorRimDistance(x,z)/360));
+  if(preset!=="middle-earth" || x<2920 || x>7920 || z<1920 || z>6460) return 0;
+  const f=.5+Math.max(-.5,Math.min(.5,mordorRimDistance(x,z,mordorRim.ground)/360));
   return f*f*(3-2*f);
 }
 
-// Positive metres inland. The cloud profile needs distance beyond the
-// narrow terrain transition to shape the crown above the ridges.
-export function mordorRimDistance(x:number,z:number){
+// Positive metres inland. Terrain straddles the crest while the cloud
+// edge fades inward from it.
+export function mordorRimDistance(x:number,z:number,rim:readonly (readonly [number,number])[]=mordorRim.cloud){
   let inside=false, distance=Infinity;
-  for(let i=0;i<mordorRim.length;i++){
-    const [a,b]=mordorRim[i], [c,d]=mordorRim[(i+1)%mordorRim.length];
+  for(let i=0;i<rim.length;i++){
+    const [a,b]=rim[i], [c,d]=rim[(i+1)%rim.length];
     const dx=c-a, dz=d-b;
     if((b>z)!==(d>z) && x<a+(z-b)*dx/dz) inside=!inside;
     const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz)));
