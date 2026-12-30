@@ -176,11 +176,10 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       drift.y=(drift.y+dt*wind*.00094)%20;
 
       const raining = !localSnow && (weather === "light_rain" || weather === "rainstorm");
-      const snowing = !localSnow && weather === "snow_flurry";
       rain.visible = raining;
-      snow.visible = snowing;
+      snow.visible = false;
       (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.38 : 0.22) * Math.max(state.blend, 0.35) : 0;
-      (snow.material as THREE.PointsMaterial).opacity = snowing ? 0.8 : 0;
+      (snow.material as THREE.PointsMaterial).opacity = 0;
       if (raining) {
         const rainAttr = rain.geometry.attributes.position;
         for (let i = 0; i < rainCount; i++) {
@@ -192,17 +191,6 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
         }
         rainAttr.needsUpdate = true;
       }
-      if (snowing) {
-        const snowAttr = snow.geometry.attributes.position;
-        for (let i = 0; i < snowCount; i++) {
-          let y = snowAttr.getY(i) - dt * 2.2;
-          if (y < 0) y = 20;
-          snowAttr.setY(i, y);
-          snowAttr.setX(i, snowAttr.getX(i) + Math.sin(time + i) * dt * 0.6);
-        }
-        snowAttr.needsUpdate = true;
-      }
-
       if(raining && heights && time>=checkBanks) {
         checkBanks=time+1;
         banks.length=0;

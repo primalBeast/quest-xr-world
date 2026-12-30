@@ -207,6 +207,9 @@ const powder=new Powder();
 const cafeSnow=snowfall();
 cafeSnow.visible=false;
 scene.add(cafeSnow);
+const worldSnow=snowfall();
+worldSnow.visible=false;
+scene.add(worldSnow);
 const cafePowder=new Powder(cafe);
 const terrainMaterial = makeTerrainMaterial(maps,powder,cafePowder);
 const waterMaterial = makeOceanMaterial(sky.material);
@@ -3643,7 +3646,17 @@ renderer.setAnimationLoop((time) => {
     cafePowder.advance(dt,atmosphere.weather==="snow_flurry");
   }
   cafePowder.walk(player.x,player.z,cafeDistance<27 && !glide && Math.abs(player.y-groundY(player.x,player.z))<.09);
-  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,winterDistance<30 || cafeSnow.visible);
+  const localSnow=winterDistance<30 || cafeSnow.visible;
+  const flurry=atmosphere.weather==="snow_flurry" || atmosphere.targetWeather==="snow_flurry";
+  worldSnow.visible=flurry && !localSnow;
+  if(worldSnow.visible){
+    worldSnow.position.set(player.x-origin.x,player.y,player.z-origin.z);
+    const uniforms=worldSnow.material.uniforms;
+    uniforms.time.value=clock;
+    uniforms.drift.value=clock*.32;
+    uniforms.intensity.value=atmosphere.weather==="snow_flurry"?1:.58;
+  }
+  const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,localSnow);
   const previousFlash=stormFlash;
   stormFlash=storm.update(onIsland()?state!.biomeRules.seed:undefined,clock,player,origin,
     sky.material.uniforms.sunDir.value.y,sky.material.uniforms.horizon.value,meshHeightAt,localThunder);

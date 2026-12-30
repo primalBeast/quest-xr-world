@@ -28,6 +28,9 @@ describe("Mordor weather",()=>{
       expect(up.intersectObject(volume)[0]?.point.y).toBe(1700);
       expect(down.intersectObject(volume)[0]?.point.y).toBe(800);
     }
+    expect((storm.group.children[0] as Mesh).material).toBeInstanceOf(ShaderMaterial);
+    expect(((storm.group.children[0] as Mesh).material as ShaderMaterial).fragmentShader).toContain("p.y-1180.");
+    expect(((storm.group.children[0] as Mesh).material as ShaderMaterial).fragmentShader).toContain("smoothstep(2.,24.,d)");
   });
 
   it("bakes the mountain rim into the cloud mask, including the eastern plain",()=>{

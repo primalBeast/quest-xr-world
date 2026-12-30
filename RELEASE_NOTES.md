@@ -1,3 +1,9 @@
+## v0.6.24 — 2026-12-30
+
+- Kept Middle-earth ground texture and motion cues visible on distant plains. The island maps now filter cleanly at a low angle, and nearby ground keeps fine detail instead of smearing into one flat colour.
+- Snow flurries outside Christmas Island use the same fine flakes as the Christmas Island snowfall. Christmas Island itself is unchanged.
+- The VR menu stays in front of the player and ignores fog, so it remains open far from the Shire.
+
 ## v0.6.23 — 2026-12-30
 
 - Built Minas Tirith into Mindolluin with seven stepped limestone walls, 175 townhouses, a fractured rock prow and an open Great Gate facing the Anduin.

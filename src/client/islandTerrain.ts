@@ -217,7 +217,14 @@ const ironworksSurface=`
 function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.Texture,shire:boolean,groundFlash:T.Uniform<T.Vector3>){
   const lanes=shire?laneMask():null;
   map.colorSpace=T.SRGBColorSpace;
-  for(const tex of [map,baked,ao])tex.flipY=false;
+  for(const tex of [map,baked,ao,cliff]){
+    tex.flipY=false;
+    tex.anisotropy=8;
+    tex.minFilter=T.LinearMipmapLinearFilter;
+    tex.magFilter=T.LinearFilter;
+    tex.generateMipmaps=true;
+    tex.needsUpdate=true;
+  }
   const mat=new T.MeshStandardMaterial({map,roughness:.89});
   mat.customProgramCacheKey=()=>shire?"shire-ground":"island-ground";
   const grass=shire?maps("grass"):null,dirt=shire?maps("dirt"):null;
@@ -280,7 +287,9 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       // Let dark ash reflect diffuse light before applying rock detail and occlusion.
       diffuseColor.rgb+=ashCoverage*vec3(.026,.028,.031);
       vec2 ground=(vMapUv-.5)*metres;
-      float closeUp=1.-smoothstep(3.,42.,length(vViewPosition));
+      float viewDistance=length(vViewPosition);
+      float closeUp=1.-smoothstep(3.,42.,viewDistance);
+      float midDetail=1.-smoothstep(28.,210.,viewDistance);
       vec3 n=normalize(texture2D(baked,vMapUv).rgb*2.-1.);
       ${shire?`
         // Reproject the gneiss using the new escarpment, not the baked slope.
@@ -304,7 +313,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         vec3 stone=texture2D(cliff,p.zy).rgb*w.x+texture2D(cliff,p.xz).rgb*w.y+texture2D(cliff,p.xy).rgb*w.z;
         float crags=1.-smoothstep(.35,.86,n.z);
         float snow=smoothstep(525.,790.,terrainPoint.y+105.*(stone.g-.22))*smoothstep(.13,.54,n.z);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.84,.93),snow*.72);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.84,.93)*(.62+.38*dot(diffuseColor.rgb,vec3(.3,.5,.2))),snow*.48);
         diffuseColor.rgb*=mix(vec3(1.),clamp(stone*4.1+.14,.32,1.95),stoneFade*(.25+.72*crags));
         if(distanceM<120.){
           p*=7.5;
@@ -377,7 +386,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         }
       `:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
-      if(closeUp>0.) detail=(1.-ashPlain)*closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
+      if(closeUp>0. || midDetail>0.) detail=(1.-ashPlain)*(closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.))+midDetail*(.7*grain(terrainPoint.xz*.55)+.35*grain(terrainPoint.xz*2.4)));
       diffuseColor.rgb*=mix(.38+.36*gorge,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
     `).replace("#include <opaque_fragment>",`
       // The rebuilt cave roof lies in the lee of the west cliff, beyond

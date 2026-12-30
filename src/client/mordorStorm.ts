@@ -92,8 +92,10 @@ const fragmentShader=`
       float inset=flank*165.*(1.-smoothstep(920.,1350.,p.y));
       float roll=clamp(noise*310.+fold*165.,-240.,120.);
       float bank=smoothstep(0.,184.,inland-inset+roll);
-      float edge=min(p.y-940.+noise*145.,1540.-p.y+noise*95.+fold*48.);
+      float edge=min(p.y-1180.+noise*90.,1540.-p.y+noise*95.+fold*48.);
       float density=bank*smoothstep(-50.,70.,edge);
+      // A walker on the high Mordor ground stays under the deck.
+      density*=smoothstep(2.,24.,d);
       float absorb=min(1.,density*min(stepM/97.,1.35));
       float weight=(1.-alpha)*absorb;
       // Blend lighting per sample. Evaluating the folds at an averaged

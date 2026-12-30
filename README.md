@@ -4,11 +4,13 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.23**
+Current version: **0.6.24**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
+
+On wide plains far from the Shire, the ground keeps its texture and small detail so walking still reads as motion. Distant haze stays light. Snow flurries outside Christmas Island use the same fine flakes as Christmas Island. The Y menu stays open anywhere in the world.
 
 Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Council of Elrond, Rohan, Minas Tirith, White Tower, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
 

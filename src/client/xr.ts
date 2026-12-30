@@ -245,7 +245,7 @@ export function createXrSystem(ctx: XrContext) {
   menuTexture.colorSpace = THREE.SRGBColorSpace;
   const menu = new THREE.Mesh(
     new THREE.PlaneGeometry(2.1, 2.13 * MENU_CANVAS_HEIGHT / 1040),
-    new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ map: menuTexture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }),
   );
   menu.renderOrder = 18;
   menu.visible = false;
@@ -256,7 +256,7 @@ export function createXrSystem(ctx: XrContext) {
   ctx.scene.add(menu);
   const menuCursor = new THREE.Mesh(
     new THREE.SphereGeometry(0.012, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xf0c27a, transparent: true, depthTest: false }),
+    new THREE.MeshBasicMaterial({ color: 0xf0c27a, transparent: true, depthTest: false, fog: false }),
   );
   menuCursor.visible = false;
   menuCursor.renderOrder = 20;
@@ -1505,6 +1505,15 @@ export function createXrSystem(ctx: XrContext) {
     menu.visible = menuOpen;
     if (menu.visible) {
       menu.position.set(menuAnchor.x - origin.x, menuAnchor.y, menuAnchor.z - origin.z);
+      const xrCam = ctx.renderer.xr.getCamera();
+      scratchHead.copy(xrCam.position);
+      ctx.xrRig.localToWorld(scratchHead);
+      if (menu.position.distanceTo(scratchHead) > 6 || !Number.isFinite(menu.position.x + menu.position.y + menu.position.z)) {
+        menuPosition(ctx.xrRig, xrCam, menu.position);
+        menuAnchor.copy(menu.position);
+        menuAnchor.x += origin.x;
+        menuAnchor.z += origin.z;
+      }
       menu.updateMatrixWorld(true);
       const right = controllerFor("right");
       const hoverHit = right.handedness === "right" && !hud.busy("right") ? raycast(right.controller).menuHit : null;

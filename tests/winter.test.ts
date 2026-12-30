@@ -91,6 +91,13 @@ it("does not let flakes block controller rays",()=>{
   expect(new T.Raycaster().intersectObject(flakes)).toHaveLength(0);
 });
 
+it("uses the fine Christmas flake shader for world snowfall",()=>{
+  const flakes=snowfall();
+  const material=flakes.material as T.ShaderMaterial;
+  expect(material.vertexShader).toContain("gl_PointSize=clamp(size*32.");
+  expect(material.fragmentShader).toContain("1.-smoothstep(.07,.5,r)");
+});
+
 it("animates counter work, looks toward the aisle and follows the booth through a move and restore",()=>{
   vi.stubGlobal("document",{createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})});
   const loader=vi.spyOn(T.TextureLoader.prototype,"load").mockReturnValue(new T.Texture());

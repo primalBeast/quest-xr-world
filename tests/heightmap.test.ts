@@ -31,6 +31,15 @@ const read=async(file:string)=>file.endsWith(".png")?fixture():Buffer.from(JSON.
   file==="landmarks.json"?[{name:"Pass",position:[3,10,-5],cameraPosition:[1,2,3],lookAt:[3,10,-5]}]:
   {rivers:[],lakes:[]}));
 
+it("keeps nearby Middle-earth ground clearer than distant haze",()=>{
+  const density=islandFogDensity(.0065,24576);
+  const near=Math.exp(-((density*80)**2));
+  const far=Math.exp(-((density*8000)**2));
+  expect(near).toBeGreaterThan(.98);
+  expect(far).toBeLessThan(near);
+  expect(far).toBeGreaterThan(.7);
+});
+
 it.each([0,.003,.018,.04])("scales capped island fog for weather density %s",fogDensity=>{
   const base=Math.min(.00045,.00013+fogDensity*.012);
   expect(islandFogDensity(fogDensity,24576)).toBe(base*(6144/24576));
