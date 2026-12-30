@@ -39,7 +39,8 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
     if (destinations.some((item) => item.id === destination.id || near(item, destination, 8))) return;
     destinations.push(destination);
   };
-  for (const mark of world.landmarks) {
+  const landmarks=world.landmarks.filter(m=>m.id!=="mordor-orcs");
+  for (const mark of landmarks) {
     const caldera = /doom|caldera/i.test(mark.name);
     add({
       id: mark.id,
@@ -66,13 +67,13 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
       });
     }
   }
-  if (!world.landmarks.length) {
+  if (!landmarks.length) {
     add({ id: "spawn", name: "Spawn", x: 0, z: 8, lookX: 0, lookZ: 0, standoff: 0 });
   }
-  if (world.landmarks.length < 2) {
+  if (landmarks.length < 2) {
     const seen = new Set<string>();
     for (const object of world.objects) {
-      if (object.props?.destroyed || object.props?.crushed) continue;
+      if (object.templateId==="mordor-orc" || object.props?.destroyed || object.props?.crushed) continue;
       const key = object.name.trim().toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);

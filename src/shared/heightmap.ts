@@ -1,3 +1,4 @@
+import { DOOM_CAMP } from "./mordor.ts";
 import { shireArrival, shireView, millpond, shireHeight, SHIRE_X, SHIRE_Z } from "./shire.ts";
 import { unzlibSync } from "three/addons/libs/fflate.module.js";
 import type { Landmark, Vec3 } from "./schema.ts";
@@ -53,7 +54,15 @@ export class HeightGrid {
     const i=row*w+col, fx=u-col,fy=v-row;
     const a=s[i]+(s[i+1]-s[i])*fx,b=s[i+w]+(s[i+w+1]-s[i+w])*fx;
     const raw=this.min+(a+(b-a)*fy)*((this.max-this.min)/65535);
-    return this.shire ? shireHeight(x,z,raw) : raw;
+    if(!this.shire)return raw;
+    // Grade only the southeast saddle in Middle-earth, before saved terrain edits.
+    // Retain some natural relief under the camp and ease back into the apron.
+    const dx=x-DOOM_CAMP.x,dz=z-DOOM_CAMP.z;
+    if(Math.abs(dx)<48 && Math.abs(dz)<48){
+      const t=Math.min(1,Math.max(0,(48-Math.hypot(dx,dz))/25));
+      return raw+(342.38-raw)*.82*t*t*(3-2*t);
+    }
+    return shireHeight(x,z,raw);
   }
   normal(x:number,z:number,out:Vec3){
     const e=this.shire && Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100 ? .5 : this.size/(this.width-1);

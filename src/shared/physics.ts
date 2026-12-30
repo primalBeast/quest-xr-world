@@ -1,3 +1,4 @@
+import { ORC_TEMPLATE_ID } from "./mordorOrcs.ts";
 import { isShireHobbit } from "./shireHobbits.ts";
 import { sceneryKind, portable, BRIDGE, isShireBuilding } from "./shire.ts";
 import { framed, strikeFrame } from "./structure.ts";
@@ -74,7 +75,7 @@ export function materialFor(templateId: string, name = ""): MaterialKind {
   if (templateId===BRIDGE || templateId==="shire-wall") return "stone";
   if (templateId==="shire-bench") return "wood";
   if (["shire-hedge","shire-flowers","shire-vegetables","shire-reeds"].includes(templateId)) return "organic";
-  if (isShireHobbit(templateId) || templateId==="village-grey") return "organic";
+  if (isShireHobbit(templateId) || templateId===ORC_TEMPLATE_ID || templateId==="village-grey") return "organic";
   if (key.includes("glass") || key.includes("window")) return "glass";
   if (key.includes("snow")) return "snow";
   if (key.includes("rock") || key.includes("stone") || key.includes("granite")) return "stone";
@@ -91,22 +92,22 @@ export function defaultPhysics(templateId: string, name = ""): PhysicsBody {
   const maxHp = building ? 5 : material==="stone" ? 4 : tree || material==="metal" ? 3
     : material==="glass" || material==="snow" || ["tuft","flower","pebble"].includes(templateId) ? 1 : 2;
   const key = `${templateId} ${name}`.toLowerCase();
-  const hobbit=isShireHobbit(templateId);
-  const character = hobbit || /rowan|santa|elf|alien|grey|worker|snowman/.test(key) || templateId.startsWith("starlight-") || templateId === "village-grey" || templateId === "santa_claus";
+  const resident=isShireHobbit(templateId) || templateId===ORC_TEMPLATE_ID;
+  const character = resident || /rowan|santa|elf|alien|grey|worker|snowman/.test(key) || templateId.startsWith("starlight-") || templateId === "village-grey" || templateId === "santa_claus";
   const boat = templateId === "rowboat" || key.includes("boat");
   const mass = templateId===BRIDGE ? 96000 : templateId==="shire-inn" ? 48000 : templateId==="shire-mill" ? 32000 : building ? 12000 : tree ? 420 : boat ? 90 : material === "stone" ? (templateId === "pebble" ? 3 : 800)
     : character ? 72 : key.includes("gift") ? 2 : key.includes("crate") ? 14 : material === "snow" ? 18 : material === "metal" ? 36 : 9;
   const crushability = building ? 0.12 : material === "stone" ? 0.05 : material === "metal" ? 0.08
     : tree ? 0.28 : character ? 0.86 : key.includes("gift") || material === "snow" ? 0.94 : key.includes("crate") ? 0.48 : 0.4;
   return {
-    destructible: !hobbit,
+    destructible: !resident,
     hp: maxHp,
     maxHp,
     mass,
     crushability,
     crush: 0,
     material,
-    flammable: !hobbit && (material === "wood" || material === "organic"),
+    flammable: !resident && (material === "wood" || material === "organic"),
     grabbable: kind ? portable.has(kind) : !building && !tree,
     destroyed: false,
     burning: false,
@@ -207,7 +208,7 @@ export function applyPhysicalForce(object: WorldObject, input: ForceInput): Forc
     y: Math.max(0.4, dir.y) * force / Math.max(1, body.mass),
     z: dir.z * force / Math.max(1, body.mass),
   };
-  if(isShireHobbit(object.templateId)){
+  if(isShireHobbit(object.templateId) || object.templateId===ORC_TEMPLATE_ID){
     Object.assign(body,{hp:body.maxHp,destroyed:false,burning:false,flammable:false,crush:0,lean:0});
     writePhysics(object,body);
     object.updatedAt=new Date().toISOString();

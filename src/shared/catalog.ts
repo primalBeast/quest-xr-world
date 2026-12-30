@@ -41,6 +41,7 @@ const departments = [
 export function shelves(templates: AssetTemplate[]) {
   const remaining = new Map(templates.map(t=>[t.id,t]));
   remaining.delete("custom_composite");
+  remaining.delete("mordor-orc");
   return departments.map(([name,...ids])=>{
     const items: AssetTemplate[] = [];
     for (const id of ids) {

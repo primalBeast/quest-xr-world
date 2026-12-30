@@ -1,4 +1,4 @@
-import { seedShire } from "../shared/shireSeed.ts";
+import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
 import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
 import { island } from "../shared/heightmap.ts";
@@ -195,7 +195,7 @@ export class WorldEngine {
     for (const object of this.objects.values()) this.rememberRecipe(object);
     if(this.biomeRules.preset==="middle-earth"){
       const state=this.getState();
-      if(seedShire(state)){
+      if(seedMiddleEarth(state)){
         for(const t of state.templates)this.templates.set(t.id,t);
         for(const o of state.objects)this.objects.set(o.id,o);
         for(const m of state.landmarks)this.landmarks.set(m.id,m);
@@ -227,7 +227,7 @@ export class WorldEngine {
     this.installDesigns();
     for (const state of states) {
       for (const t of state.templates ?? []) {
-        if (t.id.startsWith("shire-")) continue;
+        if (t.id.startsWith("shire-") || t.id==="mordor-orc") continue;
         if (this.templates.size >= MAX_TEMPLATES || this.templates.has(t.id)) continue;
         this.templates.set(t.id, structuredClone(t));
       }
@@ -664,7 +664,7 @@ export class WorldEngine {
 
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
-    seedShire(state);
+    seedMiddleEarth(state);
     this.portalAway = new Set(state.portalAway ?? []);
     this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     this.environment = state.environment ?? defaultEnvironment();

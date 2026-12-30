@@ -1,0 +1,53 @@
+import { island } from "./heightmap.ts";
+import { isOrcWalkable, MORDOR_ORCS, orcTemplate } from "./mordorOrcs.ts";
+import type { WorldState } from "./schema.ts";
+import { seedShire } from "./shireSeed.ts";
+import { chunkKey, sampleHeight } from "./terrain.ts";
+
+export function seedMiddleEarth(state:WorldState){
+  const shireChanged=seedShire(state);
+  return seedMordorOrcs(state) || shireChanged;
+}
+
+export function seedMordorOrcs(state:WorldState){
+  if(state.biomeRules.preset!=="middle-earth" || !island)return false;
+  const addTemplate=!state.templates.some(t=>t.id===orcTemplate.id);
+  if(addTemplate && state.templates.length>=128)return false;
+  if(state.landmarks.some(m=>m.id==="mordor-orcs")){
+    if(addTemplate)state.templates.push(structuredClone(orcTemplate));
+    return addTemplate;
+  }
+  const existing=new Set([...state.objects.map(o=>o.id),...state.portalAway??[]]);
+  const missing=MORDOR_ORCS.filter(p=>!existing.has("mordor-"+p.id));
+  if(state.objects.length+missing.length>4000 || state.landmarks.length>=200)return false;
+  const edits=new Map(state.terrainChunks.map(c=>[chunkKey(c.chunkX,c.chunkZ),c]));
+  const height=(x:number,z:number)=>sampleHeight(x,z,state.biomeRules,edits);
+  const now=new Date().toISOString();
+  // Stage the entire migration before changing the save, including edited camps.
+  const additions:WorldState["objects"]=[];
+  const occupied=state.objects.filter(o=>o.templateId===orcTemplate.id).map(o=>o.position);
+  for(const p of missing){
+    const index=MORDOR_ORCS.indexOf(p);
+    const angle=index*Math.PI/2;
+    let found=false;
+    for(let i=0;i<64;i++){
+      const radius=3+Math.floor(i/8)*2;
+      const x=p.camp.x+radius*Math.sin(angle+i*Math.PI/4);
+      const z=p.camp.z+radius*Math.cos(angle+i*Math.PI/4);
+      if(!isOrcWalkable(x,z,height) || height(x,z)<=state.biomeRules.waterLevel+.25 ||
+        occupied.some(pos=>Math.hypot(pos.x-x,pos.z-z)<2))continue;
+      additions.push({id:"mordor-"+p.id,name:p.name,templateId:orcTemplate.id,
+        position:{x,y:height(x,z),z},rotation:{x:0,y:0,z:0,w:1},scale:{x:1,y:1,z:1},
+        props:{starter:true,orcIndex:index,orcSeed:p.seed},createdAt:now,updatedAt:now});
+      occupied.push(additions[additions.length-1].position);
+      found=true;
+      break;
+    }
+    if(!found)return false;
+  }
+  if(addTemplate)state.templates.push(structuredClone(orcTemplate));
+  state.objects.push(...additions);
+  const {x,z}=MORDOR_ORCS[0].camp;
+  state.landmarks.push({id:"mordor-orcs",name:"Mordor Orcs",position:{x,y:height(x,z),z}});
+  return true;
+}

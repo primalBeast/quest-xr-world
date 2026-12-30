@@ -1,4 +1,4 @@
-import { seedShire } from "../shared/shireSeed.ts";
+import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { island } from "../shared/heightmap.ts";
 import { repairChristmas } from "../shared/islandRepair.ts";
 import { destinations, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
@@ -35,7 +35,7 @@ export class WorldLibrary {
   private load(row: NonNullable<ReturnType<WorldLibrary["row"]>>) {
     const state = JSON.parse(row.payload) as WorldState;
     // Persist migration markers in the saved slot as well as the active tables.
-    if(seedShire(state))this.writeRecord(row.id,row.name,"middle-earth",state,row.thumbnail);
+    if(seedMiddleEarth(state))this.writeRecord(row.id,row.name,"middle-earth",state,row.thumbnail);
     const revision=this.world.revision;
     this.world.restoreFromState({...state, worldId: row.id, worldName: row.name});
     this.world.revision=Math.max(revision,this.world.revision);

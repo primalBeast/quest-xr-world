@@ -1,3 +1,18 @@
+## v0.6.16 — 2026-12-29
+
+- Raised ambient light and ground bounce under the Mordor storm so orcs and terrain stay visible between lightning flashes. Night remains darker than day.
+- Reworked the Mordor orcs with heavy brows, uneven tusks, weathered skin, clawed hands, layered armour and more pronounced hunched silhouettes.
+- Moved the first camp for new rosters to (4656, 4092) on the southeast apron of Mount Doom. Graded the 342 m site and routed both patrols west. Existing marked saves retain their placements.
+- Adjusted planted boots to follow slopes during work, patrols and changes of gait. The smith’s anvil follows the same ground plane.
+- The camp view uses 17,772 triangles and 6 calls. The patrol view uses 4,580 triangles and 5 calls.
+
+## v0.6.15 — 2026-12-29
+
+- Middle-earth gains 12 named orcs in three bands. Uruks, Mordor orcs, Snaga and trackers vary in build, facial features, scars, hair, armour and weapons. Existing saves gain the roster once, preserving Shire residents, Starter Island and subsequent deletions.
+- Twelve animations bring the camps to life with planted steps, blinking, smithing, sharpening, hauling and occasional squabbles. Scouts and Uruks patrol by day. At night the bands march farther, wait for stragglers and follow dry routes away from steep slopes and Mount Doom’s caldera. Krimpaz beats a marching drum.
+- Orcs turn, snarl and back away without attacking. Desktop and Quest bumps, grabs, throws and blasts trigger a three-second stumble and recovery without injury, fire or debris.
+- Three levels of detail keep the measured orc views within 45,000 triangles and 30 draw calls. The camp near Mount Doom used 17,360 triangles and 6 calls. A night patrol used 4,580 triangles and 5 calls.
+
 ## v0.6.14 — 2026-12-30
 
 - Added Teleport to the desktop, phone and Quest menus. It lists the current world’s landmarks and named places, then moves you onto dry ground facing the place. New landmarks appear in the list automatically.

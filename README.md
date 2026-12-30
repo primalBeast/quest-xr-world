@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.14**
+Current version: **0.6.16**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -29,6 +29,14 @@ Walk up from the front on desktop or Quest to see names fade in and catch a wave
 The first Shire upgrade switches existing libraries to Middle-earth once and keeps Starter Island and your builds. Later owner world choices persist. Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
 
 Lower terrain under a prop or remove its support to watch it settle. Throw a crate from dry land into a river or lake to see it float. Heavy rocks sink.
+
+### Mordor orcs
+
+Meet 12 named orcs with distinct builds, heavy brows, jutting tusks, mottled skin, layered scavenged armour and weapons. Newly populated worlds place the first camp on a broad, graded saddle southeast of Mount Doom at about 342 m elevation. Look for three bands of four around world coordinates (4656, 4092), (5250, 3270) and (5880, 3930) in Middle-earth. During daylight, watch for smithing, sharpening, hauling, guard duty and occasional squabbles. Uruks and scouts patrol by day. The first band follows a trail west to (4596, 4094) and extends it to (4541, 4094) at night. At night the bands march farther, pausing for stragglers, and Krimpaz beats a drum. Patrols pause outside the 160 m simulation range.
+
+On desktop or Quest, approach within 12 m to catch an orc’s attention. Within 7 m you’ll see a name and a snarl. Orcs give ground up close and never attack. Bumps, grabs, throws and blasts can make them stumble for three seconds. They recover without injury or debris. Saved worlds gain the orcs once, and deleted orcs stay deleted. Patrols and reactions run locally. The camps add no Teleport entries.
+
+Run `npm test -- tests/mordorOrcs.test.ts tests/mordorOrcAnim.test.ts tests/mordorOrcLife.test.ts` to check the roster, terrain, animation, migration, interactions and rendering limits.
 
 ## Christmas Café Island
 
@@ -63,9 +71,9 @@ Use the clock and weather controls to see the Sun warm near the horizon, clouds 
 
 Look up on a clear night to see the Milky Way and occasional shooting stars. The first meteor appears after 7–17 seconds of darkness and can cross any part of the sky. Moonlight makes the band fainter. At the shore, look toward the Sun or Moon to see rippling reflections. The water also reflects clouds, sunset colours, lightning and meteors.
 
-Look east from western Rohan or Minas Tirith, or southeast from the Dead Marshes, to see a low, continuous charcoal band across Mordor. From Gorgoroth, look up to see dark grey rolls layered across a flat ceiling, even at noon. Near Mount Doom, a dull red glow catches the folds in the cloud base. The ceiling stays at the same height across Gorgoroth and Nurn to the Sea of Nurnen. Its edges reach over the Ash Mountains and the Mountains of Shadow while the western approaches stay bright. Daytime flashes light the folds nearest the bolt. At night they spread farther across the clouds, which remain visible between strikes. Beneath it, sunlight and moonlight dim and the air turns smoky. Even in clear weather, branching lightning with white cores and amber edges lights a broad patch of cloud and ground every 3–9 seconds. Look toward the western slopes of Mount Doom for exposed bolts. Nearby strikes bring a delayed rumble after audio unlocks. Mute silences it. Changing the weather leaves this storm in place.
+Look east from western Rohan or Minas Tirith, or southeast from the Dead Marshes, to see a low, continuous charcoal band across Mordor. From Gorgoroth, look up to see dark grey rolls layered across a flat ceiling, even at noon. Near Mount Doom, a dull red glow catches the folds in the cloud base. The ceiling stays at the same height across Gorgoroth and Nurn to the Sea of Nurnen. Its edges reach over the Ash Mountains and the Mountains of Shadow while the western approaches stay bright. Daytime flashes light the folds nearest the bolt. At night they spread farther across the clouds, which remain visible between strikes. Beneath it, sunlight and moonlight dim and the air turns smoky. Diffuse light reveals orc armour and rocky ground between flashes, with a cooler, dimmer glow at night. Even in clear weather, branching lightning with white cores and amber edges lights a broad patch of cloud and ground every 3–9 seconds. Look toward the western slopes of Mount Doom for exposed bolts. Nearby strikes bring a delayed rumble after audio unlocks. Mute silences it. Changing the weather leaves this storm in place.
 
-The sky, Sun, Moon and global clouds share one draw per view. Mordor adds one draw for its cloud bank and one during nearby lightning. The client generates a small 3D noise texture and a mask of the mountain rim once for the storm. The global sky uses a separate cloud field bundled with the app. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
+The sky, Sun, Moon and global clouds share one draw per view. The Mordor storm adds one draw for its cloud bank and one during nearby lightning. The client generates a small 3D noise texture and a mask of the mountain rim once for the storm. The global sky uses a separate cloud field bundled with the app. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
 
 Lunar image credit goes to NASA’s Goddard Space Flight Center Scientific Visualization Studio, Ernie Wright, using Lunar Reconnaissance Orbiter data. See [Moon Phase and Libration, 2026](https://svs.gsfc.nasa.gov/5587/) and [frame 2177](https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.2177.jpg).
 
@@ -95,7 +103,7 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 ## Object damage
 
-Pulse and Igniter take one hit point per shot. Glass and small details have 1 HP, grey aliens and most props have 2, placed trees and metal have 3, stone has 4 and buildings have 5. Procedural vegetation breaks in one hit before it becomes a placed object. A direct rocket can destroy even a building. Terrain, water, player avatars and visual effects are outside the destructible object system.
+Hobbits and Mordor orcs recover from impacts without losing health. For destructible objects, Pulse and Igniter take one hit point per shot. Glass and small details have 1 HP, grey aliens and most props have 2, placed trees and metal have 3, stone has 4 and buildings have 5. Procedural vegetation breaks in one hit before it becomes a placed object. A direct rocket can destroy even a building. Terrain, water, player avatars and visual effects are outside the destructible object system.
 
 Destroyed models shed their own parts or surface fragments. They spin, fall and bounce, then fade between five and eight seconds. An alien dropped onto another object stays on its support.
 

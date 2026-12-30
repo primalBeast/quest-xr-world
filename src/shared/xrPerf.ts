@@ -76,3 +76,4 @@ export const SHIRE_BUDGET={
 
 // Per eye, including transparent back faces and the brightest strike.
 export const MORDOR_STORM_BUDGET = { calls: 2, triangles: 312 };
+export const MORDOR_ORC_BUDGET = { calls: 30, triangles: 45000 };

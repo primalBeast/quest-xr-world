@@ -1,3 +1,5 @@
+export const DOOM_CAMP={x:4656,z:4092} as const;
+
 // World metres, clockwise on a north-up map. Follow the northern and western
 // crests, then close the open eastern plain beyond the Sea of Nurnen.
 export const mordorRim = {

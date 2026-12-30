@@ -165,20 +165,21 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       attribute vec4 paint;
       varying vec4 painted;
       varying vec3 terrainPoint;
-      varying float strikeLight;
+      varying float strikeLight, ashCoverage;
       uniform vec3 groundFlash;
     `+shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       terrainPoint=position;
       painted=paint;
       vec2 delta=(position.xz-groundFlash.xy)/1580.;
+      ashCoverage=ash;
       strikeLight=ash*groundFlash.z*max(0.,1.-dot(delta,delta)*.4);
     `);
     Object.assign(shader.uniforms,{lanes:{value:lanes},cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
     shader.fragmentShader=`
       varying vec3 terrainPoint;
       varying vec4 painted;
-      varying float strikeLight;
+      varying float strikeLight, ashCoverage;
       uniform sampler2D lanes,baked,occlusion,cliff;
       uniform float metres;
       ${shire?"uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
@@ -198,6 +199,8 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       }
     `+shader.fragmentShader.replace("#include <map_fragment>",`
       #include <map_fragment>
+      // Let dark ash reflect diffuse light before applying rock detail and occlusion.
+      diffuseColor.rgb+=ashCoverage*vec3(.026,.028,.031);
       vec2 ground=(vMapUv-.5)*metres;
       float closeUp=1.-smoothstep(3.,42.,length(vViewPosition));
       vec3 n=normalize(texture2D(baked,vMapUv).rgb*2.-1.);
