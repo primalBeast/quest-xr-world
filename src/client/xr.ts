@@ -1654,5 +1654,5 @@ export function createXrSystem(ctx: XrContext) {
     menuMessage=error instanceof Error ? error.message : "Travel failed. Try again.";
     drawMenu();
   }
-  return { travelError, update, controllers, torches, setVrConfig, manipulating, arrive, beginPortal, endPortal };
+  return { travelError, update, controllers, torches, setVrConfig, manipulating, arrive, beginPortal, endPortal, menuState: () => ({ open: menuOpen, page }) };
 }

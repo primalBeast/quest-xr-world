@@ -50,6 +50,7 @@ import { targetId } from "./gravity.ts";
 import { animateFigure } from "./festiveFigures.ts";
 import * as THREE from "three";
 import { APP_VERSION } from "../shared/version.ts";
+import { BUG_CONSOLE_LIMIT, BUG_NEARBY_METERS } from "../shared/bugReport.ts";
 import {
   CHUNK_SIZE,
   defaultCameraRig,
@@ -188,6 +189,22 @@ const fillLight = new THREE.DirectionalLight(0xb8cef7, 0);
 fillLight.target = keyLight.target;
 scene.add(keyLight, fillLight);
 scene.add(keyLight.target);
+
+const bugConsole: Array<{ level: "error" | "warn"; message: string; at: string }> = [];
+function rememberConsole(level: "error" | "warn", args: unknown[]) {
+  const message = args.map((item) => item instanceof Error ? item.message : String(item)).join(" ").slice(0, 400);
+  if (!message) return;
+  bugConsole.push({ level, message, at: new Date().toISOString() });
+  if (bugConsole.length > BUG_CONSOLE_LIMIT) bugConsole.shift();
+}
+const nativeError = console.error.bind(console);
+const nativeWarn = console.warn.bind(console);
+console.error = (...args: unknown[]) => { rememberConsole("error", args); nativeError(...args); };
+console.warn = (...args: unknown[]) => { rememberConsole("warn", args); nativeWarn(...args); };
+let bugFrameMs = 16;
+let bugFps = 60;
+let pendingBugReport: { requestId: string; description: string } | null = null;
+let bugReportSending = false;
 
 const skyRig = createSkyRig(scene);
 let atmosphere: AtmosphereState = createAtmosphere();
@@ -2059,6 +2076,9 @@ function connectSocket() {
       renderer.render(scene, camera);
       socket?.send(JSON.stringify({ type: "capture-result", requestId: message.requestId, imageDataUrl: canvas.toDataURL("image/jpeg", 0.7) }));
     }
+    if (message.type === "bug-report-request" && typeof message.requestId === "string") {
+      pendingBugReport = { requestId: message.requestId, description: typeof message.description === "string" ? message.description : "" };
+    }
   };
 }
 
@@ -2655,6 +2675,7 @@ async function boot() {
       }
       applyPeers((revision?.peers ?? []) as never[]);
       if (revision?.vrControllerConfig) applyVrControllerConfig(revision.vrControllerConfig);
+      noteBugReportRequest(revision);
     } catch {
       try {
         const world = await api("/api/world");
@@ -3436,6 +3457,155 @@ let lastTap = { t: 0, x: 0, y: 0 };
 let glide: { fromX: number; fromZ: number; toX: number; toZ: number; start: number } | null = null;
 const stick = { x: 0, y: 0 };
 
+function noteBugReportRequest(body: unknown) {
+  if (!body || typeof body !== "object") return;
+  const request = (body as { bugReport?: { requestId?: string; description?: string } | null }).bugReport;
+  if (!request || typeof request.requestId !== "string") return;
+  pendingBugReport = { requestId: request.requestId, description: typeof request.description === "string" ? request.description : "" };
+}
+
+function scaledJpeg(source: CanvasImageSource, sourceWidth: number, sourceHeight: number): string {
+  const width = Math.max(1, Math.min(1280, Math.round(sourceWidth) || 1280));
+  const height = Math.max(1, Math.round((sourceHeight || 720) * (width / Math.max(1, sourceWidth || width))));
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  out.getContext("2d")?.drawImage(source, 0, 0, width, height);
+  return out.toDataURL("image/jpeg", 0.72);
+}
+
+function captureBugScreenshot(): string {
+  if (!renderer.xr.isPresenting) return scaledJpeg(canvas, canvas.width, canvas.height);
+  const xrCam = renderer.xr.getCamera();
+  const eye = xrCam.cameras[0] ?? xrCam;
+  const width = 1280;
+  const height = 720;
+  const target = new THREE.WebGLRenderTarget(width, height);
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  renderer.render(scene, eye);
+  const pixels = new Uint8Array(width * height * 4);
+  renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+  renderer.setRenderTarget(previous);
+  target.dispose();
+  const copy = document.createElement("canvas");
+  copy.width = width;
+  copy.height = height;
+  const ctx = copy.getContext("2d");
+  if (!ctx) return scaledJpeg(canvas, canvas.width, canvas.height);
+  const image = ctx.createImageData(width, height);
+  for (let y = 0; y < height; y += 1) {
+    const src = (height - 1 - y) * width * 4;
+    image.data.set(pixels.subarray(src, src + width * 4), y * width * 4);
+  }
+  ctx.putImageData(image, 0, 0);
+  return copy.toDataURL("image/jpeg", 0.72);
+}
+
+function bugPose(object: THREE.Object3D | null | undefined) {
+  if (!object) return null;
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  object.getWorldPosition(position);
+  object.getWorldQuaternion(quaternion);
+  return { x: position.x + origin.x, y: position.y, z: position.z + origin.z, qx: quaternion.x, qy: quaternion.y, qz: quaternion.z, qw: quaternion.w };
+}
+
+function nearbyBugEntities() {
+  const found: Array<{ id: string; name: string; kind: string; x: number; y: number; z: number; distance: number }> = [];
+  const consider = (id: string, name: string, kind: string, x: number, y: number, z: number) => {
+    const distance = Math.hypot(x - player.x, y - player.y, z - player.z);
+    if (!id || distance > BUG_NEARBY_METERS) return;
+    found.push({ id, name, kind, x, y, z, distance });
+  };
+  for (const object of state?.objects ?? []) consider(object.id, object.name, object.templateId, object.position.x, object.position.y, object.position.z);
+  for (const group of [hobbits.group, gandalf.group, orcs.group]) {
+    for (const child of group.children) {
+      const id = String(child.userData.objectId ?? "");
+      consider(id, id, "npc", child.position.x + origin.x, child.position.y, child.position.z + origin.z);
+    }
+  }
+  return found.sort((a, b) => a.distance - b.distance).slice(0, 40);
+}
+
+function nearestBugLandmark() {
+  let best: { id: string; name: string; distance: number } | null = null;
+  for (const landmark of state?.landmarks ?? []) {
+    const distance = Math.hypot(landmark.position.x - player.x, landmark.position.z - player.z);
+    if (!best || distance < best.distance) best = { id: landmark.id, name: landmark.name, distance };
+  }
+  return best;
+}
+
+function bugUiState() {
+  const dialogs = [...document.querySelectorAll("dialog")].filter((dialog) => dialog.open).map((dialog) => dialog.id);
+  const panel = document.getElementById("build-panel");
+  return {
+    mode,
+    camera: rig.mode,
+    mapOpen: document.body.classList.contains("map-open"),
+    buildPanelOpen: Boolean(panel && !panel.classList.contains("collapsed") && panel.getAttribute("hidden") == null),
+    dialogs,
+    vrMenu: xrSystem.menuState(),
+  };
+}
+
+async function submitBugReport() {
+  const request = pendingBugReport;
+  if (!request || bugReportSending) return;
+  bugReportSending = true;
+  pendingBugReport = null;
+  try {
+    const presenting = renderer.xr.isPresenting;
+    const head = presenting ? renderer.xr.getCamera() : null;
+    const left = xrSystem.controllers.find((item) => item.handedness === "left");
+    const right = xrSystem.controllers.find((item) => item.handedness === "right");
+    const snap = atmosphereSnapshot(atmosphere);
+    const report = {
+      requestId: request.requestId,
+      sessionId: presenceId,
+      description: request.description,
+      worldId: state?.worldId ?? "",
+      worldName: state?.worldName ?? "",
+      position: { x: player.x, y: player.y, z: player.z },
+      yaw: player.yaw,
+      pitch: player.pitch,
+      nearestLandmark: nearestBugLandmark(),
+      timeOfDay: snap.timeOfDay,
+      clock: snap.clock,
+      weather: weatherLabel(normalizeWeather(snap.weather)),
+      device: deviceLabel(),
+      mode: presenting ? "vr" : rig.mode === "third" ? "third" : mode === "playing" ? "playing" : rig.mode === "first" ? "first" : mode,
+      vr: presenting ? {
+        presenting: true,
+        headset: bugPose(head),
+        leftController: bugPose(left?.grip ?? left?.controller),
+        rightController: bugPose(right?.grip ?? right?.controller),
+      } : { presenting: false, headset: null, leftController: null, rightController: null },
+      fps: Math.round(bugFps * 10) / 10,
+      frameMs: Math.round(bugFrameMs * 10) / 10,
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      version: APP_VERSION,
+      ui: bugUiState(),
+      nearby: nearbyBugEntities(),
+      console: bugConsole.slice(-BUG_CONSOLE_LIMIT),
+      imageDataUrl: captureBugScreenshot(),
+      capturedAt: new Date().toISOString(),
+    };
+    await fetch("/api/bug-report", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(report),
+    });
+  } catch (error) {
+    console.warn("Bug report capture failed", error);
+  } finally {
+    bugReportSending = false;
+  }
+}
+
 function sendPose(force = false) {
   if (play.active) return;
   if (!force && poseTimer < 0.35) return;
@@ -3475,14 +3645,16 @@ function sendPose(force = false) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     }).then(async (res) => {
+      if (!play.active && res.ok) noteBugReportRequest(await res.json().catch(() => null));
       if (play.active || res.status !== 401) return;
       await fetch("/api/session", { credentials: "include" });
-      await fetch("/api/pose", {
+      const retry = await fetch("/api/pose", {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (retry.ok) noteBugReportRequest(await retry.json().catch(() => null));
     }).catch(() => undefined);
   }
   poseTimer = 0;
@@ -3762,6 +3934,9 @@ renderer.setAnimationLoop((time) => {
   updateHeadlamp();
   drawPortal(clock);
   renderer.render(scene, cam);
+  bugFrameMs = Math.max(1, elapsed * 1000);
+  bugFps = bugFps * 0.9 + (1000 / bugFrameMs) * 0.1;
+  if (pendingBugReport && !bugReportSending) void submitBugReport();
   mapTimer += dt;
   poseTimer += dt;
   if (stick.x || stick.y) sendPose();

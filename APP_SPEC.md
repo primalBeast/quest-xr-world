@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.24**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.25**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.24`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.25`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -157,7 +157,7 @@ scripts/
 ### Scripts
 
 - `npm run dev` — `NODE_ENV=development tsx src/server/index.ts` on port `3000`
-- `npm run build` — `vite build && node scripts/migrate.mjs`
+- `npm run build` — `vite build && node scripts/write-commit.mjs && node scripts/migrate.mjs`
 - `npm start` / `npm run preview` — production server
 - `npm test` — `vitest run`
 - `npm run typecheck` — `tsc --noEmit -p tsconfig.json`
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.24"
+APP_VERSION = "0.6.25"
 SCHEMA_VERSION = 1
 ```
 
@@ -920,13 +920,13 @@ The client polls every 1000 ms:
 2. If that fails, `GET /api/revision?clientId=...`
 3. If revision, `updatedAt`, or `activeWorldId` changed, `GET /api/world` and hot-apply the state.
 
-Revision JSON includes `revision`, `updatedAt`, `objectCount`, `activeWorldId`, `peers`, `vrControllerUpdatedAt`, and `vrControllerConfig`.
+Revision JSON includes `revision`, `updatedAt`, `objectCount`, `activeWorldId`, `peers`, `vrControllerUpdatedAt`, `vrControllerConfig`, and `bugReport` when that client must answer a pending bug report.
 
 These responses, `/api/world`, and `index.html` use `Cache-Control: no-store, no-cache, must-revalidate`. Quest Browser refresh must load the latest build. A 404 on the revision route is a release blocker: spawned objects would not appear until reload.
 
 Hot sync adds and removes objects by id and updates moved objects without resetting player position or the XR session. New objects play the transporter effect. If the active world id changes, rebuild the scene.
 
-WebSocket `/ws` remains the fast path when the host supports it. Message types: `hello`, `world`, `presence`, `pose`, `teleport`, `capture`, `capture-result`, `vr-controller-config`. Max payload 8192. At most 30 messages per second per client. If the socket drops, status shows Polling and reconnect backs off from 1 s to 8 s. Polling continues even while the socket is up.
+WebSocket `/ws` remains the fast path when the host supports it. Message types: `hello`, `world`, `presence`, `pose`, `teleport`, `capture`, `capture-result`, `bug-report-request`, `vr-controller-config`. Max payload 8192. At most 30 messages per second per client. If the socket drops, status shows Polling and reconnect backs off from 1 s to 8 s. Polling continues even while the socket is up.
 
 Warm serverless instances must refresh world state when the stored revision or blob timestamp changed, so an MCP spawn on another instance becomes visible on the next poll.
 
@@ -1033,7 +1033,13 @@ Register each new significant area as a landmark so Teleport stays current.
 
 - `capture_viewpoint` — required `position`; optional lookAt, yaw, pitch, requestRender
 
-The live tool list is exactly these 45 names.
+**Bug reports**
+
+- `report_bug` — optional `description` and `sessionId`. Asks the newest live session, or the named session, for a snapshot and waits up to 10 seconds. The session may be an unsigned Quest browser that is posting pose. The result includes world, position, yaw, pitch, nearest landmark and distance, time and weather, device and mode, VR headset and controller poses when presenting, FPS, frame time, draw calls, triangles, version, commit, open UI, nearby objects and NPCs within 50 m, the last 20 console errors and warnings, session id, timestamp, and a JPEG screenshot about 1280 px wide as MCP image content. The report is saved. If no live session is connected, the tool returns `No live session is connected`.
+- `list_bug_reports` — saved report summaries, newest first, without screenshots
+- `get_bug_report` — required `id`. Returns the saved report and its screenshot when one was captured.
+
+The live tool list is exactly these 48 names.
 
 ---
 
@@ -1044,12 +1050,13 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | Method | Path | Who | Behavior |
 | --- | --- | --- | --- |
 | GET | `/api/health` | public | `{ ok, version }` or 503 with phase |
-| GET | `/api/version` | public | version, schemaVersion, revision, persistError |
+| GET | `/api/version` | public | version, schemaVersion, revision, commit, persistError |
 | GET | `/api/world` | public | world state; visitors omit build requests |
 | GET | `/api/world/revision`, `/api/world/sync`, `/api/revision` | public | revision poll payload |
 | GET | `/api/presence` | public | peers |
 | GET | `/api/session` | public | sets `qxr_session`; optional `invite` |
-| POST | `/api/pose` | public, including unsigned Quest | live pose and presence |
+| POST | `/api/pose` | public, including unsigned Quest | live pose and presence; response may include a pending `bugReport` request |
+| POST | `/api/bug-report` | live session | client snapshot for the pending bug-report request |
 | GET | `/api/prefs` | public | camera rig for the current identity or `local` |
 | POST | `/api/prefs` | writer | save camera rig |
 | GET | `/api/mcp-info` | public | endpoint, transport, auth mode, tool names |
@@ -1244,4 +1251,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.24`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.25`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

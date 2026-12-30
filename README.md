@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.24**
+Current version: **0.6.25**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -116,6 +116,7 @@ npm start
 2. Point a Streamable HTTP MCP client at that URL.
 3. If `MCP_BEARER_TOKEN` is set in app secrets, send `Authorization: Bearer <token>`. The app never displays or returns that secret.
 4. Call `tools/list`, then tools such as `add_object`, `set_environment`, or `capture_viewpoint`.
+5. To report a bug from the live game, call `report_bug` with an optional `description` and `sessionId`. It waits up to 10 seconds for the newest connected session, including an unsigned Quest browser, and returns the snapshot plus a JPEG. Use `list_bug_reports` and `get_bug_report` to read saved reports. If nobody is in the world, the tool says no live session is connected.
 
 Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. The published app uses Postgres so placed objects stay put after restarts.
 

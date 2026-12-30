@@ -6,6 +6,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ForceKind } from "../shared/physics.ts";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
+import { appCommit } from "./commit.ts";
+import {
+  acceptBugReport,
+  getStoredReport,
+  listBugReportSummaries,
+  noteLiveSession,
+  pendingBugRequest,
+  rememberReports,
+  reportsLoaded,
+  requestBugReport,
+} from "./bugReports.ts";
+import type { BugReportInput, StoredBugReport } from "../shared/bugReport.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
 import { openWorld, WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
@@ -59,6 +71,8 @@ type ClientInfo = {
   forward: { x: number; z: number };
   worldId: string;
   mode: string;
+  clientId: string;
+  device: string;
   updatedAt: number;
   socket: LiveSocket;
 };
@@ -251,6 +265,39 @@ async function listPresence(clientId: string): Promise<PresencePeer[]> {
       }));
   }
   return [...localPresence.values()].filter((peer) => peer.clientId !== clientId && peer.worldId === worldId);
+}
+
+async function loadBugReports(): Promise<void> {
+  if (reportsLoaded()) return;
+  await ensureStore();
+  const saved: StoredBugReport[] = [];
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_reports (id text primary key, payload text not null, created_at timestamptz not null default now())`);
+    const rows = await sql<{ payload: string }>("select payload from bug_reports order by created_at desc limit 40");
+    for (const row of rows) {
+      try { saved.push(JSON.parse(row.payload) as StoredBugReport); } catch { /* skip a damaged row */ }
+    }
+  } else {
+    worldDb?.prepare("create table if not exists bug_reports (id text primary key, payload text not null, created_at text not null)").run();
+    const rows = (worldDb?.prepare("select payload from bug_reports order by created_at desc limit 40").all() ?? []) as Array<{ payload: string }>;
+    for (const row of rows) {
+      try { saved.push(JSON.parse(row.payload) as StoredBugReport); } catch { /* skip a damaged row */ }
+    }
+  }
+  rememberReports(saved);
+}
+
+async function saveBugReport(report: StoredBugReport): Promise<void> {
+  const payload = JSON.stringify(report);
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_reports (id text primary key, payload text not null, created_at timestamptz not null default now())`);
+    await sql("insert into bug_reports(id, payload, created_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload", [report.id, payload]);
+    await sql("delete from bug_reports where id not in (select id from bug_reports order by created_at desc limit 40)");
+    return;
+  }
+  worldDb?.prepare("create table if not exists bug_reports (id text primary key, payload text not null, created_at text not null)").run();
+  worldDb?.prepare("insert into bug_reports(id, payload, created_at) values (?, ?, ?) on conflict(id) do update set payload = excluded.payload").run(report.id, payload, report.timestamp);
+  worldDb?.prepare("delete from bug_reports where id not in (select id from bug_reports order by created_at desc limit 40)").run();
 }
 
 function latestPose() {
@@ -696,6 +743,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
       const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
       await refreshWorldIfStale();
       await loadStoredPose();
+      await loadBugReports();
       if (!library.activeId) library.migrate();
       result = await callTool(world, name, args, {
         teleport: (position) => broadcast({ type: "teleport", position, yaw: position.yaw }),
@@ -736,6 +784,26 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
           const config = await resetVrControllerConfig(worldDb);
           broadcast({ type: "vr-controller-config", config });
           return config;
+        },
+        reportBug: async (args) => {
+          await loadBugReports();
+          return requestBugReport({
+            description: args.description,
+            sessionId: args.sessionId,
+            notify: (session, request) => {
+              for (const client of clients.values()) {
+                if (client.clientId === session.sessionId || client.id === session.sessionId) {
+                  client.socket.send(JSON.stringify({ type: "bug-report-request", requestId: request.requestId, description: request.description }));
+                }
+              }
+            },
+          });
+        },
+        listBugReports: () => listBugReportSummaries(),
+        getBugReport: (id) => {
+          const report = getStoredReport(id);
+          if (!report) throw new Error("Bug report not found");
+          return report;
         },
       });
       await persistOrThrow();
@@ -821,7 +889,7 @@ const NESTED_API_ALIASES: Record<string, string> = {
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   url.pathname = NESTED_API_ALIASES[url.pathname] ?? url.pathname;
   if (url.pathname === "/api/version" && req.method === "GET") {
-    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
+    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, commit: appCommit(), persistError: lastPersistError ? "save failed" : null });
     return true;
   }
   if (url.pathname === "/api/vr-controller-config" && req.method === "GET") {
@@ -873,6 +941,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       peers: await listPresence(clientId),
       vrControllerUpdatedAt: getVrControllerConfig().updatedAt,
       vrControllerConfig: getVrControllerConfig(),
+      bugReport: clientId ? pendingBugRequest(clientId) : null,
     });
     return true;
   }
@@ -936,8 +1005,17 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       mode,
       updatedAt,
     });
+    const device = cleanLabel(body.device, "Desktop", 24);
+    const sessionId = clientId || session.id;
+    noteLiveSession({
+      sessionId,
+      clientId: sessionId,
+      device,
+      mode,
+      worldId: typeof body.worldId === "string" ? body.worldId.slice(0, 80) : library.activeId,
+      updatedAt,
+    });
     if (clientId) {
-      const device = cleanLabel(body.device, "Desktop", 24);
       await savePresence({
         clientId,
         worldId: library.activeId || "active",
@@ -956,7 +1034,19 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     } else {
       await prunePresence(updatedAt);
     }
-    json(res, 200, { ok: true });
+    json(res, 200, { ok: true, bugReport: pendingBugRequest(sessionId) });
+    return true;
+  }
+  if (url.pathname === "/api/bug-report" && req.method === "POST") {
+    try {
+      const body = JSON.parse((await readBody(req)) || "{}") as BugReportInput;
+      await loadBugReports();
+      const report = acceptBugReport(body, { version: APP_VERSION, commit: appCommit() });
+      await saveBugReport(report);
+      json(res, 200, { ok: true, id: report.id });
+    } catch (error) {
+      json(res, 400, { error: error instanceof Error ? error.message : "bug report rejected" });
+    }
     return true;
   }
   if ((url.pathname === "/api/worlds/updates" || (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates"))) && req.method === "GET") {
@@ -1156,6 +1246,8 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
       forward: { x: 0, z: 1 },
       worldId: library.activeId,
       mode: "building",
+      clientId: "",
+      device: role === "visitor" ? "Quest 3" : "Desktop",
       updatedAt: Date.now(),
       socket,
     };
@@ -1186,7 +1278,18 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
           }
           if (typeof message.worldId === "string") info.worldId = message.worldId.slice(0, 80);
           if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
+          const clientId = cleanClientId(message.clientId);
+          if (clientId) info.clientId = clientId;
+          if (typeof message.device === "string") info.device = message.device.slice(0, 24);
           info.updatedAt = Date.now();
+          noteLiveSession({
+            sessionId: info.clientId || info.id,
+            clientId: info.clientId || info.id,
+            device: info.device,
+            mode: info.mode,
+            worldId: info.worldId,
+            updatedAt: info.updatedAt,
+          });
           void saveStoredPose({
             worldId: library.activeId || "starter-island",
             x: info.position.x,
@@ -1249,6 +1352,7 @@ export async function ensureRuntime(): Promise<void> {
   if (!usingPostgres()) {
     await refreshWorldIfStale();
     await loadStoredPose();
+    await loadBugReports();
     return;
   }
   runtimePhase = "cookie";
@@ -1265,6 +1369,11 @@ export async function ensureRuntime(): Promise<void> {
     await loadVrControllerConfig(worldDb);
   } catch (error) {
     console.error("[hydrate] controller config load failed", error);
+  }
+  try {
+    await loadBugReports();
+  } catch (error) {
+    console.error("[hydrate] bug report load failed", error);
   }
 }
 

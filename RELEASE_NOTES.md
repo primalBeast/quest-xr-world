@@ -1,3 +1,8 @@
+## v0.6.25 — 2026-12-30
+
+- Added `report_bug`, `list_bug_reports`, and `get_bug_report`. A live session, including an unsigned Quest browser, returns a screenshot plus pose, weather, device, performance, UI, nearby objects, and recent console errors.
+- Saved each report on the server. If no session is connected, `report_bug` says so. Several sessions use the newest one, or a given session id.
+
 ## v0.6.24 — 2026-12-30
 
 - Kept Middle-earth ground texture and motion cues visible on distant plains. The island maps now filter cleanly at a low angle, and nearby ground keeps fine detail instead of smearing into one flat colour.
