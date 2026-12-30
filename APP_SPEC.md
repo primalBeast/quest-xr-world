@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.16**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.17**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.16`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.17`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.16"
+APP_VERSION = "0.6.17"
 SCHEMA_VERSION = 1
 ```
 
@@ -293,6 +293,20 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Enforce `SHIRE_BUDGET` in the automated spawn test with a square 90° single-eye colour pass. Test day and night, including residents, lawn instances, light pools and halos in the village count. Limit village submissions to 140,000 triangles and 132 calls, and village plus terrain, ocean and inland water to 280,000 triangles and 241 calls. Exclude sky, HUD, shadows and the second eye from this deterministic check. Check the 72–90 Hz goal separately on Quest 3.
 - Batch procedural masonry, plaster, timber, turf, glazing, metal and thatch by finish and instance breakable supports. Cache near, middle and far models at 32, 95 and 360 m cutoffs. Animate the wheel at 0.29 rad/s and drift smoke near chimneys. Keep the pass exterior-only.
 - Trace all lane and doorstep splines for dry footing and grades below 0.62 m/m, including the spur ending at the dry mill loading yard. Verify the green paneled door, gate and bench at Bag End, all six door colours along the lanes, flat water beneath the rotating paddles and an uninterrupted walk across both arches to the inn. Destroy the bridge and check loss of deck support, then round-trip via Starter Island and check that damage persists and no Shire objects or templates appeared there.
+
+### Gandalf the Grey
+
+- Keep the `shire-gandalf` template and `shire-gandalf-grey` identity in `src/shared/shireGandalf.ts`. Express stops and lanes in Shire-local metres. Pass a world-space terrain sampler and current bridge availability to the point and segment checks. Check both endpoints, the unblended Shire bounds and dry footing along each segment. Verify that removing the deck blocks the crossing.
+- Build the 1.88 m +Z-facing figure with `createGandalfRig()`. Share a 33-bone skeleton and vertex-tinted 512 px procedural colour, normal and packed roughness/metalness atlases across three indexed skins. Keep one skin visible at a time. The template distances are 15, 45 and 120 m. The current meshes have 18,770, 1,393 and 298 triangles including equipment. Check the standalone limits of 20,000, 1,500 and 300 in `tests/shireGandalf.test.ts`.
+- Layer tapered grey locks, a drooping felt hat, folded coat, cloak, hood and fringed scarf over the robe. Bind the staff to the right hand and the pipe to the mouth under the jaw. Expose eye, brow, mouth and bowl bones, near blink and smile morphs and a fading near label. Dispose geometry and skeleton with the rig and release the shared material after the last user.
+- Inspect the near face from eye level. Project the 256 px lower-right quadrant of each atlas in bind space across the head, lids and nose. Check forehead and frown lines, crow’s feet, eye bags, cheek and smile folds, blue-grey irises, catchlights and blinking lash edges. Layer alpha-tested fibres over opaque locks at three depths. Check the grey felt brim, woven sleeves, cloak and scarf under daylight.
+- Call `GandalfAnimator.update(dt, input)` with seconds and the current clip. Move the root along local +Z at the supplied speed in m/s. Blend gesture controls over 0.4 s before solving the arms and legs. Verify a 1.04 m stride with stationary alternating feet and one staff plant per cycle. Use `groundOffset` for local contact heights and `lookAt` for world or local gaze.
+- Exercise idle breathing, walking, chuckling, looking around, tipping the brim, bowing to a hobbit, acknowledging the player and recovering from a bump. Use `smoke` with optional `seated` for the six-second pipe cycle. Check that the pipe reaches the lips and returns to the left hand. Trigger `sparkle` for a single harmless burst. Schedule gestures and reactions in the caller.
+- Check near poses every frame and sample mid/far at 18/8 Hz. Limit near effects to three smoke rings and eight sparks with world-space drift. Dispose the animator before the rig. Verify contacts, interrupted transitions, clearance and effect reuse in `tests/shireGandalfAnim.test.ts`.
+- On Middle-earth only, seed one grounded Gandalf on the mill lane at local (8, −41), falling back to dry lane points after terrain edits. Use the independent `shire-gandalf` landmark marker. Preserve transferred IDs, deletions and existing anchors. Keep the marker out of Teleport and the template out of placement shelves.
+- Sync a single client-local `ShireGandalf` root outside generic settling, with a nearby “Gandalf” label. Above 6° solar altitude, visit the millpond bank, bridge, Green Dragon, Party Tree and Bag End. Pause for looks, smoke and sparks. Exchange bows, waves and chuckles with passing hobbits. From 6° through −6° smoke beside the regular on the inn bench, standing on the approach if the bench is gone. Below −6° stay 1.6 m in front of Bag End’s door until dawn.
+- Use the hobbit lane graph, western bypass, edited ground, porch and live deck. Validate steps, lateral offsets, grips, releases and recoil against dry segments and Shire bounds. Recover locally from lost support. Tip the hat or nod for 2.3 s on entry within 5 m. Require a new approach and a 45 s cooldown before another greeting. Advance elapsed frame time in steps of at most 100 ms, catching up at most 5 s after suspension. Sidestep within 2.2 m and brace on the staff after contact. Apply organic physics without injury, fire or debris. Verify recovery, migration and long simulations with and without the bridge in `tests/shireGandalfLife.test.ts`. Include Gandalf in both Shire view budgets.
+- In a square 90° single-eye view at 4 m, measure 18,772 triangles and 2 calls for the near skin and label. Interrupt smoke with sparks to exercise all eleven sprites together (18,794 triangles and 13 calls). Enforce `SHIRE_GANDALF_BUDGET` at 19,000 triangles and 13 calls. Test sustained proximity at 20 and 2 fps and repeated crossings of the greeting radius.
 
 ### Shire residents
 
@@ -1164,8 +1178,8 @@ Cull outside both eye frusta or at 140 m. Allocate near skins first by distance,
 
 In `tests/mordorOrcs.test.ts`, follow each band for ten minutes by day and ten minutes by night at 0.1 s intervals on the actual heightmap. Verify safe footing, hydrology clearance and terrain height at every step. Also sample full-detail skinned soles and visible job props by day and night. Require a supporting boot within 2 cm of terrain, an anvil base within 1 cm and carried props above ground. Day workers stay within 8 m of camp while patrols travel over 50 m. At night require all four members within 30 m of one another and excursions beyond 100, 500 and 350 m for the three bands respectively. Reopen an upgraded save to verify one roster and unchanged Shire residents and Starter Island content.
 
-Measure visible orc geometry with `measureView` and enforce both limits in `MORDOR_ORC_BUDGET`. The v0.6.16 reference views use a 90° square camera. At 15 m from the first camp the four orcs use 17,772 triangles and 6 draw calls. At 25 m from the second band after 40 s of marching they use 4,580 triangles and 5 calls.
+Measure visible orc geometry with `measureView` and enforce both limits in `MORDOR_ORC_BUDGET`. The v0.6.17 reference views use a 90° square camera. At 15 m from the first camp the four orcs use 17,772 triangles and 6 draw calls. At 25 m from the second band after 40 s of marching they use 4,580 triangles and 5 calls.
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.16`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.17`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

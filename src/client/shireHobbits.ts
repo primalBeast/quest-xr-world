@@ -32,7 +32,7 @@ const stops=[...doors,party,{x:0,z:-53},{x:0,z:-71}];
 const guests=[6,9,14,20,23,7,8,11,12,13,17,19,21,24,25,3];
 const owls=[6,9,14,22];
 // Preserve the exact knots where lanes meet, sampling the same curves as laneMask.
-class Lanes {
+export class Lanes {
   nodes=new Map<string,Node>();
   constructor(readonly height:Height,readonly span:boolean){
     const trace=(line:number[][])=>{
@@ -156,6 +156,9 @@ class Lanes {
 }
 
 type Phase="day"|"dusk"|"night";
+export function shirePhase(sunAltitude:number):Phase{
+  return sunAltitude>6?"day":sunAltitude< -6?"night":"dusk";
+}
 const chores:HobbitClip[]=["dig","weed","idle","water","wheelbarrow","idle"];
 class Resident {
   root=new T.Group();
@@ -179,6 +182,7 @@ class Resident {
   lift=0;
   seated=false;
   bench=false;
+  visitor?:Point;
   wave=0;
   cooldown=0;
   approach=false;
@@ -221,6 +225,7 @@ class Resident {
     this.partner=undefined;
   }
   plan(phase:Phase,lanes:Lanes){
+    this.visitor=undefined;
     this.phase=phase;
     this.endChat();
     this.elapsed=0;
@@ -256,6 +261,7 @@ class Resident {
   }
   impulse(v:Vec3){
     this.endChat();
+    this.visitor=undefined;
     this.wave=0;
     this.seated=false;
     this.clip="stumble";
@@ -312,7 +318,11 @@ class Resident {
     }
     this.offset.set(damp(this.offset.x,clamp(ox,-1,1),5,dt),damp(this.offset.y,clamp(oz,-1,1),5,dt));
     let speed=0,yaw=this.yaw;
-    if(this.wave>0)this.clip="wave";
+    if(this.visitor && (this.chat-=dt)<=0)this.visitor=undefined;
+    if(this.visitor){
+      yaw=Math.atan2(this.visitor.x-this.pos.x,this.visitor.z-this.pos.z);
+      this.clip=this.chat>3.5?"wave":"chat";
+    }else if(this.wave>0)this.clip="wave";
     else if(this.partner){
       const q=this.partner.pos;
       this.clip="chat";yaw=Math.atan2(q.x-this.pos.x,q.z-this.pos.z);
@@ -439,6 +449,19 @@ export class ShireHobbits {
     }
   }
 
+  greetVisitor(p:Point){
+    for(const r of this.list){
+      if(!r.active || r.opacity<1 || r.held || r.stumble || r.partner || r.nextChat>0 ||
+        r.activity!=="roam" || r.phase!=="day")continue;
+      const q=r.feet??r.pos,d=distance(p,q);
+      if(d<.95 || d>3)continue;
+      r.visitor={...p};
+      r.chat=5.6;
+      r.nextChat=30;
+      return r.root;
+    }
+  }
+
   root(id:string){return this.residents.get(id)?.root;}
   applyImpulse(id:string,v:Vec3){this.residents.get(id)?.impulse(v);}
   hit(id:string,input:ForceInput){
@@ -463,7 +486,7 @@ export class ShireHobbits {
     if(terrainChanged)this.lanes=undefined;
     if(!this.list.length)return;
     const eye={x:head.x+origin.x-SHIRE_X,z:head.z+origin.z-SHIRE_Z};
-    const phase=sunAltitude>6?"day":sunAltitude< -6?"night":"dusk";
+    const phase=shirePhase(sunAltitude);
     dt=clamp(dt,.0001,.1);
     let views=0;
     if(camera instanceof T.ArrayCamera && xrRig){

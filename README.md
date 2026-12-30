@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.16**
+Current version: **0.6.17**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -25,6 +25,8 @@ Try Grab on a bench, wheelbarrow, mailbox, barrel or stack of crates. Strike a f
 **Shire residents** — Meet 26 named Hobbits. Watch the gardeners from the lane as they kneel beside the crops and turn their wheelbarrows along the open path. Within 15 m, look for blinking eyes, layered curls, woven waistcoats and brass buttons. During the day, watch for pipe smoke by the benches or join walkers along the lanes. At dusk, follow the crowd across the bridge to the Green Dragon’s stone porch and dry approach. If the bridge is gone, residents walk around the west end of the millpond. Older saves keep their original anchors and residents resume on dry footing. Four night owls stay by the inn lanterns after the others head indoors.
 
 Walk up from the front on desktop or Quest to see names fade in and catch a wave. Walkers step aside. Bumps, grabs and blasts can make a resident stumble, recover and carry on. Existing Middle-earth saves gain the residents once. Names, appearances and starting positions persist. Walks and reactions run locally.
+
+**Gandalf the Grey** starts on the mill lane in new and upgraded Middle-earth saves. Look for his soft grey felt hat, layered wool robes and long silver beard. Up close, you can see the weave of his scarf and the creases around his eyes. By day, follow him between the millpond bank, bridge, Green Dragon, Party Tree and Bag End. Watch for pipe smoke, staff sparks and conversations with hobbits. Step within 5 m for a brief hat tip or nod. He resumes his route after about 2.3 seconds even if you stay close. He greets you again on a new approach after a 45-second cooldown. He steps around you and steadies himself after a bump, grab or blast. At dusk, look for him smoking on the Green Dragon bench or standing nearby if the bench is gone. At night he stays by Bag End’s door. Run `npm test -- tests/shireGandalf` to check the model, motion, schedule and dry routes.
 
 The first Shire upgrade switches existing libraries to Middle-earth once and keeps Starter Island and your builds. Later owner world choices persist. Owners switch the shared world. Visitors travel in their tab and save on the device. The [seven baked files](docs/heightmap-worlds.md) ship with the app from `public/worlds/middle-earth/`. Missing files leave the original worlds available.
 
@@ -103,7 +105,7 @@ Object coordinates persist in schemaVersion 1 storage. Local runs use SQLite. Th
 
 ## Object damage
 
-Hobbits and Mordor orcs recover from impacts without losing health. For destructible objects, Pulse and Igniter take one hit point per shot. Glass and small details have 1 HP, grey aliens and most props have 2, placed trees and metal have 3, stone has 4 and buildings have 5. Procedural vegetation breaks in one hit before it becomes a placed object. A direct rocket can destroy even a building. Terrain, water, player avatars and visual effects are outside the destructible object system.
+Hobbits, Gandalf and Mordor orcs recover from impacts without losing health. For destructible objects, Pulse and Igniter take one hit point per shot. Glass and small details have 1 HP, grey aliens and most props have 2, placed trees and metal have 3, stone has 4 and buildings have 5. Procedural vegetation breaks in one hit before it becomes a placed object. A direct rocket can destroy even a building. Terrain, water, player avatars and visual effects are outside the destructible object system.
 
 Destroyed models shed their own parts or surface fragments. They spin, fall and bounce, then fade between five and eight seconds. An alien dropped onto another object stays on its support.
 

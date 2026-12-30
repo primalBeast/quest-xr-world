@@ -1,3 +1,12 @@
+## v0.6.17 — 2026-12-30
+
+- Added Gandalf the Grey to the Shire with a skinned model, procedural fabrics, three levels of detail, staff-assisted walking, facial expressions, pipe smoke and staff sparks.
+- Added weathered skin, detailed irises and blinking lashes, layered grey-white hair and beard fibres, grey felt and woven mid-grey wool.
+- He tours dry lanes by day, chats with hobbits, sits at the Green Dragon at dusk and returns to Bag End’s door at night. He stands nearby if the bench is missing.
+- A hat tip or nod lasts about 2.3 seconds even at low frame rates. A new approach can trigger another greeting after 45 seconds. He sidesteps players and braces after bumps, grabs and blasts without taking damage or dropping debris.
+- New and upgraded Middle-earth saves seed him once. His route runs locally and preserves saved coordinates, deletions and portal transfers. Starter Island and schema version 1 are unchanged.
+- The near model and label use 18,772 triangles and 2 draw calls per eye. With all smoke rings and sparks visible, the total is 18,794 triangles and 13 calls.
+
 ## v0.6.16 — 2026-12-29
 
 - Raised ambient light and ground bounce under the Mordor storm so orcs and terrain stay visible between lightning flashes. Night remains darker than day.

@@ -1,3 +1,4 @@
+import { GANDALF_ID, gandalfPlaces, gandalfTemplate, isGandalfWalkable } from "./shireGandalf.ts";
 import { dry } from "./shireFooting.ts";
 import { daytimeSpot, hobbitTemplate, SHIRE_HOBBITS } from "./shireHobbits.ts";
 import { island } from "./heightmap.ts";
@@ -9,6 +10,36 @@ import type { WorldObject, WorldState } from "./schema.ts";
 // Independent markers prevent upgrades from resurrecting deleted Pass 1 objects.
 export function seedShire(state:WorldState){
   if(state.biomeRules.preset!=="middle-earth" || !island?.grid.shire)return false;
+  const changed=seedHobbits(state);
+  return seedGandalf(state) || changed;
+}
+
+function seedGandalf(state:WorldState){
+  const templateId=gandalfTemplate.id;
+  const addTemplate=!state.templates.some(t=>t.id===templateId);
+  if(addTemplate && state.templates.length>=128)return false;
+  if(state.landmarks.some(m=>m.id===templateId)){
+    if(addTemplate)state.templates.push(structuredClone(gandalfTemplate));
+    return addTemplate;
+  }
+  const missing=!state.objects.some(o=>o.id===GANDALF_ID || o.templateId===templateId) &&
+    !state.portalAway?.includes(GANDALF_ID);
+  if(state.landmarks.length>=200 || (missing && state.objects.length>=4000))return false;
+  const edits=new Map(state.terrainChunks.map(c=>[chunkKey(c.chunkX,c.chunkZ),c]));
+  const ground=(x:number,z:number)=>sampleHeight(x,z,state.biomeRules,edits);
+  const start=[{x:8,z:-41},gandalfPlaces.bagEnd,gandalfPlaces.partyTree,...gandalfPlaces.lanes.flat()]
+    .find(p=>isGandalfWalkable(p.x,p.z,ground,false));
+  if(!start)return false;
+  const x=SHIRE_X+start.x,z=SHIRE_Z+start.z,position={x,y:ground(x,z),z};
+  const now=new Date().toISOString(),name=gandalfTemplate.name;
+  if(addTemplate)state.templates.push(structuredClone(gandalfTemplate));
+  if(missing)state.objects.push({id:GANDALF_ID,templateId,name,position,
+    rotation:{x:0,y:1,z:0,w:0},scale:{x:1,y:1,z:1},props:{starter:true},createdAt:now,updatedAt:now});
+  state.landmarks.push({id:templateId,name,position:{...position}});
+  return true;
+}
+
+function seedHobbits(state:WorldState){
   const changed=seedVillage(state);
   const installed=state.landmarks.some(m=>m.id==="shire-hobbits");
   const hasTemplate=state.templates.some(t=>t.id===hobbitTemplate.id);

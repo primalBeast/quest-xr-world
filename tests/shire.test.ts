@@ -1,3 +1,4 @@
+import { ShireGandalf } from "../src/client/shireGandalf.ts";
 import { SHIRE_HOBBITS } from "../src/shared/shireHobbits.ts";
 import { ShireHobbits } from "../src/client/shireHobbits.ts";
 import { nightGlow, ShireLighting } from "../src/client/shireLighting.ts";
@@ -34,7 +35,7 @@ it("installs the Shire once, preserves destruction and keeps Starter Island isol
   const state=world.getState();
   const residents=state.objects.filter(o=>o.templateId==="shire-hobbit");
   expect(residents).toHaveLength(26);
-  expect(state.objects.filter(o=>o.templateId.startsWith("shire-") && o.templateId!=="shire-hobbit")).toHaveLength(buildings.length+scenerySites.length);
+  expect(state.objects.filter(o=>o.templateId.startsWith("shire-") && o.templateId!=="shire-hobbit" && o.templateId!=="shire-gandalf")).toHaveLength(buildings.length+scenerySites.length);
   for(const b of buildings){
     const o=world.objects.get(b.id)!;
     expect(world.templates.get(o.templateId)?.lod).toHaveLength(3);
@@ -153,7 +154,8 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
   const anchor=objects.find(o=>o.templateId==="shire-hobbit")!;
   expect(motion.active(anchor,{x:anchor.position.x+72,z:anchor.position.z})).toBe(true);
   expect(motion.active(anchor,{x:anchor.position.x+72.01,z:anchor.position.z})).toBe(false);
-  village.add(residents.group);
+  const gandalf=new ShireGandalf(residents);
+  village.add(residents.group,gandalf.group);
   const ground=(x:number,z:number)=>data.grid.elevation(x,z);
   const forward=camera.getWorldDirection(new T.Vector3());
   for(const sun of [25,-15]){
@@ -167,9 +169,14 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
     }
     // Cold arrivals start at the saved anchors even after dark.
     residents.sync(objects);
-    const tick=()=>residents.update(.1,sun,camera.position,ground,camera,{x:0,z:0});
+    gandalf.sync(objects);
+    const tick=()=>{
+      residents.update(.1,sun,camera.position,ground,camera,{x:0,z:0});
+      gandalf.update(.1,sun,camera.position,ground,camera,{x:0,z:0});
+    };
     const measure=()=>({
       hobbits:measureView(residents.group,camera),
+      gandalf:measureView(gandalf.group,camera),
       village:measureView(village,camera),
       landscapeAndVillage:measureView(scene,camera)
     });
@@ -178,10 +185,13 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
     expect(arrival.hobbits.calls).toBeGreaterThan(0);
     // Only residents move in this fixed camera and lighting setup. Count their
     // independent maxima without traversing the entire landscape every frame.
-    const peak={...arrival.hobbits};
+    const peak={...arrival.hobbits},combined={calls:0,triangles:0};
     for(let i=0;i<(sun>0?1200:2600);i++){
       tick();
       const m=measureView(residents.group,camera);
+      const g=measureView(gandalf.group,camera);
+      combined.calls=Math.max(combined.calls,m.calls+g.calls);
+      combined.triangles=Math.max(combined.triangles,m.triangles+g.triangles);
       peak.calls=Math.max(peak.calls,m.calls);
       peak.triangles=Math.max(peak.triangles,m.triangles);
     }
@@ -191,8 +201,8 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
     for(const key of ["village","landscapeAndVillage"] as const){
       expect(arrival[key].triangles).toBeGreaterThan(10000);
       for(const unit of ["triangles","calls"] as const){
-        const fixed=arrival[key][unit]-arrival.hobbits[unit];
-        expect(fixed+peak[unit]).toBeLessThanOrEqual(SHIRE_BUDGET[key][unit]);
+        const fixed=arrival[key][unit]-arrival.hobbits[unit]-arrival.gandalf[unit];
+        expect(fixed+Math.max(combined[unit],arrival.hobbits[unit]+arrival.gandalf[unit])).toBeLessThanOrEqual(SHIRE_BUDGET[key][unit]);
       }
     }
     if(sun<0){
@@ -204,6 +214,7 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
       expect(measureView(residents.group,camera).calls).toBe(4);
     }
     residents.sync([]);
+    gandalf.sync([]);
   }
 },15000);
 
