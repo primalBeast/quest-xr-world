@@ -1,3 +1,5 @@
+import { baradDurSite } from "../shared/baradDur.ts";
+import { baradDurModel } from "./baradDurModels.ts";
 import { isengardSite } from "../shared/isengard.ts";
 import { isengardModel } from "./isengardModels.ts";
 import { helmsSite } from "../shared/helmsDeep.ts";
@@ -21,8 +23,9 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
-  if(isengardSite(id) || helmsSite(id)){
-    const {root,tick}=isengardSite(id) ? isengardModel(id) : helmsDeepModel(id);
+  const fortress=baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
+  if(fortress){
+    const {root,tick}=fortress(id);
     modelTicks.set(root,tick);
     return root;
   }

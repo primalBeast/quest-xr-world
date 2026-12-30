@@ -93,6 +93,10 @@ On the same shipped map, `helmsDeepHeight` grades the gorge around (−1381, 234
 
 On the shipped map, apply `isengardHeight` around (−810, 990) before saved edits. Keep the ring footing level through 100 m and fade the grading back to the valley by 170 m. The south road descends to 44 m at local Z 150. Keep each pit floor at full depth through 44% of its radius and blend up to grade at 96%. Reuse the pit centres and radii for terrain shading and the graded surface for ladder placement. Fade the dirt shoulders into grass. Vary ash patches with terrain noise and confine wheel tracks to the road. These effects leave ground heights unchanged. Keep both arrivals between the pits on the south avenue. The wall walk uses separate height support so walkers can pass beneath it.
 
+## Barad-dûr runtime layer (v0.6.20)
+
+On the Middle-earth bake, apply `baradDurHeight` before saved edits. Hold the ground at 27 m within 116 m of (5380, 1420) and blend back to the sampled terrain by 170 m. The southwest approach uses a separate 0.18 m paved deck through the arch. The outer circuit uses terrain support. Fade the local ash tint between radii 140 and 360 m before applying painted edits. Barad-dûr and Eye of Sauron face the tower from 110 m and 320 m along the southwest approach. The second arrival uses the ungraded bake. Compute the 32-second scanning light on terrain vertices in world space and project the cloud tint in rebased scene space. Both fade out in daylight. Leave baked coordinates, storm coverage and hydrology unchanged.
+
 ## Mount Doom camp
 
 On the same Middle-earth bake, the server and client grade a saddle around `DOOM_CAMP` at (4656, 4092) after bilinear interpolation and before saved edits. Within 23 m, keep 18% of the natural relief around 342.38 m. Fade the adjustment smoothly to zero by 48 m. This leaves the source PNG and saved coordinates unchanged. On the unedited runtime terrain, the 30 m square averages 2.15° and peaks at 5.22° using half-metre spacing and the steeper 3 m rise on each axis.

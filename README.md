@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.19**
+Current version: **0.6.20**
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien, he returns to his patrol and starts running again. Putting an object down does not show a cylinder around it.
 
@@ -13,6 +13,8 @@ Save and Load sit on the VR menu and the desktop builder panel. Save stores the 
 Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Rohan, Minas Tirith, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
 
 Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
+
+**Barad-dûr** — Choose **Teleport → Barad-dûr** to walk the paved southwest approach through the arch to the keep. For a circuit on dry ground, stay outside the scree and glowing lava, about 103 m from the tower centre. Choose **Teleport → Eye of Sauron** for a wider view of the 280 m tower rising above three fortress terraces. The fiery Eye scans the plain every 32 seconds. At dusk and night, watch the widening beam light the plain and tint passing clouds. Ember windows and cool iron edges mark the tiers above the spiked, banded doors. The beam fades out in daylight.
 
 **Isengard** — Choose **Teleport → Isengard** to arrive just inside the south gate or **Teleport → Orthanc** to start closer to the tower. Both routes face Orthanc’s four flared horns. Follow the worn road north across the ash plain to the stair under the balcony. The tower door is closed. Head south to walk through the vaulted gate between the open iron doors. Look for lifting buckets over the six timber-shored pits. The mine mouths are scenery. Smoke drifts from three pits and the forge chimneys. At night, embers light the banks and the open-front workshops. Blasts can break supports and destroy structures.
 

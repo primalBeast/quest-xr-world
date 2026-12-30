@@ -94,3 +94,10 @@ export const ISENGARD_BUDGET = {
   mid: { triangles: 25000, calls: 20 },
   far: { triangles: 2500, calls: 8 }
 };
+
+// Three intact assemblies per eye, including the lens, lava and supports.
+export const BARAD_DUR_BUDGET = {
+  near: { triangles: 100000, calls: 16 },
+  mid: { triangles: 30000, calls: 15 },
+  far: { triangles: 3000, calls: 7 }
+};

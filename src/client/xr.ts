@@ -51,6 +51,7 @@ export interface XrContext {
   setPlayer: (patch: Partial<{ x: number; y: number; z: number; yaw: number }>) => void;
   getOrigin: () => { x: number; z: number };
   groundY: (x: number, z: number) => number;
+  blockedAt?: (x:number,y:number,z:number)=>boolean;
   getTurnMode: () => "smooth" | "snap";
   getLoco: () => "smooth" | "teleport" | "fly";
   getBuildMode: () => Mode;
@@ -1260,6 +1261,8 @@ export function createXrSystem(ctx: XrContext) {
       const forward = headForward();
       const moveY = vrConfig.settings.invertMoveY ? -stick.y : stick.y;
       const move = stickMove(stick.x, moveY, forward.x, forward.z);
+      const player=ctx.getPlayer();
+      if(ctx.blockedAt?.(player.x+move.x*speed,player.y,player.z+move.z*speed))return;
       ctx.xrRig.position.x += move.x * speed;
       ctx.xrRig.position.z += move.z * speed;
       ctx.setVignette(ctx.comfortVignette());

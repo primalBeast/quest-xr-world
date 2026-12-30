@@ -1,3 +1,4 @@
+import { baradDurBlocked, baradDurDeck } from "./baradDur.ts";
 import { isengardDeck } from "./isengard.ts";
 import { dikeSurface } from "./heightmap.ts";
 import { dikeRelief, helmsDeck } from "./helmsDeep.ts";
@@ -55,9 +56,11 @@ export function supportHeight(
             support=Math.max(support,p.y+dikeSurface(localX,localZ)*s.y);
           continue;
         }
-        // Orthanc’s balcony projects over the entrance stair. Select the reachable level.
-        const h=site.id.startsWith("isengard-")
-          ? isengardDeck(site.id,localX,localZ,(feetY+STEP_UP-p.y)/s.y)
+        // Select the reachable level below a gatehouse or balcony.
+        const reachable=(feetY+STEP_UP-p.y)/s.y;
+        const h=site.id==="barad-dur-base" ? baradDurDeck(localX,localZ,reachable)
+          : site.id.startsWith("barad-dur-") ? undefined
+          : site.id.startsWith("isengard-") ? isengardDeck(site.id,localX,localZ,reachable)
           : helmsDeck(site.id,localX,localZ);
         if(h!==undefined && feetY>=p.y+h*s.y-STEP_UP)support=Math.max(support,p.y+h*s.y);
         continue;
@@ -162,4 +165,14 @@ export function stepWaterBody(
     velocity: { x: velocity.x, y: vy, z: velocity.z },
     angular,
   };
+}
+
+// Check stick/keyboard travel in the saved object's frame, including yaw.
+export function blockedAtFortress(x:number,y:number,z:number,objects:readonly WorldObject[]){
+  for(const o of objects){
+    if(o.templateId!=="barad-dur-base" || o.props.destroyed)continue;
+    const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
+    if(baradDurBlocked(((x-p.x)*c-(z-p.z)*a)/s.x,(y-p.y)/s.y,((z-p.z)*c+(x-p.x)*a)/s.z))return true;
+  }
+  return false;
 }

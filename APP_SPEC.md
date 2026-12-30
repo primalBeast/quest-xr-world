@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.19**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.20**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.19`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.20`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.19"
+APP_VERSION = "0.6.20"
 SCHEMA_VERSION = 1
 ```
 
@@ -274,6 +274,16 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Cover the full heightmap square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. For Middle-earth only, multiply `min(0.00045, 0.00013 + fogDensity * 0.012)` by `6144 / worldSizeMeters` when the loaded grid exceeds 6,144 m. Keep the base density for smaller, equal or unknown sizes. Verify quarter density on the 24,576 m grid, including when the weather reaches the cap.
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
+
+### Barad-dûr in Middle-earth
+
+Use the schema-1 plan in `src/shared/baradDur.ts`. Seed the fortress base, tower and crown once at (5380, 27, 1420) with a shared −45° yaw. Keep the Barad-dûr and Eye of Sauron arrivals on the southwest approach at local Z 110 and 320. Preserve moved objects, deletions and the bit order of each assembly’s supports. Render the spur, spiked curtain, vault, glowing channels, ribbed tiers, blade horns and two-faced fiery lens with cached geometry. Reuse the stone, slate and moss PBR maps. Keep jagged rock low against the curtain. Build three steep terraces ending at 20, 40 and 62 m, with upper radii 57, 54 and 48 m. Step inward to the 24 m radius shaft with nearly vertical buttresses, unequal spikes and ribbed tier edges at 115, 167, 214 and 240 m. Use streaked charcoal masonry, faint cool grazing highlights, ember slits and weathered iron. Splay both black iron doors outward with three studded bands, spikes and raised portcullis teeth. The paired blades rise to local Y 280 around a 39 × 19 m fiery Eye at local Y 267.
+
+Drive the Eye from elapsed seconds with a 32-second yaw cycle and two smaller vertical sweeps. Batch the additive halo and beam with the lens. Expand the light quads only in the shader so they cannot intercept tools. Use the Eye’s world direction and origin for a terrain vertex tint, clearing light strength each frame before ticking intact assemblies. Share the night glow curve across terrain, beam and cloud tint (off at +6° sun altitude, full at −4°). Expand the soft beam half-width from 12 m by 0.115 m per metre along the scan, interpolate lateral distance in metres and fade to zero by 1,300 m. Project a soft highlight 160 m along the scan onto existing sky cloud density. Keep Mordor weather unchanged. Check slit pupil visibility from 1–2 km and beam alignment at night. Flow and pulse the crusted channels in near and mid views and pulse merged lava strips at distance.
+
+Use shared fortress stone physics for each 480,000 kg assembly. Verify the 12 energy damage threshold, 18 energy support threshold, three-post collapse and persistence of broken post masks through LOD changes and culling.
+
+Verify both named destinations face the tower on gentle dry terrain outside the lava. Check grading at 116 and 170 m against the bake. Verify the clear 10 m approach, 0.18 m paving, gate roof support, outer circuit at radius 103 m and collision with intact towers. Check both faces of the Eye and the silhouette at 5 km. Switch detail at 180 and 640 m, then cull at 5,200 m. With all three intact assemblies in view, stay within `BARAD_DUR_BUDGET` per eye (100,000 triangles and 16 calls near, 30,000 and 15 mid, 3,000 and 7 far). Verify frame time separately on Quest.
 
 ### Isengard in Middle-earth
 
@@ -1204,4 +1214,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.19`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.20`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

@@ -1,3 +1,4 @@
+import { seedBaradDur } from "./baradDurSeed.ts";
 import { seedIsengard } from "./isengardSeed.ts";
 import { seedHelmsDeep } from "./helmsDeepSeed.ts";
 import { island } from "./heightmap.ts";
@@ -10,7 +11,8 @@ export function seedMiddleEarth(state:WorldState){
   const shireChanged=seedShire(state);
   const mordorChanged=seedMordorOrcs(state);
   const helmsChanged=seedHelmsDeep(state);
-  return seedIsengard(state) || helmsChanged || mordorChanged || shireChanged;
+  const isengardChanged=seedIsengard(state);
+  return seedBaradDur(state) || isengardChanged || helmsChanged || mordorChanged || shireChanged;
 }
 
 export function seedMordorOrcs(state:WorldState){

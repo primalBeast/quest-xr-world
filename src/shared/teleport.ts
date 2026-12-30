@@ -1,3 +1,4 @@
+import { baradDurArrivals, baradDurWorld, onBaradDurApproach } from "./baradDur.ts";
 import { isengardArrivals, isengardWorld, onIsengardAvenue } from "./isengard.ts";
 import { helmsArrivals, helmsWorld } from "./helmsDeep.ts";
 import { island } from "./heightmap.ts";
@@ -46,7 +47,9 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
     const caldera = /doom|caldera/i.test(mark.name);
     const arrival = world.biomeRules.preset === "middle-earth" && helmsArrivals.find(a => a.id === mark.id);
     const isengard = world.biomeRules.preset === "middle-earth" && isengardArrivals.find(a => a.id === mark.id);
-    const look = isengard ? isengardWorld(isengard.look) : arrival ? helmsWorld(arrival.look) : mark.position;
+    const baradDur = world.biomeRules.preset === "middle-earth" && baradDurArrivals.find(a => a.id === mark.id);
+    const look = baradDur ? baradDurWorld(baradDur.look) :
+      isengard ? isengardWorld(isengard.look) : arrival ? helmsWorld(arrival.look) : mark.position;
     add({
       id: mark.id,
       name: mark.name,
@@ -141,8 +144,10 @@ export function resolveTeleport(destination: TeleportDestination, world: Telepor
   const deltas = world.terrain ?? new Map<string, TerrainChunkDelta>();
   const height = (x: number, z: number) => sampleHeight(x, z, world.biomeRules, deltas);
   const avenue = world.biomeRules.preset === "middle-earth" && isengardArrivals.some(a => a.id === destination.id);
+  const approach = world.biomeRules.preset === "middle-earth" && baradDurArrivals.some(a => a.id === destination.id);
   const safe = (x: number, z: number) => {
     if (avenue && !onIsengardAvenue(x, z)) return false;
+    if (approach && !onBaradDurApproach(x, z)) return false;
     const y = height(x, z);
     if (!Number.isFinite(y)) return false;
     if (y < waterLevel(x, z, world.biomeRules) + DRY) return false;

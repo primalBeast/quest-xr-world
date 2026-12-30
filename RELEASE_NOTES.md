@@ -1,3 +1,10 @@
+## v0.6.20 — 2026-12-30
+
+- Added Barad-dûr and Eye of Sauron teleport destinations on the southwest approach in Middle-earth.
+- Built a 280 m horned tower above a three-tier fortress with jagged basalt, buttresses, cool iron highlights and ember windows. The open spiked doors flank a paved route between two lava channels.
+- Added a two-sided fiery Eye with a 32-second scan. Its soft searchlight sweeps the ground and tints clouds at dusk and night.
+- Added three detail levels, persistent breakable supports and walking checks for desktop and Quest. Added tests for arrival safety, terrain grades, scan alignment, damage and rendering budgets.
+
 ## v0.6.19 — 2026-12-30
 
 - Added Isengard and Orthanc to Teleport for new and upgraded Middle-earth saves. Both arrivals face the tower from the south avenue. Existing placements and subsequent deletions survive upgrades.

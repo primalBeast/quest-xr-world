@@ -1,3 +1,5 @@
+import { beamWidth, searchOrigin, searchAxis, searchStrength } from "./baradDurLighting.ts";
+import { BARAD_DUR_X, BARAD_DUR_Z } from "../shared/baradDur.ts";
 import { night, forgeHeat, pitHeat, hearths, mouths } from "./isengardLighting.ts";
 import { ISENGARD_X, ISENGARD_Z, isengardPits, isengardRoad, isengardRing } from "../shared/isengard.ts";
 import { mordorCoverage } from "../shared/mordor.ts";
@@ -214,6 +216,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
     });
     if(!mat.map)return; // wireframe
     shader.uniforms.groundFlash=groundFlash;
+    if(shire)Object.assign(shader.uniforms,{searchOrigin,searchAxis,searchStrength});
     shader.vertexShader=`
       attribute float ash;
       attribute vec4 paint;
@@ -221,12 +224,21 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       varying vec3 terrainPoint;
       varying float strikeLight, ashCoverage;
       uniform vec3 groundFlash;
+      ${shire?"uniform vec3 searchOrigin,searchAxis; uniform float searchStrength; varying float searchHeat;":""}
     `+shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       terrainPoint=position;
       painted=paint;
       vec2 delta=(position.xz-groundFlash.xy)/1580.;
       ashCoverage=ash;
+      ${shire?`
+        vec3 toGround=position-searchOrigin;
+        float along=dot(toGround,searchAxis);
+        vec3 offset=toGround-along*searchAxis;
+        float width=max(1.,${beamWidth});
+        searchHeat=searchStrength*(1.-smoothstep(.0,1.,dot(offset,offset)/(width*width)))
+          *smoothstep(0.,100.,along)*(1.-smoothstep(850.,1300.,along));
+      `:""}
       strikeLight=ash*groundFlash.z*max(0.,1.-dot(delta,delta)*.4);
     `);
     Object.assign(shader.uniforms,{lanes:{value:lanes},cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
@@ -236,7 +248,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       varying float strikeLight, ashCoverage;
       uniform sampler2D lanes,baked,occlusion,cliff;
       uniform float metres;
-      ${shire?"uniform float night,forgeHeat,pitHeat; uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
+      ${shire?"varying float searchHeat; uniform float night,forgeHeat,pitHeat; uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
       float meadow(vec2 p){
         vec2 f=fract(p);f=f*f*(3.-2.*f);
         vec2 cell=floor(p);
@@ -289,6 +301,15 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         ${shire?laneSurface:""}
       }
       ${shire?ironworksSurface:""}
+      ${shire?`
+        vec2 spur=terrainPoint.xz-vec2(${BARAD_DUR_X}.0,${BARAD_DUR_Z}.0);
+        float cinders=1.-smoothstep(140.,360.,length(spur));
+        if(cinders>0.){
+          float dust=.023+.018*grain(spur*.12)+.014*grain(spur*1.6);
+          vec3 ashSoil=vec3(1.,.92,.88)*(dust+.44*dot(diffuseColor.rgb,vec3(.3,.5,.2)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,ashSoil,cinders);
+        }
+      `:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0.) detail=closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
       diffuseColor.rgb*=mix(.38+.36*gorge,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
@@ -299,7 +320,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       // Keep sunlit facets of the grotto backing in the same deep shade as the arch.
       vec3 shade=reflectedLight.indirectDiffuse;
       outgoingLight=mix(outgoingLight,shade/(1.+15.*shade),roofShade);
-      ${shire?"outgoingLight+=yardLight;":""}
+      ${shire?"outgoingLight+=yardLight+searchHeat*vec3(.22,.054,.006);":""}
       outgoingLight+=strikeLight*vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
       #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`

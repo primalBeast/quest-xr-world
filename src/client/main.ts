@@ -7,6 +7,7 @@ import { ORC_TEMPLATE_ID } from "../shared/mordorOrcs.ts";
 import { ShireHobbits } from "./shireHobbits.ts";
 import { HOBBIT_TEMPLATE_ID } from "../shared/shireHobbits.ts";
 import { fortressGlow } from "./helmsDeepModels.ts";
+import { aimSearchlight, cloudLight, searchStrength } from "./baradDurLighting.ts";
 import { nightGlow, ShireLighting } from "./shireLighting.ts";
 import { ShireLawn } from "./shireLawn.ts";
 import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
@@ -63,7 +64,7 @@ import { heightResolution, carveRadius, locationName, CHRISTMAS_ISLAND, biomeAt,
 import { crushForce } from "../shared/physics.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
 import { BodyMotion } from "./bodyMotion.ts";
-import { equilibriumY, stepWalker, supportHeight } from "../shared/waterPhysics.ts";
+import { blockedAtFortress, equilibriumY, stepWalker, supportHeight } from "../shared/waterPhysics.ts";
 import { contactFootprint, StackContacts, visibleBottom } from "./contact.ts";
 import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import { buildChristmasVillage, updateChristmas, type ChristmasWorld } from "./christmas.ts";
@@ -2984,8 +2985,9 @@ function tickMove(dt: number) {
   if (keys.has("KeyQ")) player.yaw += (turnMode === "snap" ? 0 : 1.6) * dt;
   if (keys.has("KeyE")) player.yaw -= (turnMode === "snap" ? 0 : 1.6) * dt;
   if (forward || strafe) {
-    player.x += (-Math.sin(player.yaw) * forward + Math.cos(player.yaw) * strafe) * speed;
-    player.z += (-Math.cos(player.yaw) * forward - Math.sin(player.yaw) * strafe) * speed;
+    const x=player.x+(-Math.sin(player.yaw)*forward+Math.cos(player.yaw)*strafe)*speed;
+    const z=player.z+(-Math.cos(player.yaw)*forward-Math.sin(player.yaw)*strafe)*speed;
+    if((loco==="fly" && mode!=="playing") || !blockedAtFortress(x,player.y,z,docks)){player.x=x;player.z=z;}
   }
   avatar.userData.moving = Boolean(forward || strafe || glide);
   avatar.userData.speed = Math.hypot(forward, strafe) * (speed / Math.max(dt, 0.001));
@@ -3046,6 +3048,7 @@ const xrSystem = createXrSystem({
   },
   getOrigin: () => origin,
   groundY,
+  blockedAt:(x,y,z)=>blockedAtFortress(x,y,z,docks),
   getTurnMode: () => turnMode,
   getLoco: () => loco,
   getBuildMode: () => mode,
@@ -3695,6 +3698,7 @@ renderer.setAnimationLoop((time) => {
     }
   }
   forgeHeat.value=pitHeat.value=0;
+  searchStrength.value=cloudLight.value.w=0;
   for (const child of objectGroup.children) {
     const mallDistance = Math.hypot(child.position.x+origin.x-player.x,child.position.z+origin.z-player.z);
     if (child.userData.lane) laneDetail(child,mallDistance);
@@ -3704,6 +3708,10 @@ renderer.setAnimationLoop((time) => {
     }
     if (state?.biomeRules.preset!=="object-mall" || mallDistance<20 || xrSystem.manipulating(String(child.userData.objectId ?? ""))) {
       modelTicks.get(child)?.(dt,clock,player.x-origin.x,player.z-origin.z);
+      if(child.visible && child.userData.scanningEye){
+        const eye:THREE.Object3D=child.userData.scanningEye();
+        aimSearchlight(eye,origin,glow);
+      }
       if(child.userData.objectId==="isengard-forges")forgeHeat.value=1-THREE.MathUtils.smoothstep(mallDistance,390,500);
       if(child.userData.objectId==="isengard-pits")pitHeat.value=1-THREE.MathUtils.smoothstep(mallDistance,390,500);
       if (child.userData.composite) animateComposite(child, clock);

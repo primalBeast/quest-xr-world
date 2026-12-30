@@ -1,3 +1,4 @@
+import { baradDurPosts, baradDurSite } from "./baradDur.ts";
 import { isengardPosts, isengardSite } from "./isengard.ts";
 import { helmsPosts } from "./helmsDeep.ts";
 import { fortressSite } from "./fortress.ts";
@@ -34,6 +35,7 @@ function frameDistances(o:WorldObject,point:Vec3) {
   const x = u*Math.cos(yaw)-v*Math.sin(yaw);
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   const supports:(Vec3 & {height:number;width?:number;depth?:number})[]=
+    baradDurSite(o.templateId) ? baradDurPosts(o.templateId) :
     isengardSite(o.templateId) ? isengardPosts(o.templateId) :
     fortressSite(o.templateId) ? helmsPosts(o.templateId) :
     isShireBuilding(o.templateId) ? shirePosts(o.templateId) :
