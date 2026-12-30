@@ -53,9 +53,10 @@ export function buildHydrology(data:Hydrology){
   return {geometry,level};
 }
 
-export function inlandMaterial(ocean:T.ShaderMaterial){
+export function inlandMaterial(ocean:T.ShaderMaterial,deepingStream=false){
   const material=ocean.clone();
   material.uniforms=ocean.uniforms;
+  if(deepingStream)material.defines.DEEPING_STREAM=1;
   material.side=T.DoubleSide;
   material.forceSinglePass=true;
   material.depthWrite=true;

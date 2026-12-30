@@ -474,7 +474,8 @@ export function createXrSystem(ctx: XrContext) {
     const consider = (object: THREE.Object3D) => {
       const dx = object.position.x - origin.x;
       const dz = object.position.z - origin.z;
-      if (!withinRayRange(Math.max(0, Math.hypot(dx, dz) - 4),range)) return;
+      const radius=object.userData.rayRadius ? object.userData.rayRadius*Math.max(object.scale.x,object.scale.y,object.scale.z) : 4;
+      if (!withinRayRange(Math.max(0, Math.hypot(dx, dz) - radius),range)) return;
       rayTargets.push(object);
     };
     for (const child of ctx.objectGroup.children) consider(child);

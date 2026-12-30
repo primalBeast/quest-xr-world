@@ -50,6 +50,9 @@ function glowBatch(halo:boolean){
       }`
   });
   const mesh=new T.InstancedMesh(geometry,material,halo?capacity:capacity*2);
+  // Three declares instanceColor at compile time. Elevated lights can leave
+  // the pool batch empty on its first frame, before any setColorAt call.
+  mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(mesh.count*3),3);
   mesh.frustumCulled=false;
   mesh.raycast=()=>{};
   mesh.count=0;
@@ -84,6 +87,7 @@ export class ShireLighting {
       if(root.matrixAutoUpdate)root.updateMatrix();
       for(const pane of panes){
         const flame=pane.userData.shireEmissive==="lantern";
+        if(pane.userData.torch)pane.visible=glow>0;
         pane.material.emissive.set(flame?0xffa95c:0xffb46b);
         pane.material.emissiveIntensity=.05+glow*(flame?3.6:2.35);
         if(!glow)continue;

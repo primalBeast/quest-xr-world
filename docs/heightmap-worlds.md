@@ -85,6 +85,10 @@ On the shipped bake, the landmark named The Shire within one metre of (−6253, 
 
 The lane arrival uses (−6249, −2241) and samples the current terrain including saved edits. The camera sits 1.62 m above the lane and looks uphill between Bag End and the Party Tree. Use independent `shire-field`, `shire-gardens`, `shire-hobbits` and `shire-gandalf` markers to preserve deletions across upgrades. Within 120 m, residents follow lane splines checked against edited terrain and millpond clearance. They cross on the intact bridge deck or walk around the west bank. The client moves unsafe arrivals to dry footing without changing saved anchors. The 72 m physics focus is independent of the rendering cutoffs.
 
+## Helm’s Deep runtime layer
+
+On the same shipped map, `helmsDeepHeight` grades the gorge around (−1381, 2345) before sculpt deltas. Keep the river samples synchronized with the baked hydrology. Cut the stream last through the Dike gap and culvert. Lower the terrain up to 11 m below the causeway between its landings and cut a 1.15 m ditch north of the Dike banks, leaving the road and stream open. Use `dikeSurface` for both bank geometry and walking support. Taper the earthworks into the graded surface and vary the stream banks outside the culvert. Vary the cliff height behind the cave recess and use rock supports at its lip. In the gorge, reduce baked cliff occlusion and use the sloping river triangles for reflections. Keep the original hydrology geometry and buoyancy samples. The bridge support path supplies the raised ramp, stairs and wall walk for intact structures. Check both Teleport arrivals on the graded surface.
+
 ## Mount Doom camp
 
 On the same Middle-earth bake, the server and client grade a saddle around `DOOM_CAMP` at (4656, 4092) after bilinear interpolation and before saved edits. Within 23 m, keep 18% of the natural relief around 342.38 m. Fade the adjustment smoothly to zero by 48 m. This leaves the source PNG and saved coordinates unchanged. On the unedited runtime terrain, the 30 m square averages 2.15° and peaks at 5.22° using half-metre spacing and the steeper 3 m rise on each axis.

@@ -1,3 +1,4 @@
+import { dikeRelief, helmsDike, helmsWorld, helmsDeepHeight, nearHelmsDeep } from "./helmsDeep.ts";
 import { DOOM_CAMP } from "./mordor.ts";
 import { shireArrival, shireView, millpond, shireHeight, SHIRE_X, SHIRE_Z } from "./shire.ts";
 import { unzlibSync } from "three/addons/libs/fflate.module.js";
@@ -55,7 +56,8 @@ export class HeightGrid {
     const a=s[i]+(s[i+1]-s[i])*fx,b=s[i+w]+(s[i+w+1]-s[i+w])*fx;
     const raw=this.min+(a+(b-a)*fy)*((this.max-this.min)/65535);
     if(!this.shire)return raw;
-    // Grade only the southeast saddle in Middle-earth, before saved terrain edits.
+    // Local Middle-earth grading precedes saved terrain edits.
+    if(nearHelmsDeep(x,z))return helmsDeepHeight(x,z,raw);
     // Retain some natural relief under the camp and ease back into the apron.
     const dx=x-DOOM_CAMP.x,dz=z-DOOM_CAMP.z;
     if(Math.abs(dx)<48 && Math.abs(dz)<48){
@@ -65,7 +67,7 @@ export class HeightGrid {
     return shireHeight(x,z,raw);
   }
   normal(x:number,z:number,out:Vec3){
-    const e=this.shire && Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100 ? .5 : this.size/(this.width-1);
+    const e=this.shire && (nearHelmsDeep(x,z) || (Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100)) ? .5 : this.size/(this.width-1);
     const half=this.size/2;
     const loX=Math.max(-half,x-e),hiX=Math.min(half,x+e);
     const loZ=Math.max(-half,z-e),hiZ=Math.min(half,z+e);
@@ -162,4 +164,11 @@ function findOverlook(grid:HeightGrid,peak:Vec3){
     if(score<best){best=score;spot={x,z};}
   }
   return spot;
+}
+
+// Relative to the saved Dike anchor, independent of later terrain edits.
+export function dikeSurface(x:number,z:number){
+  const w=helmsWorld({x,z});
+  const ground=island?.grid.elevation(w.x,w.z)??helmsDeepHeight(w.x,w.z,helmsDike.y);
+  return ground-helmsDike.y+dikeRelief(x,z);
 }

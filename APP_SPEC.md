@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.17**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.18**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.17`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.18`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.17"
+APP_VERSION = "0.6.18"
 SCHEMA_VERSION = 1
 ```
 
@@ -274,6 +274,16 @@ Implement `middle-earth` according to [the asset contract](docs/heightmap-worlds
 - Cover the full heightmap square with 8 × 8 roots. Split by player distance down to 12 m tiles with 24 × 24 cells. Collapse alternate edge indices at 2:1 joins. Pool meshes and buffer attributes, cull by bounds, rebase the group, and disable terrain shadow casting. Blend the baked maps, triplanar gneiss and fading fine grain in one PBR pass. Use a separate indexed batch for inland water, animated with sky reflections. For Middle-earth only, multiply `min(0.00045, 0.00013 + fogDensity * 0.012)` by `6144 / worldSizeMeters` when the loaded grid exceeds 6,144 m. Keep the base density for smaller, equal or unknown sizes. Verify quarter density on the 24,576 m grid, including when the weather reaches the cap.
 - Acceptance requires the starter scene to load with no bundle, round-trip travel from all menus with assets installed, matching CPU/browser grid heights, correct north and east orientation, watertight boundaries across ring changes and rebases, visible mountain silhouettes, dry lake holes, working terrain edits, undo, redo and snapshot isolation. Lower terrain by more than 2.6 m beneath a prop, throw a dry crate into water and crush a support beyond 72 m. Check contact and buoyancy after each change. Check 72 and 90 Hz on physical Quest hardware separately from desktop tests.
 
+
+### Helm’s Deep in Middle-earth
+
+Use the schema-1 layout in `src/shared/helmsDeep.ts`. Seed five structures and two Teleport landmarks once on the shipped map. Preserve placed coordinates. Face north from the culvert at (−1381, 2345), with east along +X and uphill along +Z. Keep the stream bed open under the wall, the dry ramp landing and the rear stair approach. Apply saved edits after local grading.
+
+Build the 13 m battered Deeping Wall with staggered stone courses, an arched drain with an iron grille, crenellations and 28 rear steps. Connect six sloping vaults and a parapeted flagstone deck to the recessed timber gate below the five-bay hall. Batter the keep walls and step the radial buttresses up the straight-sided 67 m Hornburg tower to its crenellated crown. Leave separate road and stream openings through the 127 m Dike. Sample the graded bed beneath the broad, irregular banks, taper both openings, partly bury the rubble and cut a 1.15 m ditch on the north side. Share the bank profile with intact walking support. Extend the western wall to local X −47 so the parapet enters the cliff. Recess the crystal-lined blind grotto into broken cliff strata with instanced rock supports. Merge static meshes by finish, use metre-scaled ashlar joints with Shire stone grain and neutral rock relief, and keep breakable shafts instanced. Switch at 105 and 460 m and cull at 4,200 m.
+
+At the two closer tiers, hang six forest-green horse standards (1.62–1.88 m wide and 3.35–3.89 m long) from short crossbars. Pin the tops and animate the hems with the shared wind clock. Animate 26 torch flames at night. Use the Shire halo batches and the same eight shadowless point lights, with sources relative to each structure anchor. Allocate instance colors before compiling either glow batch, even with zero terrain pools. Add night-only amber spill to the gate, hall, tower crown and wall using local stone coordinates. Hide flames by day and drop fixtures and standards at 460 m. Vary the masonry tones, stain the lower courses and fit irregular slabs along shared angled seams. Fade ripples into the banks and add froth at the culvert. Limit slope-aware water reflections and terrain shading corrections to the gorge on the shipped map.
+
+Use the bridge support calculation with yaw, scale and step clearance for the wall, stairs and causeway. Exclude these fixed assemblies from terrain following and damage deformation. Keep all five as heavy five-HP stone structures. Ignore torch ignition and impacts below 12 adjusted energy. Cap ordinary damage at one HP per hit. At 18 energy break struck shafts and save the bit mask in `brokenPosts`. Collapse at three broken supports or depleted health. Include support extents in splash checks and the full structure in XR targeting.
 
 ### The Shire in Middle-earth
 
@@ -808,11 +818,11 @@ Force kinds: `impact`, `punch`, `kick`, `throw`, `blast`, `slash`, `heat`, `crus
 
 Client interact forces: Strike 14, Slash 22, Ignite 18, Blast 48.
 
-Ordinary positive weapon hits remove one point. Area blasts remove one per 16 force rounded up, capped by health. Direct rockets and force of at least 140 can destroy a full-strength object. Honour a direct hit on a roaming alien even far from its anchor. Merge local placements before visitor damage and moves. Server destruction chains within 6 m for trees and 3.2 m otherwise.
+Outside the fortress damage rules above, ordinary positive weapon hits remove one point. Area blasts remove one per 16 force rounded up, capped by health. Direct rockets and force of at least 140 can destroy a full-strength object. Honour a direct hit on a roaming alien even far from its anchor. Merge local placements before visitor damage and moves. Server destruction chains within 6 m for trees and 3.2 m otherwise.
 
 Before removing the live model, capture the visible meshes and transforms, including animated limbs and individual instances. Separate model parts, partition single shells and large batched meshes by triangle location and preserve surface colours and UVs. Use gravity, spin, friction, bounce and sleep. Fade from 5 to 8 seconds, releasing private materials and generated geometry. Limit the initial break to 32 pieces per model and the scene to 180. Test Pulse, Igniter, desktop strikes and rocket sweeps against visible fragments before targets behind them. Wake sleeping fragments, transfer momentum and spin, split along triangle groups and bisect lone triangles along their longest edge. Limit secondary splitting to five generations and stop splitting below a 5.5 cm half-diagonal. Blasts push nearby debris and split the closest pieces once per impact. Children inherit the original fade deadline. Keep transient fragments client-local. Procedural instances use `veg:kind:x,z` with one decimal place and a destroyed-vegetation set. Respect legacy `veg:x,z` tree exclusions. On first move promote the instance to a world object with that ID and suppress its procedural source. Village lamps, cottages with smoke, fires and the tree use saved positions and destruction state.
 
-Heat can ignite flammable materials. Torch contact removes one HP while reserving at least one HP until burnout or another hit and saves a contact offset and a four-second deadline. Promote procedural instances on ignition. Animate a growing fire at the offset with spatial crackling, outside raycast targets. The active builder client requests burnout at expiry, including overdue burns on reload. The server checks that the object is still burning and the deadline has passed before destroying it. Visitor ignitions and burnout stay local. Repair clears pending fires. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
+Heat can ignite flammable materials. Except on the fortress stone structures, Torch contact removes one HP while reserving at least one HP until burnout or another hit and saves a contact offset and a four-second deadline. Promote procedural instances on ignition. Animate a growing fire at the offset with spatial crackling, outside raycast targets. The active builder client requests burnout at expiry, including overdue burns on reload. The server checks that the object is still burning and the deadline has passed before destroying it. Visitor ignitions and burnout stay local. Repair clears pending fires. Reset Island / `restore_destroyed_objects` restores bodies and cleared vegetation.
 
 Decor marked `props.decor` and destroyed objects are omitted from the solid mesh pass as appropriate, while debris remains visible.
 
@@ -1156,7 +1166,9 @@ The rebuild is complete only when all of the following are true:
 18. Check the two sky controls on desktop and in every VR menu page. Verify that the selected value changes, the other continues normally, and rain produces occasional blue-white lightning that stops when the weather clears.
 19. Check repeated debris impacts and rocket occlusion, four-metre splash cutoff, stereo HUD centring, day and night readability, permanent icon persistence, independent hand equipment with either pointing controller, six-item paging and partial last pages, all ten slider stops, trigger capture outside the panels and precise cuts across saved chunk boundaries.
 20. With clear weather at noon and at night, check the broad charcoal bank and local underside glow from Minas Tirith, the Dead Marshes and an elevated, unobstructed position in Rohan. Repeat at 900 m above sea level in the Dead Marshes. Check for a continuous low band with a mostly level skyline across both ranges, shallow horizontal rolls, a neutral charcoal underside outside the caldera glow, visible branching bolts against textured cloud with no flat patches at peak flash near Mount Doom and a dark, textured ceiling over Gorgoroth between and around flashes. Fly above 3,600 m to confirm the interior obscures lakes and terrain. Cross the western ridge into Gorgoroth and fly to Nurnen. Verify local dimming, flashes, delayed thunder, mute, stereo alignment across origin shifts and restoration of ordinary lighting on exit. Check the Shire and Starter Island for unaffected overhead skies. Test seeded timing, coverage and per-eye geometry limits in Vitest.
-21. Typecheck, tests, and production build pass.
+21. At Helm’s Deep, walk from both arrivals, verify the deck against ray hits and stay below the wall in the stream. Check damage away from the anchor, missing supports across LOD changes and removal of destroyed decks. Check the Dike against walking height at the crest, both clear crossings and loss of support on destruction. Check the western wall foundation and parapet against the cliff. Check the shaded rock arch and faceted crystal clusters, the clear cave throat and open causeway spans, the gate light positions after origin shifts, and daytime and distant torch culling. From an unobstructed view at 3 km confirm the wall, ramp and tower silhouette. Verify a clear console at 22:00 in both the gorge and the Shire. Enforce `HELMS_DEEP_BUDGET` across all five intact models at each tier, including flames and standards where visible. Each intact far model should cost at most two draws and fewer than 1,000 triangles.
+
+22. Typecheck, tests, and production build pass.
 
 ---
 
@@ -1178,8 +1190,8 @@ Cull outside both eye frusta or at 140 m. Allocate near skins first by distance,
 
 In `tests/mordorOrcs.test.ts`, follow each band for ten minutes by day and ten minutes by night at 0.1 s intervals on the actual heightmap. Verify safe footing, hydrology clearance and terrain height at every step. Also sample full-detail skinned soles and visible job props by day and night. Require a supporting boot within 2 cm of terrain, an anvil base within 1 cm and carried props above ground. Day workers stay within 8 m of camp while patrols travel over 50 m. At night require all four members within 30 m of one another and excursions beyond 100, 500 and 350 m for the three bands respectively. Reopen an upgraded save to verify one roster and unchanged Shire residents and Starter Island content.
 
-Measure visible orc geometry with `measureView` and enforce both limits in `MORDOR_ORC_BUDGET`. The v0.6.17 reference views use a 90° square camera. At 15 m from the first camp the four orcs use 17,772 triangles and 6 draw calls. At 25 m from the second band after 40 s of marching they use 4,580 triangles and 5 calls.
+Measure visible orc geometry with `measureView` and enforce both limits in `MORDOR_ORC_BUDGET`. The orc reference views use a 90° square camera. At 15 m from the first camp the four orcs use 17,772 triangles and 6 draw calls. At 25 m from the second band after 40 s of marching they use 4,580 triangles and 5 calls.
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.17`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.18`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

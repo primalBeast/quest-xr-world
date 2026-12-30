@@ -1,3 +1,4 @@
+import { helmsSite } from "../shared/helmsDeep.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
 import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
@@ -8,7 +9,7 @@ import { home, livePosition, runnerId } from "../shared/runner.ts";
 import { followTerrain } from "../shared/followTerrain.ts";
 import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import {market} from "../shared/market.ts";
-import { BLAST_RADIUS } from "../shared/structure.ts";
+import { blastDistance, BLAST_RADIUS } from "../shared/structure.ts";
 import {
   CHUNK_SIZE,
   PAINT_INDEX,
@@ -950,9 +951,11 @@ export class WorldEngine {
         if (o.props.destroyed) continue;
         const position=this.livePosition(o);
         const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
-        const distance = Math.hypot(x,y,z);
+        const distance = blastDistance(o,point,Math.hypot(x,y,z));
         // A roaming alien's saved anchor can be on the far side of the island.
-        if (distance >= BLAST_RADIUS && !(o.id===direct && (distance<14 || o.templateId==="village-grey"))) continue;
+        const site=helmsSite(o.templateId);
+        const reach=site ? site.radius*Math.max(o.scale.x,o.scale.y,o.scale.z) : 14;
+        if (distance >= BLAST_RADIUS && !(o.id===direct && (distance<reach || o.templateId==="village-grey"))) continue;
         const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);
         applyPhysicalForce(o,{kind:"blast",force,point,area:true,direction:{x,y,z}});
         hit.push(o.id);

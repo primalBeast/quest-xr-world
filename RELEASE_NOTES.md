@@ -1,3 +1,12 @@
+## v0.6.18 — 2026-12-30
+
+- Added Helm’s Deep and Hornburg to Teleport in new and upgraded Middle-earth saves, grading along the Deeping Stream and five persistent structures.
+- Added the Deeping Wall and culvert, Hornburg, arched causeway, Helm’s Dike and Glittering Caves entrance with three levels of detail and existing CC0 textures.
+- Added walkable stairs and decks, breakable stone supports and blast detection across large structures.
+- Raised the straight-sided Hornburg tower to 67 m with stepped buttresses and a crenellated crown. Extended the rampart and trench across the Coomb, leaving road and stream passages. Framed the cave mouth with fractured rock and crystal glints.
+- Adjusted daylight terrain shading and steep stream reflections in the gorge. Added narrow hanging forest-green standards with silver horses, torch spill on the battlements and 26 flames sharing the Shire light pool. Fixed the night shader when elevated lights leave the terrain pool batch empty.
+- Broadened Helm’s Dike with walkable slopes, eroded crossings, embedded rubble and a shallow north ditch. Tied the western parapet into the cliff, softened the cave rocks and shaded the exposed roof. Lightened the silver horse motif. Added darker rippled water and culvert foam, reduced upstream sky glare behind the caves, a wider cave arch with faceted crystals, stained masonry and irregular flagstones.
+
 ## v0.6.17 — 2026-12-30
 
 - Added Gandalf the Grey to the Shire with a skinned model, procedural fabrics, three levels of detail, staff-assisted walking, facial expressions, pipe smoke and staff sparks.

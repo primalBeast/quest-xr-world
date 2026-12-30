@@ -1,9 +1,11 @@
+import { helmsSite } from "../shared/helmsDeep.ts";
 import { ShireGandalf } from "./shireGandalf.ts";
 import { GANDALF_TEMPLATE_ID } from "../shared/shireGandalf.ts";
 import { MordorOrcs } from "./mordorOrcs.ts";
 import { ORC_TEMPLATE_ID } from "../shared/mordorOrcs.ts";
 import { ShireHobbits } from "./shireHobbits.ts";
 import { HOBBIT_TEMPLATE_ID } from "../shared/shireHobbits.ts";
+import { fortressGlow } from "./helmsDeepModels.ts";
 import { nightGlow, ShireLighting } from "./shireLighting.ts";
 import { ShireLawn } from "./shireLawn.ts";
 import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
@@ -361,7 +363,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.position.set(object.position.x - base.x, object.position.y, object.position.z - base.z);
   mesh.quaternion.set(object.rotation.x, object.rotation.y, object.rotation.z, object.rotation.w);
   if (mesh.userData.restRotation) mesh.quaternion.multiply(mesh.userData.restRotation);
-  if(object.templateId===BRIDGE){mesh.scale.copy(object.scale);mesh.updateMatrix();return;}
+  if(helmsSite(object.templateId) || object.templateId===BRIDGE){mesh.scale.copy(object.scale);mesh.updateMatrix();return;}
   if (object.props.lean) mesh.rotateZ(Number(object.props.lean) * 0.35);
   const crush = Math.max(0, Math.min(1, Number(object.props.crush ?? 0)));
   const pancake = object.props.crushed === true || crush >= 0.98;
@@ -473,7 +475,7 @@ async function ensureIsland(){
   if(landscape)return;
   try{
     landscape=await (loading??=prepareIsland(terrainMaterial.userData.cliff,storm.groundFlash));
-    inland??=new THREE.Mesh(landscape.water.geometry,inlandMaterial(waterMaterial));
+    inland??=new THREE.Mesh(landscape.water.geometry,inlandMaterial(waterMaterial,island?.grid.shire));
   }catch{
     loading=undefined;
     throw Error("Middle-earth unavailable. Check /worlds/middle-earth/ assets.");
@@ -717,6 +719,7 @@ function applyEnvironment(lightning = 0) {
   hemi.intensity = snap.ambient+shire*snap.daylight*1.18;
   sunAltitude=snap.sunAltitude;
   glow=nightGlow(sunAltitude);
+  fortressGlow.value=glow;
   hemi.color.set(0x819cd4).lerp(skyFill,snap.daylight).lerp(cloudFill,snap.cloudCover*.6*snap.daylight);
   hemi.groundColor.set(0x282c40).lerp(earthBounce,snap.daylight);
   // Combine starlight with the existing hemisphere in linear light, even at new moon.
@@ -1228,7 +1231,7 @@ const bottomOffsets = new Map<string, number>();
 
 function resetBodies() {
   docks.length = 0;
-  for (const object of state?.objects ?? []) if (object.templateId === "dock" || object.templateId===BRIDGE) docks.push(object);
+  for (const object of state?.objects ?? []) if (object.templateId === "dock" || object.templateId===BRIDGE || helmsSite(object.templateId)) docks.push(object);
   seated.clear();
   bottomOffsets.clear();
 }
@@ -1268,7 +1271,7 @@ function tickBodies(dt: number, time: number) {
     }
     // Docks provide a deck, and patrols sample water at their live coordinates
     // in settleWalker, independent of the saved home position.
-    if (templateId === "dock" || templateId===BRIDGE || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
+    if (templateId === "dock" || templateId===BRIDGE || helmsSite(templateId) || (templateId === "village-grey" && bodyMesh(id)?.userData.patrol)) {
       motion.stop(id);
       continue;
     }
@@ -1429,7 +1432,10 @@ async function handlePhysicsClick(clientX: number, clientY: number) {
   if (!id) return false;
   const kind: ForceKind = interact === "blast" || interact === "slash" || interact === "heat" ? interact : "punch";
   const force = kind === "blast" ? 48 : kind === "slash" ? 22 : kind === "heat" ? 18 : 14;
-  await applyInteract(id, kind, force);
+  const impact=hit.point.clone();
+  impact.x+=origin.x;
+  impact.z+=origin.z;
+  await applyInteract(id, kind, force, undefined, impact);
   return true;
 }
 

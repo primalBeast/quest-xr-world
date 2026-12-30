@@ -1,3 +1,4 @@
+import { helmsArrivals, helmsWorld } from "./helmsDeep.ts";
 import { island } from "./heightmap.ts";
 import { SHIRE_X, SHIRE_Z, WATER_Y, buildings, millpond } from "./shire.ts";
 import { sampleHeight } from "./terrain.ts";
@@ -42,13 +43,15 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
   const landmarks=world.landmarks.filter(m=>m.id!=="mordor-orcs" && m.id!=="shire-gandalf");
   for (const mark of landmarks) {
     const caldera = /doom|caldera/i.test(mark.name);
+    const arrival = world.biomeRules.preset === "middle-earth" && helmsArrivals.find(a => a.id === mark.id);
+    const look = arrival ? helmsWorld(arrival.look) : mark.position;
     add({
       id: mark.id,
       name: mark.name,
       x: mark.position.x,
       z: mark.position.z,
-      lookX: mark.position.x,
-      lookZ: mark.position.z,
+      lookX: look.x,
+      lookZ: look.z,
       standoff: caldera ? 70 : 0,
     });
   }

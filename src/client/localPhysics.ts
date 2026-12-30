@@ -2,7 +2,7 @@ import { onChristmasIsland } from "../shared/islandRepair.ts";
 import { livePosition } from "../shared/runner.ts";
 import { applyPhysicalForce, defaultPhysics,readPhysics,writePhysics, type ForceInput } from "../shared/physics.ts";
 import type { Quat, Vec3, WorldObject, WorldState } from "../shared/schema.ts";
-import { BLAST_RADIUS } from "../shared/structure.ts";
+import { blastDistance, BLAST_RADIUS } from "../shared/structure.ts";
 
 type Change = {rotation?: Quat; position?: Vec3; damage?: WorldObject["props"]};
 
@@ -138,7 +138,7 @@ export class LocalPhysics {
       if (o.props.destroyed) continue;
       const position=livePosition(o,ground);
       const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
-      const distance = o.id === direct ? 0 : Math.hypot(x,y,z);
+      const distance = o.id === direct ? 0 : blastDistance(o,point,Math.hypot(x,y,z));
       if (distance >= BLAST_RADIUS) continue;
       this.damage(o,{kind:"blast", force:82*(1-distance/BLAST_RADIUS), point, area:true, direction:{x,y,z}});
     }

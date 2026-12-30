@@ -79,3 +79,11 @@ export const MORDOR_STORM_BUDGET = { calls: 2, triangles: 312 };
 export const MORDOR_ORC_BUDGET = { calls: 30, triangles: 45000 };
 // Near skin, nameplate and all eleven effect sprites in one eye.
 export const SHIRE_GANDALF_BUDGET = { calls: 13, triangles: 19000 };
+
+// All five intact structures in one eye, including banners and night flames.
+// Shared scene lights and glow batches are outside this geometry budget.
+export const HELMS_DEEP_BUDGET = {
+  near: { triangles: 80000, calls: 24 },
+  mid: { triangles: 28000, calls: 23 },
+  far: { triangles: 1800, calls: 10 }
+};

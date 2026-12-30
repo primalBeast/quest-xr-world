@@ -223,6 +223,10 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
           diffuseColor.rgb*=mix(vec3(1.),clamp(grit*3.7+.23,.45,1.85),.63*(1.-smoothstep(15.,120.,distanceM)));
         }
       }
+      // Baked cliff shading predates the excavated shelf and trench.
+      vec2 ravine=abs(terrainPoint.xz-vec2(-1381.,2315.));
+      float gorge=${shire?"1.":"0."}*(1.-smoothstep(42.,80.,ravine.x))*(1.-smoothstep(94.,128.,ravine.y));
+      diffuseColor.rgb+=gorge*(vec3(.065,.058,.049)+diffuseColor.rgb*.38);
       vec2 village=terrainPoint.xz-vec2(${SHIRE_X}.0,${SHIRE_Z}.0);
       float pasture=${shire?"1.":"0."}*(1.-smoothstep(96.,127.,max(abs(village.x),abs(village.y)*1.2)));
       vec2 groundSlope=vec2(0.); float groundRough=.89;
@@ -232,8 +236,14 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       }
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0.) detail=closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
-      diffuseColor.rgb*=mix(.38,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
+      diffuseColor.rgb*=mix(.38+.36*gorge,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
     `).replace("#include <opaque_fragment>",`
+      // The rebuilt cave roof lies in the lee of the west cliff, beyond
+      // the near shadow map when seen across the Coomb.
+      float roofShade=gorge*(1.-smoothstep(14.,31.,length(terrainPoint.xz-vec2(-1413.,2411.))));
+      // Keep sunlit facets of the grotto backing in the same deep shade as the arch.
+      vec3 shade=reflectedLight.indirectDiffuse;
+      outgoingLight=mix(outgoingLight,shade/(1.+15.*shade),roofShade);
       outgoingLight+=strikeLight*vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
       #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`
@@ -241,7 +251,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       roughnessFactor=groundRough;
     `).replace("#include <normal_fragment_maps>",`
       vec3 relief=mat3(viewMatrix)*vec3(n.x+detail*.09,n.z,-n.y);
-      normal=normalize(mix(normal,relief,(.82-.45*closeUp)*(1.-pasture)));
+      normal=normalize(mix(normal,relief,(.82-.45*closeUp)*(1.-pasture)*(1.-.85*gorge)));
       normal=normalize(normal+mat3(viewMatrix)*vec3(groundSlope.x,0.,-groundSlope.y));
     `);
   };

@@ -1,3 +1,5 @@
+import { helmsSite } from "../shared/helmsDeep.ts";
+import { helmsDeepModel } from "./helmsDeepModels.ts";
 import { shireModel } from "./shireModels.ts";
 import { isShireBuilding } from "../shared/shire.ts";
 import { santaFigure } from "./santa.ts";
@@ -17,6 +19,11 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
+  if(helmsSite(id)){
+    const {root,tick}=helmsDeepModel(id);
+    modelTicks.set(root,tick);
+    return root;
+  }
   if(isShireBuilding(id)){
     const {root,tick}=shireModel(id);
     modelTicks.set(root,tick);
