@@ -81,7 +81,8 @@ const fragmentShader=`
       vec3 p=eye+dir*d;
       vec2 maskUV=.5+.5*(p.xz-centre.xz)/halfSize.xz;
       float inland=textureLod(rimMask,maskUV,0.).r*1275.-180.;
-      if(inland<=0.)continue;
+      // Stay inside the signed mask's 180 m exterior margin.
+      if(inland<=-120.)continue;
       // Compress only the vertical axis so rolls run along both ranges.
       float noise=textureLod(lobes,p/vec3(3300.,520.,3300.)-drift,0.).r-.49;
       float fold=textureLod(lobes,p.zxy/vec3(1850.,1850.,215.)+drift*1.4,0.).r-.49;
@@ -89,7 +90,8 @@ const fragmentShader=`
       // Keep the base full in the interior and around the bolt roots.
       float flank=smoothstep(570.,1200.,abs(p.x-p.z-740.));
       float inset=flank*165.*(1.-smoothstep(920.,1350.,p.y));
-      float bank=smoothstep(0.,115.,inland-inset+min(0.,noise*230.+fold*145.));
+      float roll=clamp(noise*310.+fold*165.,-240.,120.);
+      float bank=smoothstep(0.,184.,inland-inset+roll);
       float edge=min(p.y-940.+noise*145.,1540.-p.y+noise*95.+fold*48.);
       float density=bank*smoothstep(-50.,70.,edge);
       float absorb=min(1.,density*min(stepM/97.,1.35));

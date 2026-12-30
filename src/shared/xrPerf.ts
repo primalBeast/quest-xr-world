@@ -101,3 +101,10 @@ export const BARAD_DUR_BUDGET = {
   mid: { triangles: 30000, calls: 15 },
   far: { triangles: 3000, calls: 7 }
 };
+
+// Both wings, closed leaves and both cliff-mounted towers, including supports.
+export const BLACK_GATE_BUDGET = {
+  near: { triangles: 110000, calls: 18 },
+  mid: { triangles: 31000, calls: 18 },
+  far: { triangles: 3800, calls: 8 }
+};

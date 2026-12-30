@@ -1,3 +1,4 @@
+import { blackGateSite, blackGateBlocked, blackGateDeck } from "./blackGate.ts";
 import { baradDurBlocked, baradDurDeck } from "./baradDur.ts";
 import { isengardDeck } from "./isengard.ts";
 import { dikeSurface } from "./heightmap.ts";
@@ -58,7 +59,8 @@ export function supportHeight(
         }
         // Select the reachable level below a gatehouse or balcony.
         const reachable=(feetY+STEP_UP-p.y)/s.y;
-        const h=site.id==="barad-dur-base" ? baradDurDeck(localX,localZ,reachable)
+        const h=site.id.startsWith("black-gate-") ? blackGateDeck(site.id,localX,localZ,reachable)
+          : site.id==="barad-dur-base" ? baradDurDeck(localX,localZ,reachable)
           : site.id.startsWith("barad-dur-") ? undefined
           : site.id.startsWith("isengard-") ? isengardDeck(site.id,localX,localZ,reachable)
           : helmsDeck(site.id,localX,localZ);
@@ -170,9 +172,12 @@ export function stepWaterBody(
 // Check stick/keyboard travel in the saved object's frame, including yaw.
 export function blockedAtFortress(x:number,y:number,z:number,objects:readonly WorldObject[]){
   for(const o of objects){
-    if(o.templateId!=="barad-dur-base" || o.props.destroyed)continue;
+    const gate=blackGateSite(o.templateId);
+    if((!gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
     const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
-    if(baradDurBlocked(((x-p.x)*c-(z-p.z)*a)/s.x,(y-p.y)/s.y,((z-p.z)*c+(x-p.x)*a)/s.z))return true;
+    const u=((x-p.x)*c-(z-p.z)*a)/s.x,v=((z-p.z)*c+(x-p.x)*a)/s.z,h=(y-p.y)/s.y;
+    if(gate ? blackGateBlocked(gate.id,u+gate.x,h,v+gate.z,Number(o.props.brokenPosts??0))
+      : baradDurBlocked(u,h,v))return true;
   }
   return false;
 }

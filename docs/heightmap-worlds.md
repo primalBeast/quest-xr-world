@@ -97,6 +97,14 @@ On the shipped map, apply `isengardHeight` around (−810, 990) before saved edi
 
 On the Middle-earth bake, apply `baradDurHeight` before saved edits. Hold the ground at 27 m within 116 m of (5380, 1420) and blend back to the sampled terrain by 170 m. The southwest approach uses a separate 0.18 m paved deck through the arch. The outer circuit uses terrain support. Fade the local ash tint between radii 140 and 360 m before applying painted edits. Barad-dûr and Eye of Sauron face the tower from 110 m and 320 m along the southwest approach. The second arrival uses the ungraded bake. Compute the 32-second scanning light on terrain vertices in world space and project the cloud tint in rebased scene space. Both fade out in daylight. Leave baked coordinates, storm coverage and hydrology unchanged.
 
+## Black Gate and Towers of the Teeth runtime layer (v0.6.21)
+
+On the shipped Middle-earth map, apply `blackGateHeight` after interpolation and before saved edits. The Morannon stands at (2680, 31, 1880), about 228 m southeast of the Dead Marshes. Local +Z points northwest toward the marshes. Keep the 288 m curved wall, double doors and both tower footings on the 31 m shelf. The towers rise from 18 m rock spurs. Seed the four assemblies and two landmarks once without moving existing placements.
+
+On the centre line, smooth the grade from 31 m at Z 10 toward 5.5 m at Z 164. Blend back to the original heights over the last 44 m. Leave the marsh beyond the grade unchanged. Keep the Black Gate arrival at Z 92 on the graded forecourt and Towers of the Teeth at Z 210 on the original slope. Both face the closed doors. Keep the centre clear of scree and check both arrivals for dry, gentle terrain and collision clearance.
+
+Cracked ash and gravel fade across the flats near Z 400, reaching roughly Z 550 in the centre. This surface tint leaves elevations and hydrology intact. The permanent Mordor storm uses a softened 184 m cloud transition with wind-shaped rolls reaching up to 120 m outside the rim. The ground lighting mask remains separate.
+
 ## Mount Doom camp
 
 On the same Middle-earth bake, the server and client grade a saddle around `DOOM_CAMP` at (4656, 4092) after bilinear interpolation and before saved edits. Within 23 m, keep 18% of the natural relief around 342.38 m. Fade the adjustment smoothly to zero by 48 m. This leaves the source PNG and saved coordinates unchanged. On the unedited runtime terrain, the 30 m square averages 2.15° and peaks at 5.22° using half-metre spacing and the steeper 3 m rise on each axis.

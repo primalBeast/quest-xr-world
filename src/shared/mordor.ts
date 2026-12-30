@@ -26,8 +26,7 @@ export function mordorCoverage(preset:string|undefined,x:number,z:number) {
   return f*f*(3-2*f);
 }
 
-// Positive metres inland. Terrain straddles the crest while the cloud
-// edge fades inward from it.
+// Positive metres inland. Both terrain and cloud fades straddle the crest.
 export function mordorRimDistance(x:number,z:number,rim:readonly (readonly [number,number])[]=mordorRim.cloud){
   let inside=false, distance=Infinity;
   for(let i=0;i<rim.length;i++){

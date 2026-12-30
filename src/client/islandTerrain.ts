@@ -1,3 +1,4 @@
+import { BLACK_GATE_FRONT, BLACK_GATE_X, BLACK_GATE_Z } from "../shared/blackGate.ts";
 import { beamWidth, searchOrigin, searchAxis, searchStrength } from "./baradDurLighting.ts";
 import { BARAD_DUR_X, BARAD_DUR_Z } from "../shared/baradDur.ts";
 import { night, forgeHeat, pitHeat, hearths, mouths } from "./isengardLighting.ts";
@@ -300,8 +301,45 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         float fleck=meadow(village*3.)+.6*meadow(village*17.);
         ${shire?laneSurface:""}
       }
+      float ashPlain=0.;
       ${shire?ironworksSurface:""}
       ${shire?`
+        vec2 passDelta=terrainPoint.xz-vec2(${BLACK_GATE_X}.0,${BLACK_GATE_Z}.0);
+        vec2 front=vec2(${BLACK_GATE_FRONT.x},${BLACK_GATE_FRONT.z});
+        vec2 passPoint=vec2(dot(passDelta,vec2(front.y,-front.x)),dot(passDelta,front));
+        // Keep the rear falloff tight. Let the dry apron fan out across
+        // the foreground, feathering back into the ungraded marsh flats.
+        if(abs(passPoint.x)<420. && passPoint.y> -164. && passPoint.y<570.){
+          float fringe=meadow(passPoint*.016)*38.;
+          float width=338.+62.*smoothstep(0.,210.,passPoint.y);
+          // Only a narrower tongue of dust crosses the distant flats.
+          float endZ=400.+150.*(1.-smoothstep(35.,190.,abs(passPoint.x)));
+          float fadeStart=202.+.54*(endZ-400.);
+          ashPlain=(1.-smoothstep(width-142.,width,abs(passPoint.x)+fringe))
+            *smoothstep(-164.,-86.,passPoint.y)
+            *(1.-smoothstep(fadeStart,endZ,passPoint.y+fringe));
+        }
+        if(ashPlain>0.){
+          vec2 wind=passPoint+vec2(meadow(passPoint*.12),meadow(passPoint*.087))*2.7;
+          float drift=meadow(wind*vec2(.075,.19))+.46*meadow(wind*.36);
+          float ash=.5+.43*drift+.31*meadow(wind*.028);
+          vec2 gravelUV=terrainPoint.xz*vec2(1.,-1.)/3.4;
+          float grit=texture2D(dirtColor,gravelUV).g;
+          float rock=dot(diffuseColor.rgb,vec3(.3,.5,.2));
+          vec3 dust=mix(vec3(1.,.89,.78),vec3(.97,.98,1.),ash)*(.096+.078*ash+.17*rock);
+          // Desaturate first so the thin outer dust fades to grey-brown.
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.94,.87)*rock,smoothstep(0.,.32,ashPlain));
+          // Broken contour lines in warped noise. Fade hairline cracks and
+          // pebble relief before they become subpixel in the headset.
+          if(distanceM<80.){
+            float seam=abs(meadow(wind*.34)+.12*meadow(wind*2.7));
+            float cracks=(1.-smoothstep(.003,.021,seam))*smoothstep(-.23,.17,drift);
+            float chips=smoothstep(.24,.44,meadow(passPoint*3.6)+.25*drift);
+            dust*=1.-(1.-smoothstep(12.,80.,distanceM))*(.48*cracks+.39*chips);
+            groundSlope+=ashPlain*closeUp*.55*(texture2D(dirtNormal,gravelUV).rg*2.-1.);
+          }
+          diffuseColor.rgb=mix(diffuseColor.rgb,dust*(.73+2.1*grit),ashPlain);
+        }
         vec2 spur=terrainPoint.xz-vec2(${BARAD_DUR_X}.0,${BARAD_DUR_Z}.0);
         float cinders=1.-smoothstep(140.,360.,length(spur));
         if(cinders>0.){
@@ -311,7 +349,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         }
       `:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
-      if(closeUp>0.) detail=closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
+      if(closeUp>0.) detail=(1.-ashPlain)*closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.));
       diffuseColor.rgb*=mix(.38+.36*gorge,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
     `).replace("#include <opaque_fragment>",`
       // The rebuilt cave roof lies in the lee of the west cliff, beyond

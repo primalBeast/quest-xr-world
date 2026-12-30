@@ -1,3 +1,11 @@
+## v0.6.21 — 2026-12-30
+
+- Added the Black Gate and Towers of the Teeth arrivals on the graded approach from the Dead Marshes.
+- Clad both faces of the curved wall and closed double doors in black iron with ash streaks, worn straps, rivets, bosses and downward spikes.
+- Added tapering towers with heavy buttresses and flared, spiked crowns on rocky spurs. Cool edge lighting and narrow ember slits reveal the forms at night.
+- Extended the cracked ash and gravel approach toward the marshes without changing marsh elevations. Softened the permanent Mordor storm edge with rolling cloud cover.
+- Added three levels of detail, fortress support damage, movement collision and tests for arrival safety, terrain, destruction and rendering budgets.
+
 ## v0.6.20 — 2026-12-30
 
 - Added Barad-dûr and Eye of Sauron teleport destinations on the southwest approach in Middle-earth.

@@ -1,3 +1,4 @@
+import { blackGateArrivals, blackGateWorld, onBlackGateApproach } from "./blackGate.ts";
 import { baradDurArrivals, baradDurWorld, onBaradDurApproach } from "./baradDur.ts";
 import { isengardArrivals, isengardWorld, onIsengardAvenue } from "./isengard.ts";
 import { helmsArrivals, helmsWorld } from "./helmsDeep.ts";
@@ -48,7 +49,8 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
     const arrival = world.biomeRules.preset === "middle-earth" && helmsArrivals.find(a => a.id === mark.id);
     const isengard = world.biomeRules.preset === "middle-earth" && isengardArrivals.find(a => a.id === mark.id);
     const baradDur = world.biomeRules.preset === "middle-earth" && baradDurArrivals.find(a => a.id === mark.id);
-    const look = baradDur ? baradDurWorld(baradDur.look) :
+    const gate = world.biomeRules.preset === "middle-earth" && blackGateArrivals.find(a => a.id === mark.id);
+    const look = gate ? blackGateWorld(gate.look) : baradDur ? baradDurWorld(baradDur.look) :
       isengard ? isengardWorld(isengard.look) : arrival ? helmsWorld(arrival.look) : mark.position;
     add({
       id: mark.id,
@@ -145,9 +147,11 @@ export function resolveTeleport(destination: TeleportDestination, world: Telepor
   const height = (x: number, z: number) => sampleHeight(x, z, world.biomeRules, deltas);
   const avenue = world.biomeRules.preset === "middle-earth" && isengardArrivals.some(a => a.id === destination.id);
   const approach = world.biomeRules.preset === "middle-earth" && baradDurArrivals.some(a => a.id === destination.id);
+  const gate = world.biomeRules.preset === "middle-earth" && blackGateArrivals.some(a => a.id === destination.id);
   const safe = (x: number, z: number) => {
     if (avenue && !onIsengardAvenue(x, z)) return false;
     if (approach && !onBaradDurApproach(x, z)) return false;
+    if (gate && !onBlackGateApproach(x, z)) return false;
     const y = height(x, z);
     if (!Number.isFinite(y)) return false;
     if (y < waterLevel(x, z, world.biomeRules) + DRY) return false;
