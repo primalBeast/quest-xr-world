@@ -3466,8 +3466,15 @@ function noteBugReportRequest(body: unknown) {
 
 function captureBugScreenshot(): string {
   if (!renderer.xr.isPresenting) renderer.render(scene, camera);
-  const quality = canvas.width > 1600 ? 0.55 : 0.68;
-  return canvas.toDataURL("image/jpeg", quality);
+  const width = Math.max(1, Math.min(1280, canvas.width));
+  const height = Math.max(1, Math.round(canvas.height * (width / Math.max(1, canvas.width))));
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext("2d");
+  if (!ctx) return canvas.toDataURL("image/jpeg", 0.62);
+  ctx.drawImage(canvas, 0, 0, width, height);
+  return out.toDataURL("image/jpeg", 0.62);
 }
 
 function bugPose(object: THREE.Object3D | null | undefined) {
