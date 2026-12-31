@@ -131,6 +131,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
   const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: "#c5d7e6", transparent: true, opacity: 0, depthWrite: false }));
+  rain.renderOrder=4;
   group.add(rain);
 
   const snowCount = 500;
@@ -143,6 +144,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
   const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: "#ffffff", size: 0.16, transparent: true, opacity: 0, depthWrite: false }));
+  snow.renderOrder=4;
   group.add(snow);
   scene.add(group);
 

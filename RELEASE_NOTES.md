@@ -1,3 +1,14 @@
+## v0.6.26 — 2026-12-31
+
+- VR pose now follows the headset world position through walking, short jumps, menu teleports and world changes. The local player no longer sees their own "Quest 3" presence avatar. A visitor world switch keeps reporting pose instead of leaving a stale Middle-earth spawn.
+- `report_bug` finds any session that is still streaming pose, including across server instances, and waits up to 20 seconds. `get_player_pose` includes `lastUpdated`.
+- Rebasing the floating origin after a long walk or teleport keeps the VR rig, terrain and menu together. Huge or non-finite steps are rejected and the player is snapped back to the terrain.
+- The Hobbiton bridge deck, collision and NPC path sit on the banks just above the water.
+- Wandering hobbits and Gandalf steer around benches, walls, trees and each other. Bench smokers still sit.
+- Fire, smoke, sparks, snow and glass draw after the ocean so flames stay whole against the water.
+- The Christmas Island grey alien stays visible where the Gravity Gun leaves it, including on cottage roofs. Roofs hold the alien and other dropped objects instead of dropping them through the house.
+- The grey alien roams the whole Christmas Island, including the interior and the ground between the houses, while staying on land and clear of houses, trees, fires and other obstacles.
+
 ## v0.6.25 — 2026-12-30
 
 - Added `report_bug`, `list_bug_reports`, and `get_bug_report`. A live session, including an unsigned Quest browser, returns a screenshot plus pose, weather, device, performance, UI, nearby objects, and recent console errors.

@@ -97,7 +97,7 @@ describe("bug report tools", () => {
           frameMs: 14,
           drawCalls: 120,
           triangles: 44000,
-          version: "0.6.25",
+          version: "0.6.26",
           ui: { vrMenu: { open: true, page: "main" } },
           nearby: [{ id: "hobbit-1", name: "Hobbit", kind: "npc", x: 14, y: 4, z: -8, distance: 2 }],
           console: [{ level: "warn", message: "texture retry", at: "2026-12-30T00:00:00.000Z" }],
@@ -115,7 +115,7 @@ describe("bug report tools", () => {
       expect(text.mode).toBe("vr");
       expect(text.weather).toBe("Snow flurry");
       expect(text.hasScreenshot).toBe(true);
-      expect(text.version).toBe("0.6.25");
+      expect(text.version).toBe("0.6.26");
       expect(typeof text.commit).toBe("string");
       expect(captured.result?.content?.[1]).toMatchObject({ type: "image", mimeType: "image/jpeg", data: JPEG });
 

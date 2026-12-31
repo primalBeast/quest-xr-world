@@ -36,7 +36,7 @@ export const walks:number[][][]=[
   [[0,-43],[8,-41],[14,-42],[16,-45]]
 ];
 export const footpaths=holes.map(h=>[[h.x,h.z],[h.x+3*Math.sin(h.yaw),h.z-4],[h.x,h.z-8]]);
-export function deckHeight(z:number){return 2.65-1.45*(z/8)**2;}
+export function deckHeight(z:number){return 1.28-0.08*(z/8)**2;}
 function smooth(v:number){
   v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);
 }

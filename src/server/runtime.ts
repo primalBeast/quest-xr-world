@@ -13,6 +13,9 @@ import {
   listBugReportSummaries,
   noteLiveSession,
   pendingBugRequest,
+  adoptPendingBug,
+  currentPendingBug,
+  finishPendingBug,
   rememberReports,
   reportsLoaded,
   requestBugReport,
@@ -134,7 +137,7 @@ async function loadStoredPose(): Promise<void> {
   const parsed = parseJson<StoredPose>(rows[0]?.payload);
   if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) {
     const stamped = rows[0]?.updated_at ? Date.parse(String(rows[0].updated_at)) : parsed.updatedAt;
-    storedPose = { ...parsed, worldId: POSE_KEY, updatedAt: Number.isFinite(stamped) ? stamped : parsed.updatedAt };
+    storedPose = { ...parsed, worldId: parsed.worldId && parsed.worldId !== POSE_KEY ? parsed.worldId : POSE_KEY, updatedAt: Number.isFinite(stamped) ? stamped : parsed.updatedAt };
   }
 }
 
@@ -146,14 +149,14 @@ function shouldKeepStoredPose(next: StoredPose): boolean {
 
 async function saveStoredPose(pose: StoredPose): Promise<void> {
   if (shouldKeepStoredPose(pose)) return;
-  storedPose = { ...pose, worldId: POSE_KEY };
+  storedPose = { ...pose, worldId: pose.worldId || POSE_KEY };
   if (!usingPostgres()) {
     worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("playerPose", JSON.stringify(storedPose));
     return;
   }
   await sql(
     "insert into player_pose(world_id, payload, updated_at) values ($1, $2, now()) on conflict (world_id) do update set payload = excluded.payload, updated_at = now()",
-    [POSE_KEY, JSON.stringify({ ...pose, worldId: POSE_KEY })],
+    [POSE_KEY, JSON.stringify(storedPose)],
   );
 }
 
@@ -267,6 +270,94 @@ async function listPresence(clientId: string): Promise<PresencePeer[]> {
   return [...localPresence.values()].filter((peer) => peer.clientId !== clientId && peer.worldId === worldId);
 }
 
+async function refreshLiveSessionsFromPresence(): Promise<void> {
+  await prunePresence();
+  const peers = usingPostgres()
+    ? await sql<PresencePeer>("select client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, mode, updated_at from player_presence where updated_at >= $1", [Date.now() - PRESENCE_TTL_MS])
+    : [...localPresence.values()];
+  for (const peer of peers) {
+    const clientId = "clientId" in peer ? String(peer.clientId) : String((peer as PresencePeer & { client_id?: string }).client_id ?? "");
+    if (!clientId) continue;
+    noteLiveSession({
+      sessionId: clientId,
+      clientId,
+      device: peer.device,
+      mode: peer.mode,
+      worldId: peer.worldId,
+      updatedAt: Number(peer.updatedAt),
+    });
+  }
+  if (storedPose && Date.now() - storedPose.updatedAt < POSE_LIVE_MS) {
+    noteLiveSession({
+      sessionId: "live-pose",
+      clientId: "live-pose",
+      device: storedPose.mode === "vr" ? "Quest 3" : "Desktop",
+      mode: storedPose.mode,
+      worldId: storedPose.worldId,
+      updatedAt: storedPose.updatedAt,
+    });
+  }
+}
+
+type SharedPending = { requestId: string; sessionId: string; description: string };
+
+async function saveSharedPending(request: SharedPending): Promise<void> {
+  const payload = JSON.stringify(request);
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    await sql("insert into bug_channel(id, payload, updated_at) values ('pending', $1, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()", [payload]);
+    return;
+  }
+  worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("bugPending", payload);
+}
+
+async function loadSharedPending(sessionId: string): Promise<{ requestId: string; description: string; sessionId: string } | null> {
+  let parsed: SharedPending | null = null;
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    const rows = await sql<{ payload: string }>("select payload from bug_channel where id = 'pending'");
+    parsed = parseJson<SharedPending>(rows[0]?.payload);
+  } else {
+    const row = worldDb?.prepare("select value from world_meta where key = ?").get("bugPending") as { value?: string } | undefined;
+    parsed = parseJson<SharedPending>(row?.value);
+  }
+  if (!parsed?.requestId) return null;
+  if (sessionId && parsed.sessionId !== sessionId && parsed.sessionId !== "live-pose") return null;
+  return parsed;
+}
+
+async function clearSharedPending(): Promise<void> {
+  if (usingPostgres()) {
+    await sql("delete from bug_channel where id = 'pending'");
+    return;
+  }
+  worldDb?.prepare("delete from world_meta where key = ?").run("bugPending");
+}
+
+async function saveSharedResponse(requestId: string, report: StoredBugReport): Promise<void> {
+  const payload = JSON.stringify({ requestId, report });
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    await sql("insert into bug_channel(id, payload, updated_at) values ('response', $1, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()", [payload]);
+    return;
+  }
+  worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("bugResponse", payload);
+}
+
+async function loadSharedResponse(): Promise<StoredBugReport | null> {
+  let parsed: { requestId?: string; report?: StoredBugReport } | null = null;
+  if (usingPostgres()) {
+    const rows = await sql<{ payload: string }>("select payload from bug_channel where id = 'response'").catch(() => []);
+    parsed = parseJson(rows[0]?.payload);
+  } else {
+    const row = worldDb?.prepare("select value from world_meta where key = ?").get("bugResponse") as { value?: string } | undefined;
+    parsed = parseJson(row?.value);
+  }
+  const pending = currentPendingBug();
+  if (!parsed?.report || !pending || parsed.requestId !== pending.requestId) return null;
+  return parsed.report;
+}
+
 async function loadBugReports(): Promise<void> {
   if (reportsLoaded()) return;
   await ensureStore();
@@ -303,7 +394,6 @@ async function saveBugReport(report: StoredBugReport): Promise<void> {
 function latestPose() {
   let best: ClientInfo | null = null;
   for (const client of clients.values()) {
-    if (client.worldId && client.worldId !== library.activeId) continue;
     if (!best || client.updatedAt > best.updatedAt) best = client;
   }
   if (best && (!storedPose || best.updatedAt >= storedPose.updatedAt)) return best;
@@ -312,6 +402,7 @@ function latestPose() {
     position: { x: storedPose.x, y: storedPose.y, z: storedPose.z },
     yaw: storedPose.yaw,
     forward: { x: storedPose.fx, z: storedPose.fz },
+    worldId: storedPose.worldId,
     updatedAt: storedPose.updatedAt,
   };
 }
@@ -753,7 +844,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
           const pose = latestPose();
           if (!pose) return null;
           return {
-            worldId: library.activeId,
+            worldId: ("worldId" in pose && pose.worldId && pose.worldId !== POSE_KEY ? pose.worldId : library.activeId),
             x: pose.position.x,
             y: pose.position.y,
             z: pose.position.z,
@@ -761,6 +852,8 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
             fx: pose.forward.x,
             fz: pose.forward.z,
             connected: Date.now() - pose.updatedAt < POSE_LIVE_MS,
+            lastUpdated: new Date(pose.updatedAt).toISOString(),
+            ageMs: Math.max(0, Date.now() - pose.updatedAt),
           };
         },
         spawnInFront: (args) => spawnInFront(args),
@@ -787,17 +880,38 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
         },
         reportBug: async (args) => {
           await loadBugReports();
-          return requestBugReport({
+          await refreshLiveSessionsFromPresence();
+          const pendingWrite = requestBugReport({
             description: args.description,
             sessionId: args.sessionId,
             notify: (session, request) => {
+              void saveSharedPending({ requestId: request.requestId, sessionId: session.sessionId, description: request.description });
               for (const client of clients.values()) {
-                if (client.clientId === session.sessionId || client.id === session.sessionId) {
+                if (client.clientId === session.sessionId || client.id === session.sessionId || session.sessionId === "live-pose") {
                   client.socket.send(JSON.stringify({ type: "bug-report-request", requestId: request.requestId, description: request.description }));
                 }
               }
             },
           });
+          const started = Date.now();
+          while (Date.now() - started < 20_000) {
+            const shared = await loadSharedResponse();
+            if (shared) {
+              finishPendingBug(shared);
+              await clearSharedPending();
+              return shared;
+            }
+            const settled = await Promise.race([
+              pendingWrite.then((report) => ({ report }), (error: unknown) => ({ error })),
+              new Promise<{ wait: true }>((resolve) => setTimeout(() => resolve({ wait: true }), 250)),
+            ]);
+            if ("report" in settled) {
+              await clearSharedPending();
+              return settled.report;
+            }
+            if ("error" in settled) throw settled.error;
+          }
+          return await pendingWrite;
         },
         listBugReports: () => listBugReportSummaries(),
         getBugReport: (id) => {
@@ -994,8 +1108,9 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const length = Math.hypot(fx, fz) || 1;
     const mode = body.mode === "playing" || body.mode === "vr" ? body.mode : "building";
     const updatedAt = Date.now();
+    const clientWorldId = typeof body.worldId === "string" && body.worldId ? body.worldId.slice(0, 80) : (library.activeId || POSE_KEY);
     await saveStoredPose({
-      worldId: POSE_KEY,
+      worldId: clientWorldId,
       x: position.x,
       y: position.y,
       z: position.z,
@@ -1018,7 +1133,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     if (clientId) {
       await savePresence({
         clientId,
-        worldId: library.activeId || "active",
+        worldId: clientWorldId,
         name: cleanLabel(body.name, device, 40),
         device,
         accent: accentFor(clientId, body.accent),
@@ -1034,15 +1149,20 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     } else {
       await prunePresence(updatedAt);
     }
-    json(res, 200, { ok: true, bugReport: pendingBugRequest(sessionId) });
+    json(res, 200, { ok: true, bugReport: pendingBugRequest(sessionId) ?? await loadSharedPending(sessionId) });
     return true;
   }
   if (url.pathname === "/api/bug-report" && req.method === "POST") {
     try {
       const body = JSON.parse((await readBody(req)) || "{}") as BugReportInput;
       await loadBugReports();
+      if (!pendingBugRequest(typeof body.sessionId === "string" ? body.sessionId : "") && typeof body.requestId === "string") {
+        const shared = await loadSharedPending("");
+        if (shared) adoptPendingBug({ requestId: shared.requestId, sessionId: shared.sessionId, description: shared.description });
+      }
       const report = acceptBugReport(body, { version: APP_VERSION, commit: appCommit() });
       await saveBugReport(report);
+      await saveSharedResponse(typeof body.requestId === "string" ? body.requestId : report.id, report);
       json(res, 200, { ok: true, id: report.id });
     } catch (error) {
       json(res, 400, { error: error instanceof Error ? error.message : "bug report rejected" });
@@ -1291,7 +1411,7 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
             updatedAt: info.updatedAt,
           });
           void saveStoredPose({
-            worldId: library.activeId || "starter-island",
+            worldId: info.worldId || library.activeId || "starter-island",
             x: info.position.x,
             y: info.position.y,
             z: info.position.z,

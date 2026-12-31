@@ -6,6 +6,9 @@ import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
 import { BLAST_RADIUS } from "../shared/structure.ts";
 import type { Vec3, WorldObject } from "../shared/schema.ts";
 import { Lanes, shirePhase, type ShireHobbits } from "./shireHobbits.ts";
+import { clearWalk } from "../shared/shireAvoid.ts";
+import type { Obstacle } from "../shared/alienAvoidance.ts";
+const NO_OBSTACLES:Obstacle[]=[];
 import { createGandalfRig, type GandalfVisual } from "./shireGandalfModels.ts";
 import { GandalfAnimator, type GandalfClip } from "./shireGandalfAnim.ts";
 
@@ -131,7 +134,7 @@ class Wizard {
     if(next){
       const speed=Math.min(1.38,distance(this.pos,next)/dt);
       const step={x:this.pos.x+sin*speed*dt,z:this.pos.z+cos*speed*dt};
-      if(!gandalfWalkableSegment(this.pos,step,lanes.height,lanes.span)){
+      if(!gandalfWalkableSegment(this.pos,step,lanes.height,lanes.span) || !clearWalk(this.pos.x,this.pos.z,step.x,step.z,lanes.obstacles)){
         this.phase=undefined;
         this.clip="idle";
         return 0;
@@ -183,6 +186,7 @@ export class ShireGandalf {
   readonly group=new T.Group();
   private wizard?:Wizard;
   private lanes?:Lanes;
+  private obstacles:Obstacle[]=[];
   private world?:string;
   private span=false;
   private porch=false;
@@ -225,10 +229,11 @@ export class ShireGandalf {
     if(d<BLAST_RADIUS)this.hit(r.object.id,{kind:"blast",force:82*(1-d/BLAST_RADIUS),direction});
   }
   update(dt:number,sun:number,head:T.Vector3,height:Height,_camera:T.Camera,origin:Point,
-    held:(id:string)=>boolean=()=>false,_xrRig?:T.Object3D,terrainChanged=false){
+    held:(id:string)=>boolean=()=>false,_xrRig?:T.Object3D,terrainChanged=false,obstacles:Obstacle[]=NO_OBSTACLES){
+    if(terrainChanged || obstacles!==this.obstacles)this.lanes=undefined;
+    this.obstacles=obstacles;
     const r=this.wizard;
     if(!r)return;
-    if(terrainChanged)this.lanes=undefined;
     const eye={x:head.x+origin.x-SHIRE_X,z:head.z+origin.z-SHIRE_Z};
     const grabbed=held(r.object.id);
     if(!grabbed && !r.held && Math.hypot(eye.x,eye.z)>260){r.root.visible=false;return;}
@@ -238,7 +243,7 @@ export class ShireGandalf {
     const steps=Math.ceil(dt/.1);
     dt/=steps;
     if(!this.lanes){
-      this.lanes=new Lanes(height,this.span);
+      this.lanes=new Lanes(height,this.span,obstacles);
       r.phase=undefined;
     }
     const lanes=this.lanes;

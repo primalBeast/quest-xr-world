@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.25**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.26**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.25`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.26`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.25"
+APP_VERSION = "0.6.26"
 SCHEMA_VERSION = 1
 ```
 
@@ -454,7 +454,7 @@ On preset `starter-island` only:
 - Seed missing stalls in existing Starter Island saves without moving existing objects. Each booth and its display form one movable cabin physics body with four breakable corner posts at local X ±1.46 and Z ±0.83. Retain moved positions, damage and destruction across reloads. Reset Island restores booths. No shopping or inventory system is implied.
 - Render local snow with one GPU point field of 3,400 flakes, rising to 5,200 during snow flurries and rainstorms. Vary drift with wind, wrap trajectories, soften edges, fade near the eyes and replace ordinary sky precipitation within 30 m of the village. Flakes ignore controller rays.
 - Use world-space terrain UVs and a 1,536-square single-channel bootprint mask spanning 56 m. On grounded snow within 27 m, alternate feet at 0.55 m intervals with 0.106 m lateral offsets. Skip glides, airborne segments and jumps over 1 m per frame. Within 70 m, fresh snow fills prints over about a minute and accumulates over 100 seconds, 2.5 times faster in flurries and rainstorms. Visually raise snow by up to 5.9 cm on terrain and 7.5 cm on market roofs. Preserve terrain physics and saved coordinates. Keep snow state local through chunk rebuilds and clear on reload or world change.
-- Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A builder placement stops the run. A Gravity Gun release onto terrain returns him to (6, 166.4), grounds and uprights him, and resumes the run immediately. Keep moved and destroyed states across reloads.
+- Add one movable, destructible grey alien wearing only a red Santa hat with white trim. Use textured grey skin, glossy almond eyes, long articulated limbs and a bouncing pompom. Seed the village-grey template and xmas-grey actor in new and legacy starter worlds. A saved X/Z of (6, 166.4) activates the patrol. A builder placement stops the run. A Gravity Gun release onto terrain grounds and uprights him and resumes the run immediately. The patrol uses the whole Christmas Island, interior and shore, and stays on land while avoiding houses, trees, fires and other obstacles. A release onto a roof or other raised surface leaves him visible at that height. Cottage, cabin and lodge roofs support objects and creatures dropped there. Keep moved and destroyed states across reloads.
 - Follow the shared closed Catmull-Rom route around the cottages and through the market at 3.15 m/s using Unix time. Use the moving position for blast distances. Clear procedural trees along the route, follow terrain, articulate knees and feet at 1.7 strides per second, suspend during VR manipulation and hide the running model beyond 75 m from the village centre.
 - Four stone hearths with shifting flames, glowing coals, drifting smoke and rising sparks.
 - A harnessed reindeer and two elves (Holly and Pip, carrying a lantern and a present) stand beside the original figures on the main island; copies stand by the Christmas Village tree. These three figures are building templates. Rowan, the detailed Christmas Village toymaker, joins the two elves on Christmas Island. `starlight-rowan-v2` is the same character at 7,856 near triangles and is available to Place and MCP without replacing the original `starlight-rowan`. `starlight-rowan-v3` is the ultra-low-tri version at 4,944 near triangles and 3,704 far triangles, also available to Place and MCP without replacing the earlier Rowans. `starlight-rowan-v4` is the Lite version at 3,320 near triangles and 2,296 far triangles, also available to Place and MCP without replacing the earlier Rowans. Santa Claus is a sculpted `santa_claus` character with velvet, fur, leather, spectacles, a layered beard and a toy sack. Existing `custom_composite` objects named Santa Claus keep their id, position and rotation and upgrade to `santa_claus` on load.
@@ -1251,4 +1251,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.25`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.26`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

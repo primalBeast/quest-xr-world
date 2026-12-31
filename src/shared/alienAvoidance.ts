@@ -27,6 +27,7 @@ export type AlienBody = {
     cruise: number;
     elapsed: number;
     stride: number;
+    roam?: Point;
   };
   pause: number;
   retry: number;

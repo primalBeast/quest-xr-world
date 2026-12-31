@@ -95,6 +95,12 @@ export class StackContacts {
     const prior = this.seated.get(id);
     if (prior?.lower.equals(lower.matrix) && prior.upper.equals(upper.matrix)) return true;
     if (seatOnMesh(upper, lower) === null) {
+      // A sloped roof can miss the short downward samples. Keep the object
+      // where it was released while it is still over that support.
+      supportBounds.setFromObject(lower);
+      const over = upper.position.x >= supportBounds.min.x - 0.25 && upper.position.x <= supportBounds.max.x + 0.25
+        && upper.position.z >= supportBounds.min.z - 0.25 && upper.position.z <= supportBounds.max.z + 0.25;
+      if (over && upper.position.y >= supportBounds.min.y + 0.45) return true;
       this.delete(id);
       return false;
     }

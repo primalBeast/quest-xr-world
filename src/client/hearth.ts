@@ -173,6 +173,7 @@ export function combustion() {
       }`,
   });
   const mesh = new T.Mesh(geometry, material);
+  mesh.renderOrder = 4;
   mesh.raycast = () => {};
   return mesh;
 }
@@ -199,6 +200,7 @@ function reflection() {
       toneMapped: false,
     }),
   );
+  mesh.renderOrder = 3;
   mesh.raycast = () => {};
   return mesh;
 }

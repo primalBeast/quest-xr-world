@@ -1,4 +1,5 @@
 import type { Vec3 } from "./schema.ts";
+import { CHRISTMAS_ISLAND } from "./terrain.ts";
 import { PASSAGE_MARGIN, alienPose, ensureAlienBody, overlapsObstacle, stepAlien, type AlienBody, type Obstacle } from "./alienAvoidance.ts";
 
 export const runnerId="xmas-grey";
@@ -57,6 +58,24 @@ export function livePosition(object:{id:string;templateId?:string;position:Vec3}
 type Elevation = (x:number,z:number)=>number; // metres above the local waterline
 const shore=.32;
 
+function onChristmasIsland(x:number,z:number){
+  return Math.hypot(x-CHRISTMAS_ISLAND.x,z-CHRISTMAS_ISLAND.z)<CHRISTMAS_ISLAND.radius+2;
+}
+
+// Uniform samples over the island disk, so the interior is as likely as the rim.
+function islandRoam(body:AlienBody,obstacles:Obstacle[],height:Elevation,random:()=>number){
+  for(let i=0;i<28;i++){
+    const radius=Math.sqrt(random())*(CHRISTMAS_ISLAND.radius-4);
+    const angle=random()*Math.PI*2;
+    const x=CHRISTMAS_ISLAND.x+Math.cos(angle)*radius;
+    const z=CHRISTMAS_ISLAND.z+Math.sin(angle)*radius;
+    if(height(x,z)<shore)continue;
+    if(overlapsObstacle(x,z,obstacles,body.id,PASSAGE_MARGIN))continue;
+    return {x,z};
+  }
+  return undefined;
+}
+
 // Prefer a sustained forward run with an occasional broader turn. Score
 // destinations only when starting a leg, never roll a new heading per frame.
 function destination(body:AlienBody,obstacles:Obstacle[],height:Elevation,random:()=>number){
@@ -65,6 +84,8 @@ function destination(body:AlienBody,obstacles:Obstacle[],height:Elevation,random
   const bend=(random()-.5)*1.9;
   const initial=height(body.x,body.z);
   const escaping=body.stuck>.45 || memory.elapsed>7;
+  const roam=memory.roam;
+  const before=roam?Math.hypot(roam.x-body.x,roam.z-body.z):0;
   for(let i=0;i<16;i++){
     const offset=(i%2===0?1:-1)*Math.ceil(i/2)*Math.PI/8;
     const angle=body.heading+bend+offset;
@@ -85,8 +106,9 @@ function destination(body:AlienBody,obstacles:Obstacle[],height:Elevation,random
     if(!valid)continue;
     let novelty=9;
     for(const p of memory.recent)novelty=Math.min(novelty,Math.hypot(x-p.x,z-p.z));
-    const score=novelty*.28+Math.cos(offset)*(escaping?-.6:1.6)+random()*.65
-      +Math.min(previous,2)*.22-1.6*climb/distance;
+    const toward=roam?before-Math.hypot(roam.x-x,roam.z-z):0;
+    const score=novelty*.22+Math.cos(offset)*(escaping?-.35:roam?.35:1.6)+random()*.7
+      +toward*.85-0.25*climb/distance;
     if(score>bestScore){bestScore=score;best={x,z};}
   }
   return best;
@@ -108,6 +130,12 @@ export function patrolAlien(object:{id:string;templateId?:string;position:Vec3},
   }
   const memory=body.exploration;
   memory.elapsed+=dt;
+  if(onChristmasIsland(body.x,body.z)){
+    const roam=memory.roam;
+    if(!roam || Math.hypot(roam.x-body.x,roam.z-body.z)<1.4 || body.stuck>.45 || memory.elapsed>9){
+      memory.roam=islandRoam(body,obstacles,height,random);
+    }
+  }else memory.roam=undefined;
   let goal=body.goal;
   if(!goal || Math.hypot(goal.x-body.x,goal.z-body.z)<.55 || body.stuck>.45 || memory.elapsed>7){
     goal=destination(body,obstacles,height,random);

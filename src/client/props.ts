@@ -122,6 +122,7 @@ export function createProp(
     );
     glass.position.y = 1.9;
     glass.name = "lantern-glass";
+    glass.renderOrder = 4;
     const light = new THREE.PointLight("#ffcc88", object.props.on === false ? 0 : 2.2, 16, 2);
     light.position.y = 1.9;
     light.castShadow = false;

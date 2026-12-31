@@ -258,6 +258,7 @@ let glow=0,sunAltitude=45;
 scene.add(shireBatches.group,shireLighting.group,hobbits.group,gandalf.group,orcs.group);
 const waterGroup = new THREE.Group();
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 48, 48), waterMaterial);
+ocean.renderOrder = -2;
 ocean.rotation.x = -Math.PI / 2;
 ocean.updateMatrix();
 ocean.matrixAutoUpdate = false;
@@ -376,7 +377,7 @@ function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
   mesh.userData.lane = object.templateId.startsWith("cafe-");
   if (object.templateId==="village-grey") {
-    const patrol=alienRuns(object) && object.position.y<=groundY(object.position.x,object.position.z)+.2;
+    const patrol=alienRuns(object) && object.position.y<=meshHeightAt(object.position.x,object.position.z)+.35;
     if (mesh.userData.patrol && !patrol) restGrey(mesh);
     mesh.userData.patrol=patrol;
     mesh.userData.patrolHome={...object.position};
@@ -872,6 +873,7 @@ function rebuildWater() {
   waterGroup.clear();
   if(onIsland() && inland){
     inland.position.set(-origin.x,0,-origin.z);
+    inland.renderOrder=-2;
     waterGroup.add(inland);
   }
   const allPoints: Vec3[] = [];
@@ -881,12 +883,14 @@ function rebuildWater() {
     ribbon.castShadow = false;
     ribbon.matrixAutoUpdate = false;
     ribbon.updateMatrix();
+    ribbon.renderOrder=-2;
     waterGroup.add(ribbon);
     allPoints.push(...path.points);
     if (path.basin) {
       const pond = new THREE.Mesh(new THREE.CircleGeometry(2.4 + path.points.length * 0.02, 28), streamMaterial);
       pond.rotation.x = -Math.PI / 2;
       pond.position.set(path.basin.x - origin.x, path.basin.y + 0.05, path.basin.z - origin.z);
+      pond.renderOrder=-2;
       waterGroup.add(pond);
     }
   }
@@ -1204,6 +1208,7 @@ function syncBurns(next:WorldState) {
     let burn=burns.get(o.id);
     if (!burn) {
       const flame=combustion();
+      flame.renderOrder=4;
       flame.visible=false;
       scene.add(flame);
       burn={flame,offset:new THREE.Vector3(),until,retry:0,slot:burnSlot++};
@@ -1307,7 +1312,7 @@ function tickBodies(dt: number, time: number) {
       }
     }
     const { x, y, z } = position;
-    const next = motion.step(object, meshHeightAt(x,z), waterAt(x,z), docks, dt, time, offset);
+    const next = motion.step(object, meshHeightAt(x,z), waterAt(x,z), state.objects, dt, time, offset);
     if (next === y) continue;
     position.y = next;
     const mesh = bodyMesh(id);
@@ -1523,7 +1528,13 @@ function rebuildGroundDetail(excluded: Set<string>) {
 
 function maybeShiftOrigin() {
   if (Math.hypot(player.x - origin.x, player.z - origin.z) < 256) return;
+  const previous = { ...origin };
   origin = { x: Math.round(player.x / CHUNK_SIZE) * CHUNK_SIZE, z: Math.round(player.z / CHUNK_SIZE) * CHUNK_SIZE };
+  if (renderer.xr.isPresenting) {
+    xrRig.position.x -= origin.x - previous.x;
+    xrRig.position.z -= origin.z - previous.z;
+    xrRig.updateMatrixWorld(true);
+  }
   ocean.position.set(-origin.x, state?.biomeRules.waterLevel ?? 1.6, -origin.z);
   ocean.updateMatrix();
   refreshChunks(!onIsland());
@@ -1558,7 +1569,7 @@ function meshHeightAt(x: number, z: number) {
 
 function groundY(x: number, z: number, currentY = player.y) {
   if (!state) return 0;
-  return supportHeight(x, z, currentY, meshHeightAt(x, z), waterAt(x,z), docks);
+  return supportHeight(x, z, currentY, meshHeightAt(x, z), waterAt(x,z), state.objects);
 }
 
 let playerVy = 0;
@@ -2043,7 +2054,6 @@ async function interactPlay(event: PointerEvent) {
 }
 
 function connectSocket() {
-  if (play.active) return;
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws?role=${role}&name=${encodeURIComponent(role)}`);
@@ -2053,18 +2063,18 @@ function connectSocket() {
     sendPose(true);
   };
   socket.onclose = () => {
-    if (play.active) return;
     setStatus("Polling");
     window.clearTimeout(socketRetryTimer);
     socketRetryTimer = window.setTimeout(connectSocket, socketRetryMs);
     socketRetryMs = Math.min(8000, socketRetryMs * 2);
+    sendPose(true);
   };
   socket.onerror = () => {
     setStatus("Polling");
   };
   socket.onmessage = (event) => {
-    if (play.active) return;
     const message = JSON.parse(event.data);
+    if (play.active && message.state) return;
     if (!switching && message.state && (!state || message.state.revision>=state.revision)) {
       applyState(message.state, message.waterPaths);
     }
@@ -2222,7 +2232,6 @@ function visit(destination:Destination,carry:PortalGrip[]=[]) {
     const next = await play.visit(state,destination,carry,
       preset=>api("/api/play/preset?destination="+preset));
     if (play.active) {
-      socket?.close();
       owner=false;
       role="visitor";
       document.body.classList.add("visitor");
@@ -2656,7 +2665,11 @@ async function boot() {
   bindMoveRing();
   bindInteractBar();
   const pollWorld = async () => {
-    if (switching || play.active) return;
+    if (switching) return;
+    if (play.active) {
+      sendPose(true);
+      return;
+    }
     const epoch=travelEpoch;
     try {
       let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
@@ -3179,7 +3192,8 @@ const xrSystem = createXrSystem({
   commitMove: async (id,position,q,supported=false,supportId="", speed=0) => {
     if(residentRoot(id))return;
     const landed = state?.objects.find((object) => object.id === id);
-    if (!supported && landed && state) {
+    const raised = position.y > meshHeightAt(position.x, position.z) + 0.7;
+    if (!supported && !raised && landed && state) {
       const mass = Number(landed.props.mass ?? 0);
       const mesh = objectGroup.children.find((child) => child.userData.objectId === id);
       const footprint = mesh ? contactFootprint(mesh) : Math.max(0.2, Math.min(landed.scale.x, landed.scale.z) * 0.35);
@@ -3194,10 +3208,10 @@ const xrSystem = createXrSystem({
     bottomOffsets.delete(id);
     motion.wake(id);
     if (supported && supportId) restingOn.set(id, supportId);
-    else restingOn.delete(id);
+    else if (!raised) restingOn.delete(id);
     quietArrivals.add(id);
     const held=state?.objects.find(o=>o.id===id);
-    const resume = !supported && (id === runnerId || held?.templateId==="village-grey");
+    const resume = !supported && !raised && (id === runnerId || held?.templateId==="village-grey");
     const drop = { x: position.x, y: position.y, z: position.z };
     const rotation = resume && id === runnerId ? { x: 0, y: 0, z: 0, w: 1 } : {x:q.x,y:q.y,z:q.z,w:q.w};
     if (role === "visitor") {
@@ -3210,9 +3224,9 @@ const xrSystem = createXrSystem({
       if (state?.worldId === worldId && world.worldId === worldId && world.revision >= (state?.revision ?? 0))
         applyState(world, world.waterPaths, true);
     }
-    if(supported && held?.templateId==="village-grey"){
+    if((supported || raised) && held?.templateId==="village-grey"){
       const mesh=objectGroup.children.find(c=>c.userData.objectId===id);
-      if(mesh){mesh.userData.patrol=false;dropAlienBody(id);}
+      if(mesh){mesh.userData.patrol=false;mesh.visible=true;restGrey(mesh);dropAlienBody(id);}
     }
     if (resume) {
       const runner = objectGroup.children.find((child) => child.userData.objectId === id);
@@ -3399,6 +3413,7 @@ function namePill(text: string, accent: string): THREE.Sprite {
 }
 
 function applyPeers(list: PeerPose[]) {
+  list = list.filter((peer) => peer.clientId !== presenceId);
   const seen = new Set(list.map((peer) => peer.clientId));
   for (const [id, peer] of peers) {
     if (seen.has(id)) continue;
@@ -3583,24 +3598,41 @@ async function submitBugReport() {
   }
 }
 
+function xrHeadsetWorld() {
+  const head = renderer.xr.getCamera();
+  xrRig.updateMatrixWorld(true);
+  const scene = new THREE.Vector3().copy(head.position).applyQuaternion(xrRig.quaternion).add(xrRig.position);
+  return { x: scene.x + origin.x, y: scene.y, z: scene.z + origin.z };
+}
+
 function sendPose(force = false) {
-  if (play.active) return;
   if (!force && poseTimer < 0.35) return;
   let fx = -Math.sin(player.yaw);
   let fz = -Math.cos(player.yaw);
+  let x = player.x;
+  let y = player.y;
+  let z = player.z;
   if (renderer.xr.isPresenting) {
     const xrCam = renderer.xr.getCamera();
     const forward = headsetWorldForward(xrCam.quaternion, xrRig.quaternion);
     fx = forward.x;
     fz = forward.z;
+    const head = xrHeadsetWorld();
+    if ([head.x, head.y, head.z].every(Number.isFinite) && Math.hypot(head.x - player.x, head.z - player.z) <= 2.5) {
+      x = head.x;
+      y = head.y;
+      z = head.z;
+      player.x = x;
+      player.z = z;
+    }
   }
   const length = Math.hypot(fx, fz) || 1;
   const payload = {
     type: "pose",
-    x: player.x,
-    y: player.y,
-    z: player.z,
-    position: { x: player.x, y: player.y, z: player.z },
+    x,
+    y,
+    z,
+    position: { x, y, z },
     yaw: player.yaw,
     fx: fx / length,
     fz: fz / length,
@@ -3614,25 +3646,23 @@ function sendPose(force = false) {
   };
   if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
   const now = performance.now();
-  if (now - lastPosePost >= (force ? 220 : 350)) {
+  if (force || now - lastPosePost >= 350) {
     lastPosePost = now;
-    void fetch("/api/pose", {
+    const post = () => fetch("/api/pose", {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-    }).then(async (res) => {
-      if (!play.active && res.ok) noteBugReportRequest(await res.json().catch(() => null));
-      if (play.active || res.status !== 401) return;
+    });
+    void post().then(async (res) => {
+      if (res.ok) noteBugReportRequest(await res.json().catch(() => null));
+      if (res.status !== 401) return;
       await fetch("/api/session", { credentials: "include" });
-      const retry = await fetch("/api/pose", {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const retry = await post();
       if (retry.ok) noteBugReportRequest(await retry.json().catch(() => null));
-    }).catch(() => undefined);
+    }).catch(() => {
+      window.setTimeout(() => sendPose(true), 600);
+    });
   }
   poseTimer = 0;
 }
@@ -3825,6 +3855,8 @@ renderer.setAnimationLoop((time) => {
       runner.visible=winterDistance<75;
       const saved=state.objects.find((object)=>object.id===runnerId);
       if (runner.visible && saved) driveAlien(runner, saved, patrolSeconds, dt);
+    } else if (runner && !xrSystem.manipulating(runnerId)) {
+      runner.visible=true;
     } else if (xrSystem.manipulating(runnerId)) dropAlienBody(runnerId);
     const flurry=atmosphere.weather==="snow_flurry" || atmosphere.weather==="rainstorm";
     if (winterDistance<70) powder.advance(dt,flurry);
@@ -3843,7 +3875,11 @@ renderer.setAnimationLoop((time) => {
     const seconds=patrolSeconds;
     for (const child of objectGroup.children) {
       const id=String(child.userData.objectId ?? "");
-      if (!child.userData.patrol || id===runnerId) continue;
+      if (id===runnerId) continue;
+      if (!child.userData.patrol) {
+        if (child.userData.patrolHome) child.visible=true;
+        continue;
+      }
       if (xrSystem.manipulating(id)) { dropAlienBody(id); continue; }
       const homeAt=child.userData.patrolHome as {x:number;y?:number;z:number} | undefined;
       if (!homeAt) continue;
@@ -3901,10 +3937,11 @@ renderer.setAnimationLoop((time) => {
   tickTransporters(performance.now(), scene);
   updateViewPose();
   const residentEye=renderer.xr.isPresenting?lampPosition:avatarHead.set(player.x-origin.x,player.y+1.62,player.z-origin.z);
+  refreshStaticObstacles();
   hobbits.update(dt,sunAltitude,residentEye,residentGround,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
-    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig,terrainChanged);
+    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig,terrainChanged,staticObstacles);
   gandalf.update(elapsed,sunAltitude,residentEye,residentGround,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
-    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig,terrainChanged);
+    origin,id=>id===heldId || xrSystem.manipulating(id),xrRig,terrainChanged,staticObstacles);
   orcs.update(dt,sunAltitude,residentEye,residentGround,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
     origin,id=>id===heldId || xrSystem.manipulating(id),xrRig);
   shireLighting.update(objectGroup.children,lampPosition,lampDirection,clock,glow,origin,meshHeightAt,terrainChanged);

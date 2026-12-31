@@ -110,6 +110,7 @@ export function snowfall() {
       }`
   });
   const points=new T.Points(geometry,material);
+  points.renderOrder=4;
   points.frustumCulled=false;
   points.raycast=()=>{};
   return points;

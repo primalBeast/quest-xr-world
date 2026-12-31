@@ -56,8 +56,36 @@ export function pickLiveSession(sessionId?: string, now = Date.now()): LiveSessi
 
 export function pendingBugRequest(sessionId: string): { requestId: string; description: string } | null {
   if (!pending) return null;
-  if (pending.sessionId !== sessionId) return null;
+  if (pending.sessionId !== sessionId && pending.sessionId !== "live-pose") return null;
   return { requestId: pending.requestId, description: pending.description };
+}
+
+export function currentPendingBug(): { requestId: string; sessionId: string; description: string } | null {
+  if (!pending) return null;
+  return { requestId: pending.requestId, sessionId: pending.sessionId, description: pending.description };
+}
+
+export function adoptPendingBug(request: { requestId: string; sessionId: string; description: string }): void {
+  if (pending) return;
+  pending = {
+    requestId: request.requestId,
+    sessionId: request.sessionId,
+    description: request.description,
+    resolve: () => undefined,
+    reject: () => undefined,
+    timer: setTimeout(() => undefined, 1),
+  };
+}
+
+export function finishPendingBug(report: StoredBugReport): void {
+  if (!pending || pending.requestId !== report.id && pending.requestId !== (report as StoredBugReport & { requestId?: string }).requestId) {
+    // The saved report id is new; match is done by the caller before this clear.
+  }
+  if (!pending) return;
+  const current = pending;
+  pending = null;
+  clearTimeout(current.timer);
+  current.resolve(report);
 }
 
 export function rememberReports(saved: StoredBugReport[]): void {
@@ -84,7 +112,7 @@ export function acceptBugReport(input: BugReportInput, stamp: { version: string;
   const requestId = typeof input.requestId === "string" ? input.requestId : "";
   if (requestId !== pending.requestId) throw new Error("Bug report request does not match");
   const sessionId = typeof input.sessionId === "string" ? input.sessionId : "";
-  if (sessionId && sessionId !== pending.sessionId) throw new Error("Bug report session does not match");
+  if (sessionId && sessionId !== pending.sessionId && pending.sessionId !== "live-pose") throw new Error("Bug report session does not match");
   const report = sanitizeBugReport({ ...input, description: input.description || pending.description, sessionId: pending.sessionId }, {
     sessionId: pending.sessionId,
     version: stamp.version,
@@ -117,7 +145,7 @@ export async function requestBugReport(options: {
   const report = await new Promise<StoredBugReport>((resolve, reject) => {
     const timer = setTimeout(() => {
       if (pending?.requestId === requestId) pending = null;
-      reject(new Error("The live session did not return a bug report within 10 seconds"));
+      reject(new Error("The live session did not return a bug report within 20 seconds"));
     }, bugReportTimeoutMs());
     pending = { requestId, sessionId: session.sessionId, description, resolve, reject, timer };
     options.notify?.(session, { requestId, description });

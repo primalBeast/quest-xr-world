@@ -8,6 +8,7 @@ import { dikeRelief, helmsDeck } from "./helmsDeep.ts";
 import { fortressSite } from "./fortress.ts";
 import { BRIDGE, deckHeight } from "./shire.ts";
 import { scaledMass } from "./physics.ts";
+import { roofHeight } from "./roofSupport.ts";
 import type { WorldObject } from "./schema.ts";
 
 export const WADE_DEPTH = 0.9144;
@@ -75,6 +76,8 @@ export function supportHeight(
       if(Math.abs(u)<=2 && Math.abs(v)<=8 && feetY>=deck-STEP_UP) support=Math.max(support,deck);
       continue;
     }
+    const roof = roofHeight(object, x, z);
+    if (roof !== undefined && feetY >= roof - STEP_UP) support = Math.max(support, roof);
     if (!onDock(object, x, z)) continue;
     const top = dockDeckTop(object);
     if (feetY >= top - STEP_UP) support = Math.max(support, top);

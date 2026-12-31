@@ -12,6 +12,7 @@ import { seatOnMesh } from "./contact.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
+import { stableWorldStep } from "../shared/xrPose.ts";
 import { APP_VERSION } from "../shared/version.ts";
 import { slotLabel, slotSave } from "./saves.ts";
 import { terrainAim, toolHint } from "./toolHints.ts";
@@ -1140,7 +1141,15 @@ export function createXrSystem(ctx: XrContext) {
 
   function headsetLocal() {
     const cam = ctx.renderer.xr.getCamera();
+    // The XR camera pose is in reference space. The rig carries that space into the scene.
     return { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+  }
+
+  function headsetWorld() {
+    const head = headsetLocal();
+    const scene = new THREE.Vector3(head.x, head.y, head.z);
+    ctx.xrRig.localToWorld(scene);
+    return scene;
   }
 
   function headForward() {
@@ -1463,13 +1472,22 @@ export function createXrSystem(ctx: XrContext) {
 
     const origin = ctx.getOrigin();
     ctx.xrRig.updateMatrixWorld(true);
-    const head = headsetLocal();
-    scratchFoot.set(head.x, 0, head.z);
-    ctx.xrRig.localToWorld(scratchFoot);
-    const foot = scratchFoot;
-    const worldX = foot.x + origin.x;
-    const worldZ = foot.z + origin.z;
+    const foot = headsetWorld();
+    const previous = ctx.getPlayer();
+    const stepped = stableWorldStep(previous, { x: foot.x + origin.x, y: previous.y, z: foot.z + origin.z });
+    if (stepped.rejected) {
+      const head = headsetLocal();
+      const back = teleportRigXZ(previous.x - origin.x, previous.z - origin.z, head.x, head.z, ctx.xrRig.rotation.y);
+      ctx.xrRig.position.x = back.x;
+      ctx.xrRig.position.z = back.z;
+    }
+    const worldX = stepped.rejected ? previous.x : stepped.x;
+    const worldZ = stepped.rejected ? previous.z : stepped.z;
     const ground = ctx.groundY(worldX, worldZ);
+    if (!Number.isFinite(ground)) {
+      ctx.setPlayer({ x: previous.x, z: previous.z, y: previous.y });
+      return;
+    }
     const desktopLift = ctx.camera.position.y > 3 ? ctx.camera.position.y : 0;
     const feet = ctx.getPlayer().y;
     if (feet > ground + 0.03 && jumpOffset === 0) {

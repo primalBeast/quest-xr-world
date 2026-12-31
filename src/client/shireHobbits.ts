@@ -1,5 +1,7 @@
 import * as T from "three";
 import { bag, bridge, deckHeight, footpaths, holes, homeWidth, inn, mill, SHIRE_X, SHIRE_Z, STREAM_Z, walks } from "../shared/shire.ts";
+import { clearWalk } from "../shared/shireAvoid.ts";
+import type { Obstacle } from "../shared/alienAvoidance.ts";
 import { dry, drySegment, onDeck, type Height, type Point } from "../shared/shireFooting.ts";
 import { courtyard, daytimeSpot, HOBBIT_TEMPLATE_ID, SHIRE_HOBBITS, type HobbitProfile, type HobbitProp } from "../shared/shireHobbits.ts";
 import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
@@ -10,6 +12,7 @@ import { createHobbitRig, type HobbitVisual } from "./shireHobbitModels.ts";
 
 type Node=Point & {links:Set<Node>};
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
+const NO_OBSTACLES:Obstacle[]=[];
 const {clamp,damp,smoothstep}=T.MathUtils;
 const doors=[bag,...holes,inn,mill].map(h=>({
   id:h.id,x:h.x,z:h.z+(h===inn?4.1:h===mill?4.6:-.65)
@@ -34,7 +37,7 @@ const owls=[6,9,14,22];
 // Preserve the exact knots where lanes meet, sampling the same curves as laneMask.
 export class Lanes {
   nodes=new Map<string,Node>();
-  constructor(readonly height:Height,readonly span:boolean){
+  constructor(readonly height:Height,readonly span:boolean,readonly obstacles:Obstacle[]=[]){
     const trace=(line:number[][])=>{
       const [x,z]=line.at(-1)!;
       // A doorstep may end between knots. Find its lane before adding the spur.
@@ -182,6 +185,7 @@ class Resident {
   lift=0;
   seated=false;
   bench=false;
+  get seatIgnore(){return this.seated || this.activity==="seat" ? daytimeSpot(this.profile).seatId ?? "" : "";}
   visitor?:Point;
   wave=0;
   cooldown=0;
@@ -334,7 +338,7 @@ class Resident {
       const x=this.pos.x+speed*dt*Math.sin(yaw),z=this.pos.z+speed*dt*Math.cos(yaw);
       // A frame advances at most 11.2 cm. Recheck the actual step in case
       // terrain changed underneath a previously approved route.
-      if(!dry(x,z,lanes.height,lanes.span)){
+      if(!dry(x,z,lanes.height,lanes.span) || !clearWalk(this.pos.x,this.pos.z,x,z,lanes.obstacles,this.seatIgnore)){
         this.phase=undefined;
         this.clip="idle";
         return 0;
@@ -410,6 +414,7 @@ export class ShireHobbits {
   private matrix=new T.Matrix4();
   private bounds=new T.Sphere(new T.Vector3(),1.4);
   private lanes?:Lanes;
+  private obstacles:Obstacle[]=[];
   private span=false;
   private porch=false;
   private world?:string;
@@ -482,8 +487,9 @@ export class ShireHobbits {
   }
 
   update(dt:number,sunAltitude:number,head:T.Vector3,height:(x:number,z:number)=>number,
-    camera:T.Camera,origin:Point,held:(id:string)=>boolean=()=>false,xrRig?:T.Object3D,terrainChanged=false){
-    if(terrainChanged)this.lanes=undefined;
+    camera:T.Camera,origin:Point,held:(id:string)=>boolean=()=>false,xrRig?:T.Object3D,terrainChanged=false,obstacles:Obstacle[]=NO_OBSTACLES){
+    if(terrainChanged || obstacles!==this.obstacles)this.lanes=undefined;
+    this.obstacles=obstacles;
     if(!this.list.length)return;
     const eye={x:head.x+origin.x-SHIRE_X,z:head.z+origin.z-SHIRE_Z};
     const phase=shirePhase(sunAltitude);
@@ -532,7 +538,7 @@ export class ShireHobbits {
       r.active=d<=120 && Math.hypot(d,head.y-(r.phase?root.position.y:r.object.position.y))<=120;
       if(!r.active){root.visible=false;r.endChat();continue;}
       if(!this.lanes){
-        this.lanes=new Lanes(height,this.span);
+        this.lanes=new Lanes(height,this.span,this.obstacles);
         for(const other of this.list)other.phase=undefined;
       }
       if(!this.lanes.nodes.size){root.visible=false;continue;}
