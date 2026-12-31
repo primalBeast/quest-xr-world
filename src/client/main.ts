@@ -122,7 +122,7 @@ const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: !mobile,
   alpha: false,
-  preserveDrawingBuffer: false,
+  preserveDrawingBuffer: true,
   powerPreference: "high-performance",
 });
 const desktopPixelRatio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75);
@@ -3464,42 +3464,10 @@ function noteBugReportRequest(body: unknown) {
   pendingBugReport = { requestId: request.requestId, description: typeof request.description === "string" ? request.description : "" };
 }
 
-function scaledJpeg(source: CanvasImageSource, sourceWidth: number, sourceHeight: number): string {
-  const width = Math.max(1, Math.min(1280, Math.round(sourceWidth) || 1280));
-  const height = Math.max(1, Math.round((sourceHeight || 720) * (width / Math.max(1, sourceWidth || width))));
-  const out = document.createElement("canvas");
-  out.width = width;
-  out.height = height;
-  out.getContext("2d")?.drawImage(source, 0, 0, width, height);
-  return out.toDataURL("image/jpeg", 0.72);
-}
-
 function captureBugScreenshot(): string {
-  if (!renderer.xr.isPresenting) return scaledJpeg(canvas, canvas.width, canvas.height);
-  const xrCam = renderer.xr.getCamera();
-  const eye = xrCam.cameras[0] ?? xrCam;
-  const width = 1280;
-  const height = 720;
-  const target = new THREE.WebGLRenderTarget(width, height);
-  const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(target);
-  renderer.render(scene, eye);
-  const pixels = new Uint8Array(width * height * 4);
-  renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
-  renderer.setRenderTarget(previous);
-  target.dispose();
-  const copy = document.createElement("canvas");
-  copy.width = width;
-  copy.height = height;
-  const ctx = copy.getContext("2d");
-  if (!ctx) return scaledJpeg(canvas, canvas.width, canvas.height);
-  const image = ctx.createImageData(width, height);
-  for (let y = 0; y < height; y += 1) {
-    const src = (height - 1 - y) * width * 4;
-    image.data.set(pixels.subarray(src, src + width * 4), y * width * 4);
-  }
-  ctx.putImageData(image, 0, 0);
-  return copy.toDataURL("image/jpeg", 0.72);
+  if (!renderer.xr.isPresenting) renderer.render(scene, camera);
+  const quality = canvas.width > 1600 ? 0.55 : 0.68;
+  return canvas.toDataURL("image/jpeg", quality);
 }
 
 function bugPose(object: THREE.Object3D | null | undefined) {
@@ -3561,6 +3529,8 @@ async function submitBugReport() {
     const left = xrSystem.controllers.find((item) => item.handedness === "left");
     const right = xrSystem.controllers.find((item) => item.handedness === "right");
     const snap = atmosphereSnapshot(atmosphere);
+    const nearby = nearbyBugEntities();
+    const imageDataUrl = captureBugScreenshot();
     const report = {
       requestId: request.requestId,
       sessionId: presenceId,
@@ -3588,9 +3558,9 @@ async function submitBugReport() {
       triangles: renderer.info.render.triangles,
       version: APP_VERSION,
       ui: bugUiState(),
-      nearby: nearbyBugEntities(),
+      nearby,
       console: bugConsole.slice(-BUG_CONSOLE_LIMIT),
-      imageDataUrl: captureBugScreenshot(),
+      imageDataUrl,
       capturedAt: new Date().toISOString(),
     };
     await fetch("/api/bug-report", {
