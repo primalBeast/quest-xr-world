@@ -146,7 +146,7 @@ Destroyed models shed their own parts or surface fragments. They spin, fall and 
 
 - Click the gold clock or blue cloud above the scene to randomize game time or weather independently. In VR, open **Y** and select either title-bar icon or its value with the right trigger. The menu stays open. These changes affect your current session. The day cycle and natural weather changes continue.
 - Look for occasional blue-white forks that flicker in time with the sky during rain. Storms produce brighter, more frequent strikes than light showers.
-- Desktop: WASD move, drag to look, wheel to change third-person distance
+- Desktop: WASD move, up and down arrows walk, left and right arrows turn, drag to look, wheel to change third-person distance
 - Building Mode: jump map click to teleport, tools for place / sculpt / paint / water / point-and-speak
 - Quest 3: Enter VR or MR Passthrough from the top bar
 - Quest 3 left thumbstick: smooth move along headset facing

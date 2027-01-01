@@ -16,6 +16,7 @@ import { BRIDGE, SHIRE_X, SHIRE_Z, seatShireBridge, shireArrival, sceneryKind } 
 import { headsetSpectatorCamera, spectatorJpeg } from "./spectatorShot.ts";
 import { startWatchMode, tickWatch, watchSession } from "./watch.ts";
 import { headsetWorldLook } from "../shared/xrControls.ts";
+import { applyDesktopTurn, desktopKeyAxes, dragLook, selectionCapturesDrag } from "../shared/desktopControls.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { island } from "../shared/heightmap.ts";
 import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
@@ -2999,6 +3000,7 @@ function bindUi() {
     }
     dragging = true;
     lastPointer = { x: event.clientX, y: event.clientY };
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* Look still follows the drag if capture is unavailable. */ }
     const physicsClick = mode === "playing" || interact === "blast" || interact === "slash" || interact === "heat" || interact === "grab" || interact === "throw";
     if (physicsClick && await handlePhysicsClick(event.clientX, event.clientY)) return;
     if (mode === "playing") await interactPlay(event);
@@ -3019,8 +3021,10 @@ function bindUi() {
     const dx = event.clientX - lastPointer.x;
     const dy = event.clientY - lastPointer.y;
     lastPointer = { x: event.clientX, y: event.clientY };
-    if (mode === "building" && selectedId && tool === "select" && event.buttons === 1 && !event.altKey) {
-      const object = state?.objects.find((item) => item.id === selectedId);
+    const selected = selectedId ? state?.objects.find((item) => item.id === selectedId) : undefined;
+    const movable = Boolean(selected && state?.templates.find((item) => item.id === selected.templateId)?.movable);
+    if (selectionCapturesDrag({ mode, tool, selectedId, movable, buttons: event.buttons, altKey: event.altKey })) {
+      const object = selected;
       if (object) {
         const next = {
           x: object.position.x + dx * 0.03,
@@ -3036,10 +3040,13 @@ function bindUi() {
       }
       return;
     }
-    player.yaw -= dx * 0.005;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.005, -1.2, 1.2);
+    const next = dragLook(player, dx, dy);
+    player.yaw = next.yaw;
+    player.pitch = next.pitch;
   });
-  canvas.addEventListener("pointerup", () => { dragging = false; });
+  const endDrag = () => { dragging = false; };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("wheel", (event) => {
     if (rig.mode === "third") {
       rig.distance = THREE.MathUtils.clamp(rig.distance + event.deltaY * 0.01, 1.5, 12);
@@ -3073,14 +3080,12 @@ function tickMove(dt: number) {
   }
   const wading = Boolean(state && player.y < waterAt(player.x,player.z) - 0.05);
   const speed = (loco === "fly" || mode === "building" ? 10 : 6) * dt * (wading ? 0.48 : 1);
-  let forward = 0;
-  let strafe = 0;
-  if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
-  if (keys.has("KeyS") || keys.has("ArrowDown")) forward -= 1;
-  if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
-  if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
+  const axes = desktopKeyAxes(keys, renderer.xr.isPresenting);
+  let forward = axes.forward;
+  let strafe = axes.strafe;
   forward += -stick.y;
   strafe += stick.x;
+  if (axes.turn) player.yaw = applyDesktopTurn(player.yaw, axes.turn, dt);
   if (keys.has("KeyQ")) player.yaw += (turnMode === "snap" ? 0 : 1.6) * dt;
   if (keys.has("KeyE")) player.yaw -= (turnMode === "snap" ? 0 : 1.6) * dt;
   if (forward || strafe) {
@@ -3101,6 +3106,9 @@ function tickMove(dt: number) {
 }
 
 addEventListener("keydown", (event) => {
+  if (event.code.startsWith("Arrow") && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement) && !(event.target instanceof HTMLSelectElement)) {
+    event.preventDefault();
+  }
   keys.add(event.code);
   if (event.code === "KeyQ" && turnMode === "snap") player.yaw += Math.PI / 6;
   if (event.code === "KeyE" && turnMode === "snap") player.yaw -= Math.PI / 6;

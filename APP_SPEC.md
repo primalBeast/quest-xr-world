@@ -805,8 +805,8 @@ Default right B applies a destructive impulse to the aimed object.
 
 ### Desktop and mobile controls
 
-- WASD / arrows move. Speed `10 * dt` in building or fly, otherwise `6 * dt`.
-- Drag to look. Q/E turn: smooth `1.6 * dt` rad/s, or snap 30 degrees.
+- WASD moves. Up and down arrows keep the same forward and back walk. Left and right arrows turn yaw at `1.6 * dt` rad/s on desktop and do not strafe. A/D still strafe. Speed `10 * dt` in building or fly, otherwise `6 * dt`.
+- Drag to look, including inside enclosed places such as Shelob's Lair. A building-mode select drag moves only a movable selection; fixed landmarks stay put and the drag turns the view. Q/E turn: smooth `1.6 * dt` rad/s, or snap 30 degrees.
 - Double-click, or double-tap within 320 ms and 28 px, glides to the ground hit over 300 ms and shows a ground ripple.
 - Virtual move ring feeds the same stick used for walking.
 - Space / Shift fly vertically in building fly mode.
