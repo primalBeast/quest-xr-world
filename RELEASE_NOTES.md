@@ -1,3 +1,8 @@
+## v0.6.35 — 2027-01-01
+
+- Added **Fangorn Forest** and **Treebeard** to Middle-earth Teleport. Winding trails lead from the Entwash and the western edge through ancient trees, hanging lichen and moss-covered roots to a clearing and the animated Ent.
+- Gave Treebeard a larger, deeply furrowed face, uneven moss and lichen tufts and knotted bark ridges. Curled brown and olive leaves gather in drifts along the trail. Low leaf clusters frame the darker brown-green Entwash alongside shrubs and softer shafts of light.
+
 ## v0.6.34 — 2027-01-01
 
 - Added **Weathertop (Amon Sûl)** to Middle-earth with a pale winding ascent through olive grass and fractured rock, worn stairs, an open southern entrance flanked by broken ashlar walls and fallen blocks, destructible piers, partly buried flagstones, a scorched hearth and a north-facing Teleport arrival.

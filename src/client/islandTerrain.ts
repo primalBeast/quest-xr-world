@@ -1,3 +1,5 @@
+import { forestCover, trailDistance, woodland } from "../shared/fangorn.ts";
+import { forestMist, forestSurface } from "./fangornMaterials.ts";
 import { summit } from "../shared/weathertop.ts";
 import { moorSurface } from "./weathertopMaterials.ts";
 import { MINAS_TIRITH_X, MINAS_TIRITH_Z } from "../shared/minasTirith.ts";
@@ -89,6 +91,7 @@ export class IslandTerrain {
       const count=attr==="uv"?2:3;
       geo.setAttribute(attr,new T.BufferAttribute(new Float32Array((segments+1)**2*count),count).setUsage(T.DynamicDrawUsage));
     }
+    geo.setAttribute("wood",new T.BufferAttribute(new Float32Array((segments+1)**2*3),3));
     geo.setAttribute("ash",new T.BufferAttribute(new Uint8Array((segments+1)**2),1,true));
     geo.setAttribute("paint",new T.BufferAttribute(new Uint8Array((segments+1)**2*4),4,true));
     geo.setIndex(new T.BufferAttribute(new Uint16Array(patterns[0].length),1));
@@ -98,6 +101,7 @@ export class IslandTerrain {
     return mesh;
   }
   update(px:number,pz:number,deltas:Map<string,TerrainChunkDelta>,dirty=false){
+    forestMist.value=this.grid.shire?forestCover(px,pz):0;
     if(this.grid.shire && (this.valley || Math.hypot(px-RIVENDELL_X,pz-RIVENDELL_Z)<rivendellRanges[2])){
       if(!this.valley){
         this.valley=rivendellLandscape(this.grid);
@@ -153,12 +157,14 @@ export class IslandTerrain {
         n.z+=sampleDeltaHeight(deltas,x,z-.5)-sampleDeltaHeight(deltas,x,z+.5);
         n.normalize();
       }
+      const cover=grid.shire?forestCover(x,z):0;
+      g.attributes.wood.setXYZ(i,cover,cover?Math.min(6,trailDistance(x,z)):6,cover && t.size<=96?woodland().shade(x,z):0);
       ash.setX(i,mordorCoverage("middle-earth",x,z));
       position.setXYZ(i,x,y+(edited?sampleDeltaHeight(deltas,x,z):0),z);
       normal.setXYZ(i,n.x,n.y,n.z);
       uv.setXY(i,.5+x/grid.size*dx,.5+z/grid.size*dz);
     }
-    ash.needsUpdate=paint.needsUpdate=position.needsUpdate=normal.needsUpdate=uv.needsUpdate=true;
+    g.attributes.wood.needsUpdate=ash.needsUpdate=paint.needsUpdate=position.needsUpdate=normal.needsUpdate=uv.needsUpdate=true;
     g.computeBoundingBox();g.computeBoundingSphere();
     return edited;
   }
@@ -237,10 +243,12 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
     });
     if(!mat.map)return; // wireframe
     shader.uniforms.groundFlash=groundFlash;
-    if(shire)Object.assign(shader.uniforms,{searchOrigin,searchAxis,searchStrength});
+    if(shire)Object.assign(shader.uniforms,{forestMist,searchOrigin,searchAxis,searchStrength});
     shader.vertexShader=`
+      attribute vec3 wood;
       attribute float ash;
       attribute vec4 paint;
+      varying vec3 woodland;
       varying vec4 painted;
       varying vec3 terrainPoint;
       varying float strikeLight, ashCoverage;
@@ -249,6 +257,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
     `+shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       terrainPoint=position;
+      woodland=wood;
       painted=paint;
       vec2 delta=(position.xz-groundFlash.xy)/1580.;
       ashCoverage=ash;
@@ -265,11 +274,12 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
     Object.assign(shader.uniforms,{lanes:{value:lanes},cliff:{value:cliff},baked:{value:baked},occlusion:{value:ao},metres:{value:size}});
     shader.fragmentShader=`
       varying vec3 terrainPoint;
+      varying vec3 woodland;
       varying vec4 painted;
       varying float strikeLight, ashCoverage;
       uniform sampler2D lanes,baked,occlusion,cliff;
       uniform float metres;
-      ${shire?"varying float searchHeat; uniform float night,forgeHeat,pitHeat; uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
+      ${shire?"varying float searchHeat; uniform float forestMist,night,forgeHeat,pitHeat; uniform sampler2D grassColor,grassNormal,grassRough,dirtColor,dirtNormal,dirtRough;":""}
       float meadow(vec2 p){
         vec2 f=fract(p);f=f*f*(3.-2.*f);
         vec2 cell=floor(p);
@@ -397,6 +407,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
           diffuseColor.rgb=mix(diffuseColor.rgb,ashSoil,cinders);
         }
       `:""}
+      ${shire?forestSurface:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0. || midDetail>0.) detail=(1.-ashPlain)*(closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.))+midDetail*(.7*grain(terrainPoint.xz*.55)+.35*grain(terrainPoint.xz*2.4)));
       diffuseColor.rgb*=mix(.38+.36*gorge,1.,texture2D(occlusion,vMapUv).r)*(1.+.24*detail);
@@ -408,6 +419,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       vec3 shade=reflectedLight.indirectDiffuse;
       outgoingLight=mix(outgoingLight,shade/(1.+15.*shade),roofShade);
       ${shire?"outgoingLight+=yardLight+searchHeat*vec3(.22,.054,.006);":""}
+      ${shire?"outgoingLight+=diffuseColor.rgb*woodland.x*.19*(1.-night); outgoingLight=mix(outgoingLight,vec3(.097,.116,.092)*(1.-.86*night),forestMist*woodland.x*.83*smoothstep(12.,83.,distanceM));":""}
       outgoingLight+=strikeLight*vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
       #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`

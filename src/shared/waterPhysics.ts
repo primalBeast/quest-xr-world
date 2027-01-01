@@ -1,3 +1,4 @@
+import { fangornBlocked, fangornSite } from "./fangorn.ts";
 import { weathertopSite, weathertopDeck, weathertopBlocked } from "./weathertop.ts";
 import { breeSite, breeDeck, breeBlocked } from "./bree.ts";
 import { ereborSite, ereborDeck, ereborBlocked } from "./erebor.ts";
@@ -57,6 +58,7 @@ export function supportHeight(
       const u=((x-p.x)*c-(z-p.z)*sin)/s.x;
       const v=((z-p.z)*c+(x-p.x)*sin)/s.z;
       if(site){
+        if(fangornSite(site.id))continue;
         const localX=u+site.x,localZ=v+site.z;
         if(site.id==="helms-dike"){
           if(dikeRelief(localX,localZ)>0)
@@ -191,10 +193,12 @@ export function blockedAtFortress(x:number,y:number,z:number,objects:readonly Wo
     const mountain=ereborSite(o.templateId);
     const bree=breeSite(o.templateId);
     const ruins=weathertopSite(o.templateId);
-    if((!ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
+    const forest=fangornSite(o.templateId);
+    if((!forest && !ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
     const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
     const u=((x-p.x)*c-(z-p.z)*a)/s.x,v=((z-p.z)*c+(x-p.x)*a)/s.z,h=(y-p.y)/s.y;
-    if(ruins ? weathertopBlocked(u,h,v,Number(o.props.brokenPosts??0))
+    if(forest ? fangornBlocked(forest.id,u,h,v)
+      : ruins ? weathertopBlocked(u,h,v,Number(o.props.brokenPosts??0))
       : bree ? breeBlocked(bree.id,u,h,v,Number(o.props.brokenPosts??0))
       : mountain ? ereborBlocked(mountain.id,u,h,v,Number(o.props.brokenPosts??0))
       : city ? minasTirithBlocked(city.id,u+city.x,h,v+city.z,Number(o.props.brokenPosts??0))

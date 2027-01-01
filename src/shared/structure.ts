@@ -1,3 +1,4 @@
+import { fangornSite } from "./fangorn.ts";
 import { weathertopPosts, weathertopSite } from "./weathertop.ts";
 import { breePosts, breeSite } from "./bree.ts";
 import { ereborPosts, ereborSite } from "./erebor.ts";
@@ -14,7 +15,7 @@ import type { Vec3, WorldObject } from "./schema.ts";
 
 export const BLAST_RADIUS = 4;
 export const cottageYaw = [0.4,-0.5,2.4,-2.5,0.1];
-export const framed = (o: WorldObject) => !!fortressSite(o.templateId) || isShireBuilding(o.templateId) || o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
+export const framed = (o: WorldObject) => (!!fortressSite(o.templateId) && !fangornSite(o.templateId)) || isShireBuilding(o.templateId) || o.templateId === "cabin" || o.templateId === "dock" || /^(lodge|booth)-/.test(o.templateId);
 
 export function posts(dock: boolean, village: boolean, stall=false) {
   const x = stall ? 1.46 : dock ? 1 : village ? 2.1 : 2.3;
@@ -41,6 +42,7 @@ function frameDistances(o:WorldObject,point:Vec3) {
   const x = u*Math.cos(yaw)-v*Math.sin(yaw);
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   const supports:(Vec3 & {height:number;width?:number;depth?:number})[]=
+    fangornSite(o.templateId) ? [] :
     weathertopSite(o.templateId) ? weathertopPosts() :
     breeSite(o.templateId) ? breePosts(o.templateId) :
     ereborSite(o.templateId) ? ereborPosts(o.templateId) :

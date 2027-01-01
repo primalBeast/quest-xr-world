@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.34**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.35**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.34`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.35`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.34"
+APP_VERSION = "0.6.35"
 SCHEMA_VERSION = 1
 ```
 
@@ -284,6 +284,14 @@ Build weathered ivory ashlar walls with battered buttresses, crenellations, arca
 Install the lower three tiers, upper three tiers with prow, and Citadel as separate fixed fortress objects with six, six and four supports respectively. Add the three templates and two landmarks once, respecting removals, portal transfers and saved coordinates. Confirm rotated strikes, individual post visibility across detail changes and independent collapse on the third support loss. Verify dry, clear arrivals 8 cm above the apron at (2389, 30, 3452) facing the gate and court at (2301, 180, 3455) facing (2295, 3451) in XZ. Raycast the passage, paving, stairs and spire sightlines.
 
 Switch cached geometry at 190 and 680 m and cull at 4,200 m. Enforce `MINAS_TIRITH_BUDGET` for all three intact objects per eye, including the fountain and supports. Limit near to 110,000 triangles and 24 calls, mid to 31,000 and 21, far to 3,800 and 10. Check daylight and dusk from the Pelennor, both flanks and the court. Verify Quest frame time separately.
+
+### Fangorn Forest and Treebeard (unreleased)
+
+Seed the fixed assemblies `fangorn-wood` and `fangorn-treebeard` once on the Middle-earth bake. Keep schema 1, existing objects, removals and portal transfers intact. Use the polygon and deterministic layout in `src/shared/fangorn.ts` for both rendering and collision. Keep solid trees east of x=−620, reserve the full river widths and a dry walking strip, and retain all sampled elevations and hydrology. The island already skips generic vegetation. Blend litter, humus and moss over the inner 25 m before applying saved terrain paint. Check saved height deltas against the terrain mesh.
+
+Teleport to **Fangorn Forest** at (−300, 850) in XZ looking up the trail, and to **Treebeard** at (−330, 805) facing north. Check dry ground, the view to his eyes, and 1.65 m clearance on both sides of the routes from (−560, 1277) and (−580, 970). Block trunks, major roots, logs, boulders and Treebeard through the fixed assembly collision path. Leave an open glade near (−170, 720).
+
+Instance six ancient tree forms with sloping root fans and split leaders. The two similar forked trunks share a mid-tier mesh. Check the canopy from below for overlapping, alpha-tested leaf sprays and fine grey-green lichen. Scatter small curled brown and olive leaves in uneven drifts among twigs on stable world cells and flank the trail with moss cushions and ferns. At (−545, 1258), check for broken leaf clusters on the low fork and look across the Entwash for muted brown-green ripples, mossy stones and shrubs on both banks. Keep this local tint and decorative scatter independent of the water triangles and collision. Use a local screen-door crossfade at 20, 43 and 88 m, retaining solid branches through the first two tiers. Soften distant trees and ground with local mist. Crossfade the whole stand at 690, 960 and 1,600 m and hide it at 3,700 m. Treebeard stands at (−330, 45.1, 790), faces south and breathes, sways and blinks on a deterministic clock. Check his roughly 14 m silhouette, twisted grey-brown bark, root toes, twig fingers and leafy crown. From the arrival point, check for knots and twisted root strands on the limbs, a heavy brow, recessed eyes, a knotted nose and a visible mouth above ragged tufts of moss, lichen and leaves. Switch his tiers at 32, 68 and 115 m and hide at 200 m. Check decreasing triangle counts, a combined near budget below 110,000 triangles and at most 26 calls per settled view. Verify 72 fps on Quest 3 separately.
 
 ### Weathertop (unreleased)
 
@@ -1282,4 +1290,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.34`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.35`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

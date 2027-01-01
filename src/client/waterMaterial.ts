@@ -70,6 +70,13 @@ export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMateri
         vec3 color=mix(water,reflection,.09+.77*fresnel);
         float opacity=.96;
         #ifdef DEEPING_STREAM
+          // Sheltered Entwash bend. Leave a little moving sky in the troughs.
+          float wash=1.-smoothstep(132.,210.,length(sea-vec2(-581.,1304.)));
+          if(wash>0.){
+            float glint=smoothstep(.6,1.85,ripple.y+.43*swell.x)*fade;
+            vec3 silt=vec3(.037,.039,.015)*(.04+daylight+.38*flash)*(.91+.14*swell.y);
+            color=mix(color,mix(silt,reflection,.006+.011*fresnel+.038*glint),wash);
+          }
           if(stream>0.){
             vec2 p=sea-vec2(-1381.,2345.);
             // Local centreline follows the two Coomb bends in the river bake.
