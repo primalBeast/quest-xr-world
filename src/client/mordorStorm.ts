@@ -72,6 +72,7 @@ const fragmentShader=`
     vec3 drift=vec3(wind.x,seconds*.00083,wind.y);
     // Accumulate extinction and the visible surface's weighted position.
     // Map interval boundaries t to .6t + .4t² to favour the near surface.
+    float foothills=1.-smoothstep(120.,390.,length(eye.xz-vec2(3190.,3470.)));
     float alpha=0.,depth=0.;
     float shading=0.;
     for(int i=0;i<9;i++){
@@ -93,7 +94,7 @@ const fragmentShader=`
       float flank=smoothstep(570.,1200.,abs(p.x-p.z-740.))*(1.-wrap);
       float inset=flank*165.*(1.-smoothstep(920.,1350.,p.y));
       float roll=clamp(noise*310.+fold*165.,-240.,120.);
-      float bank=smoothstep(0.,184.,inland-inset+roll);
+      float bank=smoothstep(0.,184.+foothills*330.,inland-inset+roll);
       // Gorgoroth keeps the 1,180 m deck. Around Barad-dur the canopy drops
       // so the horns enter the underside. A pocket over the crown keeps a
       // summit camera below the cloud, and the near-camera fade stays.
@@ -137,6 +138,11 @@ const fragmentShader=`
     vec2 volcano=(world.xz-vec2(3823.9,2995.5))/310.;
     float heat=exp2(-dot(volcano,volcano))*(1.-smoothstep(990.,1330.,world.y));
     color+=vec3(.15,.019,.007)*heat*(.19+relief*relief*1.42);
+    // Reflected furnace light on the lower folds east of the saddle.
+    float cleft=1.-smoothstep(60.,190.,length(eye.xz-vec2(3810.,3525.)));
+    float east=cleft*smoothstep(.24,.87,dir.x)*(1.-smoothstep(.32,.91,dir.y));
+    color+=vec3(.17,.041,.011)*east*(.14+relief*relief);
+    color=mix(color,haze,.38*foothills*(1.-alpha));
     vec3 delta=(world-vec3(strike.x,1280.,strike.y))/1780.;
     // Light only the underside around the Eye so the canopy stays black.
     float eyeGlow=exp2(-dot((world.xz-vec2(5380.,1420.))/96.,(world.xz-vec2(5380.,1420.))/96.));

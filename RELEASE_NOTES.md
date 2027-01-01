@@ -1,3 +1,9 @@
+## v0.6.36 — 2027-01-01
+
+- Added the Straight and Winding Stairs, Shelob’s webbed lair and the pass to the Tower of Cirith Ungol in Middle-earth. Five Teleport stops let players join the climb, face Shelob or approach the gate guarded by the Two Watchers.
+- Opened the view from the saddle to the gate, rebuilt the cliff ledges and tower masonry, and added cool highlights, hanging silk and bone-strewn banks around Shelob.
+- Cut the switchbacks into grey scree with supported landings and kerbs. Sharpened the tower’s three tiers and carved the Watchers in dark stone. Added wrinkles, armour and bristles to Shelob, with ragged grey silk and rubble along the cave walls.
+
 ## v0.6.35 — 2027-01-01
 
 - Added **Fangorn Forest** and **Treebeard** to Middle-earth Teleport. Winding trails lead from the Entwash and the western edge through ancient trees, hanging lichen and moss-covered roots to a clearing and the animated Ent.

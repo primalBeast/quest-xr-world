@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.35**
+Current version: **0.6.36**
 
 Watch a Quest player from an iPad, iPhone, or desktop browser. Open **Watch**, or `/?watch=1`, then pick the VR player. The view follows their headset and stays read-only. A direct link is `/?watch=<sessionId>`.
 
@@ -13,6 +13,8 @@ The VR menu opens only with a deliberate left Y press. It stays closed until tha
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien onto the ground, he starts running again across the whole island. A release onto a roof leaves him standing there. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
+
+In the development build, choose **Straight Stair** in Teleport to climb from the Morgul valley. Stone kerbs and broad turning platforms on the **Winding Stair** lead to **Torech Ungol**, the western tunnel mouth. Stay on the lighter strip between the rubble banks and follow the thickening grey webs to the eastern exit. **Shelob's Lair** puts you on that strip facing Shelob. Choose **Cirith Ungol** for a view of the tower from the pass. From the rocky saddle, look up for the three stepped tiers and split crown and down to the right for the torchlit arch. Follow the cleft east and turn north up the steps between the Two Watchers, each carved with three vulture heads and hooked talons.
 
 In the development build, choose **Fangorn Forest** in Teleport to arrive in a small clearing under the canopy. Follow the lighter trail northwest to meet Treebeard, or choose **Treebeard** to face him from 15 m away. The southern trail forks toward the Entwash bank and the western edge near Isengard. Walk around the raised roots, fallen trunks and boulders. Follow drifts of curled leaves past the ferns and mossy stones to the brown-green Entwash. Low clusters of leaves overhang the bank. Treebeard has deep-set eyes under a heavy bark brow, a ragged beard of moss and lichen and a sparse crown of leaves.
 

@@ -1,3 +1,4 @@
+import { seedCirithUngol } from "./cirithUngolSeed.ts";
 import { seedFangorn } from "./fangornSeed.ts";
 import { seedWeathertop } from "./weathertopSeed.ts";
 import { seedBree } from "./breeSeed.ts";
@@ -28,7 +29,8 @@ export function seedMiddleEarth(state:WorldState){
   const mountainChanged=seedErebor(state);
   const breeChanged=seedBree(state);
   const ruinsChanged=seedWeathertop(state);
-  return seedFangorn(state) || ruinsChanged || breeChanged || mountainChanged || cityChanged || valleyChanged || gateChanged || baradDurChanged || isengardChanged || helmsChanged || mordorChanged || shireChanged || bridgeSeated;
+  const forestChanged=seedFangorn(state);
+  return seedCirithUngol(state) || forestChanged || ruinsChanged || breeChanged || mountainChanged || cityChanged || valleyChanged || gateChanged || baradDurChanged || isengardChanged || helmsChanged || mordorChanged || shireChanged || bridgeSeated;
 }
 
 export function seedMordorOrcs(state:WorldState){

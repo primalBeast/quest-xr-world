@@ -1,3 +1,4 @@
+import { cirithAsh } from "./cirithUngol.ts";
 export const DOOM_CAMP={x:4656,z:4092} as const;
 
 // World metres, clockwise on a north-up map. Follow the northern and western
@@ -23,7 +24,7 @@ export const mordorRim = {
 export function mordorCoverage(preset:string|undefined,x:number,z:number) {
   if(preset!=="middle-earth" || x<2920 || x>7920 || z<1080 || z>6460) return 0;
   const f=.5+Math.max(-.5,Math.min(.5,mordorRimDistance(x,z,mordorRim.ground)/360));
-  return f*f*(3-2*f);
+  return Math.max(cirithAsh(x,z),f*f*(3-2*f));
 }
 
 // Positive metres inland. Both terrain and cloud fades straddle the crest.

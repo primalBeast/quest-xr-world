@@ -1,3 +1,5 @@
+import { cirithUngolModel } from "./cirithUngolModels.ts";
+import { cirithUngolSite } from "../shared/cirithUngol.ts";
 import { fangornSite } from "../shared/fangorn.ts";
 import { fangornModel } from "./fangornModels.ts";
 import { weathertopSite } from "../shared/weathertop.ts";
@@ -38,7 +40,7 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
-  const fortress=fangornSite(id) ? fangornModel : weathertopSite(id) ? weathertopModel : breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
+  const fortress=cirithUngolSite(id) ? cirithUngolModel : fangornSite(id) ? fangornModel : weathertopSite(id) ? weathertopModel : breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
   if(fortress){
     const {root,tick}=fortress(id);
     modelTicks.set(root,tick);

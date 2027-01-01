@@ -1,3 +1,4 @@
+import { portalCuts } from "./cirithUngolMaterials.ts";
 import { forestCover, trailDistance, woodland } from "../shared/fangorn.ts";
 import { forestMist, forestSurface } from "./fangornMaterials.ts";
 import { summit } from "../shared/weathertop.ts";
@@ -407,6 +408,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
           diffuseColor.rgb=mix(diffuseColor.rgb,ashSoil,cinders);
         }
       `:""}
+      ${shire?portalCuts:""}
       ${shire?forestSurface:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0. || midDetail>0.) detail=(1.-ashPlain)*(closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.))+midDetail*(.7*grain(terrainPoint.xz*.55)+.35*grain(terrainPoint.xz*2.4)));
@@ -420,7 +422,16 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       outgoingLight=mix(outgoingLight,shade/(1.+15.*shade),roofShade);
       ${shire?"outgoingLight+=yardLight+searchHeat*vec3(.22,.054,.006);":""}
       ${shire?"outgoingLight+=diffuseColor.rgb*woodland.x*.19*(1.-night); outgoingLight=mix(outgoingLight,vec3(.097,.116,.092)*(1.-.86*night),forestMist*woodland.x*.83*smoothstep(12.,83.,distanceM));":""}
-      outgoingLight+=strikeLight*vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
+      ${shire?`
+        if(shadow>0.){
+          vec3 face=transformNormalByInverseViewMatrix(normal,viewMatrix);
+          float moon=max(0.,dot(face,vec3(-.62,.54,-.57)));
+          float ember=smoothstep(3720.,3860.,terrainPoint.x)*max(0.,face.x+.35*face.y);
+          vec3 twilight=diffuseColor.rgb*(vec3(.44,.54,.63)+.57*moon+vec3(.82,.21,.05)*ember);
+          outgoingLight=mix(outgoingLight,twilight+.14*outgoingLight,shadow);
+        }
+      `:""}
+      outgoingLight+=strikeLight*${shire?"(1.-.92*shadow)*":""}vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
       #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`
       #include <roughnessmap_fragment>

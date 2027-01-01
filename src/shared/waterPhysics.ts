@@ -1,3 +1,4 @@
+import { cirithUngolSite, cirithBlocked, cirithDeck, cave } from "./cirithUngol.ts";
 import { fangornBlocked, fangornSite } from "./fangorn.ts";
 import { weathertopSite, weathertopDeck, weathertopBlocked } from "./weathertop.ts";
 import { breeSite, breeDeck, breeBlocked } from "./bree.ts";
@@ -51,7 +52,8 @@ export function supportHeight(
 ) {
   let support = seabedHeight(terrain, waterLevel);
   for (const object of objects) {
-    const site=fortressSite(object.templateId);
+    const cirith=cirithUngolSite(object.templateId,object.id);
+    const site=cirith??fortressSite(object.templateId);
     if((site || object.templateId===BRIDGE) && !object.props.destroyed){
       const {rotation:q,position:p,scale:s}=object;
       const c=1-2*q.y*q.y, sin=2*q.w*q.y;
@@ -60,6 +62,15 @@ export function supportHeight(
       if(site){
         if(fangornSite(site.id))continue;
         const localX=u+site.x,localZ=v+site.z;
+        if(cirith){
+          const deck=cirithDeck(site.id,localX,cirith.y+(feetY-p.y)/s.y,localZ);
+          if(deck!==undefined){
+            const level=p.y+(deck-cirith.y)*s.y;
+            if(site.id===cave && support===terrain)support=level;
+            else if(feetY>=level-STEP_UP)support=Math.max(support,level);
+          }
+          continue;
+        }
         if(site.id==="helms-dike"){
           if(dikeRelief(localX,localZ)>0)
             support=Math.max(support,p.y+dikeSurface(localX,localZ)*s.y);
@@ -194,10 +205,12 @@ export function blockedAtFortress(x:number,y:number,z:number,objects:readonly Wo
     const bree=breeSite(o.templateId);
     const ruins=weathertopSite(o.templateId);
     const forest=fangornSite(o.templateId);
-    if((!forest && !ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
+    const cirith=cirithUngolSite(o.templateId,o.id);
+    if((!cirith && !forest && !ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
     const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
     const u=((x-p.x)*c-(z-p.z)*a)/s.x,v=((z-p.z)*c+(x-p.x)*a)/s.z,h=(y-p.y)/s.y;
-    if(forest ? fangornBlocked(forest.id,u,h,v)
+    if(cirith ? cirithBlocked(cirith.id,u+cirith.x,h+cirith.y,v+cirith.z,Number(o.props.brokenPosts??0))
+      : forest ? fangornBlocked(forest.id,u,h,v)
       : ruins ? weathertopBlocked(u,h,v,Number(o.props.brokenPosts??0))
       : bree ? breeBlocked(bree.id,u,h,v,Number(o.props.brokenPosts??0))
       : mountain ? ereborBlocked(mountain.id,u,h,v,Number(o.props.brokenPosts??0))
