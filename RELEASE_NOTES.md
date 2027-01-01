@@ -1,8 +1,11 @@
+## v0.6.38 — 2027-01-01
+
+- Fixed first-person drag-look in Shelob's Lair. A click there was selecting the fixed tunnel, so the drag moved the cave instead of turning the view. Drag-look now works in the lair and in other enclosed places.
+- Desktop left and right arrows now turn the view. Up and down arrows still walk, and WASD and VR controls are unchanged.
+
 ## v0.6.37 — 2027-01-01
 
 - Removed the Bagshot Row 1–12 Teleport entries. The hobbit-holes stay in the Shire, and Bag End, Hobbiton Stone Bridge, Hobbiton Watermill and The Green Dragon remain on the Teleport list.
-- Fixed first-person drag-look in Shelob's Lair. A click there was selecting the fixed tunnel, so the drag moved the cave instead of turning the view. Drag-look now works in the lair and in other enclosed places.
-- Desktop left and right arrows now turn the view. Up and down arrows still walk, and WASD and VR controls are unchanged.
 
 ## v0.6.36 — 2027-01-01
 
