@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.33**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.34**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.33`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.34`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.33"
+APP_VERSION = "0.6.34"
 SCHEMA_VERSION = 1
 ```
 
@@ -284,6 +284,14 @@ Build weathered ivory ashlar walls with battered buttresses, crenellations, arca
 Install the lower three tiers, upper three tiers with prow, and Citadel as separate fixed fortress objects with six, six and four supports respectively. Add the three templates and two landmarks once, respecting removals, portal transfers and saved coordinates. Confirm rotated strikes, individual post visibility across detail changes and independent collapse on the third support loss. Verify dry, clear arrivals 8 cm above the apron at (2389, 30, 3452) facing the gate and court at (2301, 180, 3455) facing (2295, 3451) in XZ. Raycast the passage, paving, stairs and spire sightlines.
 
 Switch cached geometry at 190 and 680 m and cull at 4,200 m. Enforce `MINAS_TIRITH_BUDGET` for all three intact objects per eye, including the fountain and supports. Limit near to 110,000 triangles and 24 calls, mid to 31,000 and 21, far to 3,800 and 10. Check daylight and dusk from the Pelennor, both flanks and the court. Verify Quest frame time separately.
+
+### Weathertop (unreleased)
+
+In Middle-earth, grade Amon Sûl around (−3970, −2490) in `HeightGrid` before saved edits. Hold y=86 through radius 27 m and blend into the original surface by 130 m. Retain the original East Road ground at z=−2355. Use the measured route in `src/shared/weathertop.ts` for the ledges, packed earth, landings and stair support. Walk the full 392 m from (−3970, −2375) through three flights of 35 steps with 20 cm risers. Check both verges and the open southern entrance.
+
+From 160 m south, check the uneven tops of the southern ring walls against the sky and the pale trail against dry olive and straw grass. Keep the natural rock faces irregular with tilted lips, vertical joints and diagonal faults. Fade the heath material from 167 to 235 m independently of the height blend. At the summit, check for chipped masonry, scattered rubble, weeds between partly buried flags and a scorch halo around the fire. Keep the arrival and centre clear.
+
+Seed the fixed `weathertop-ruins` assembly once. Teleport to **Weathertop** at (−3970, 86, −2482) looking north through the surviving arch. Keep the court open, with broken ashlar courses, twelve carved piers, fallen drums, a cairn and a small fire with a single light limited to 22 m. Match damaged piers to collision and collapse on the third lost support. Crossfade the instanced tiers at 150, 540 and 1,650 m with 9 m hysteresis and a 22 m preload band. Hide the two-triangle silhouette at 5,200 m. Keep the near assembly below 85,000 triangles and at most 22 calls. Both counts must decrease at every tier.
 
 ### Bree visual checks (unreleased)
 
@@ -1274,4 +1282,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.33`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.34`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

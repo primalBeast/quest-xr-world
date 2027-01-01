@@ -1,3 +1,4 @@
+import { weathertopSite, weathertopDeck, weathertopBlocked } from "./weathertop.ts";
 import { breeSite, breeDeck, breeBlocked } from "./bree.ts";
 import { ereborSite, ereborDeck, ereborBlocked } from "./erebor.ts";
 import { minasTirithSite, minasTirithDeck, minasTirithBlocked } from "./minasTirith.ts";
@@ -64,7 +65,8 @@ export function supportHeight(
         }
         // Select the reachable level below a gatehouse or balcony.
         const reachable=(feetY+STEP_UP-p.y)/s.y;
-        const h=breeSite(site.id) ? breeDeck(site.id,u,v,reachable)
+        const h=weathertopSite(site.id) ? weathertopDeck(u,v)
+          : breeSite(site.id) ? breeDeck(site.id,u,v,reachable)
           : ereborSite(site.id) ? ereborDeck(site.id,u,v)
           : minasTirithSite(site.id) ? minasTirithDeck(site.id,localX,localZ,reachable)
           : site.id.startsWith("rivendell-") ? rivendellDeck(site.id,localX,localZ,reachable)
@@ -188,10 +190,12 @@ export function blockedAtFortress(x:number,y:number,z:number,objects:readonly Wo
     const city=minasTirithSite(o.templateId);
     const mountain=ereborSite(o.templateId);
     const bree=breeSite(o.templateId);
-    if((!bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
+    const ruins=weathertopSite(o.templateId);
+    if((!ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
     const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
     const u=((x-p.x)*c-(z-p.z)*a)/s.x,v=((z-p.z)*c+(x-p.x)*a)/s.z,h=(y-p.y)/s.y;
-    if(bree ? breeBlocked(bree.id,u,h,v,Number(o.props.brokenPosts??0))
+    if(ruins ? weathertopBlocked(u,h,v,Number(o.props.brokenPosts??0))
+      : bree ? breeBlocked(bree.id,u,h,v,Number(o.props.brokenPosts??0))
       : mountain ? ereborBlocked(mountain.id,u,h,v,Number(o.props.brokenPosts??0))
       : city ? minasTirithBlocked(city.id,u+city.x,h,v+city.z,Number(o.props.brokenPosts??0))
       : valley ? rivendellBlocked(valley.id,u+valley.x,h,v+valley.z,Number(o.props.brokenPosts??0))

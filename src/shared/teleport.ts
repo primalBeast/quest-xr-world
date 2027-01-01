@@ -1,3 +1,4 @@
+import { weathertopArrivals } from "./weathertop.ts";
 import { breeArrivals } from "./bree.ts";
 import { ereborArrivals } from "./erebor.ts";
 import { minasTirithArrivals, minasTirithWorld } from "./minasTirith.ts";
@@ -42,7 +43,7 @@ function near(a: { x: number; z: number }, b: { x: number; z: number }, metres: 
   return Math.hypot(a.x - b.x, a.z - b.z) < metres;
 }
 
-const deckArrivals=[...ereborArrivals,...breeArrivals];
+const deckArrivals=[...ereborArrivals,...breeArrivals,...weathertopArrivals];
 export function teleportDestinations(world: TeleportWorld): TeleportDestination[] {
   const destinations: TeleportDestination[] = [];
   const add = (destination: TeleportDestination) => {

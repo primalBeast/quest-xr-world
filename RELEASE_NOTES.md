@@ -1,3 +1,7 @@
+## v0.6.34 — 2027-01-01
+
+- Added **Weathertop (Amon Sûl)** to Middle-earth with a pale winding ascent through olive grass and fractured rock, worn stairs, an open southern entrance flanked by broken ashlar walls and fallen blocks, destructible piers, partly buried flagstones, a scorched hearth and a north-facing Teleport arrival.
+
 ## v0.6.33 — 2027-01-01
 
 - Added **Bree** and **The Prancing Pony** on the East Road between the Shire and Rivendell: West and East timber gates with stone piers, earthen bank, outer ditch and hawthorn hedge, wet cobbled streets with organic puddle sheen, 33 stone-and-timber houses, and Bree-hill with mature oaks and five hobbit-holes.

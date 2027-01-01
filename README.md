@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.33**
+Current version: **0.6.34**
 
 Watch a Quest player from an iPad, iPhone, or desktop browser. Open **Watch**, or `/?watch=1`, then pick the VR player. The view follows their headset and stays read-only. A direct link is `/?watch=<sessionId>`.
 
@@ -13,6 +13,8 @@ The VR menu opens only with a deliberate left Y press. It stays closed until tha
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien onto the ground, he starts running again across the whole island. A release onto a roof leaves him standing there. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
+
+In the development build, choose **Weathertop** in Teleport to arrive inside the ruined ring facing the northern arch. For the full climb, start at the southern foot (x −3970, z −2375) and follow the pale packed-earth switchbacks across the dry heath. Three stone stairways lead up to the open gap between two broken sections of the southern ring wall. Inside, follow the worn paving past the cairn and campfire to the northern arch.
 
 In the development build, follow the wet cobbled street from Bree’s hawthorn-lined West Gate to the Prancing Pony. Step into the common room to see the fire flicker over glowing coals.
 

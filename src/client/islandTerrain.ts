@@ -1,3 +1,5 @@
+import { summit } from "../shared/weathertop.ts";
+import { moorSurface } from "./weathertopMaterials.ts";
 import { MINAS_TIRITH_X, MINAS_TIRITH_Z } from "../shared/minasTirith.ts";
 import { rivendellLandscape } from "./rivendellModels.ts";
 import { RIVENDELL_X, RIVENDELL_Z, rivendellRanges } from "../shared/rivendell.ts";
@@ -297,11 +299,14 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
         float valley=1.-smoothstep(140.,200.,length(dell));
         vec2 city=terrainPoint.xz-vec2(${MINAS_TIRITH_X}.0,${MINAS_TIRITH_Z}.0);
         valley=max(valley,1.-smoothstep(116.,135.,length(city)));
-        if(valley>0.){
+        vec2 moor=terrainPoint.xz-vec2(${summit.x}.0,${summit.z}.0);
+        float heath=1.-smoothstep(167.,235.,length(moor));
+        if(max(valley,heath)>0.){
           vec3 slope=transformNormalByInverseViewMatrix(vNormal,viewMatrix);
-          n=normalize(mix(n,vec3(slope.x,-slope.z,slope.y),valley));
+          n=normalize(mix(n,vec3(slope.x,-slope.z,slope.y),max(valley,1.-smoothstep(96.,130.,length(moor)))));
         }
       `:""}
+      ${shire?moorSurface:""}
       float detail=0.;
       float distanceM=length(vViewPosition);
       float stoneFade=1.-smoothstep(850.,2450.,distanceM);
