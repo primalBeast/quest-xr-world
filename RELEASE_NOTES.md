@@ -2,6 +2,7 @@
 
 - Fixed first-person drag-look in Shelob's Lair. A click there was selecting the fixed tunnel, so the drag moved the cave instead of turning the view. Drag-look now works in the lair and in other enclosed places.
 - Desktop left and right arrows now turn the view. Up and down arrows still walk, and WASD and VR controls are unchanged.
+- A pending bug-report request is delivered only to the player session that was asked for it.
 
 ## v0.6.37 — 2027-01-01
 

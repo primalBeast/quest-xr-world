@@ -75,6 +75,27 @@ describe("bug report tools", () => {
       }
       expect(requestId).toMatch(/^bugreq_/);
 
+      const leaked = await fetch(`http://127.0.0.1:${port}/api/revision?clientId=${encodeURIComponent(clientId)}`);
+      const leakedBody = await leaked.json() as { bugReport?: { requestId?: string } | null };
+      expect(leakedBody.bugReport ?? null).toBeNull();
+      const stranger = await fetch(`http://127.0.0.1:${port}/api/session`);
+      const strangerCookie = (stranger.headers.get("set-cookie") ?? "").split(";")[0];
+      const stolen = await fetch(`http://127.0.0.1:${port}/api/pose`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: strangerCookie },
+        body: JSON.stringify(poseBody),
+      });
+      if (stolen.status !== 429) {
+        const stolenBody = await stolen.json() as { bugReport?: { requestId?: string } | null };
+        expect(stolenBody.bugReport ?? null).toBeNull();
+      }
+      const forged = await fetch(`http://127.0.0.1:${port}/api/bug-report`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requestId, sessionId: clientId, description: "forged" }),
+      });
+      expect(forged.status).toBe(401);
+
       const submitted = await fetch(`http://127.0.0.1:${port}/api/bug-report`, {
         method: "POST",
         headers: { "content-type": "application/json", cookie },
