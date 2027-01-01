@@ -19,7 +19,7 @@ it("keeps all assemblies within one-eye budgets and preserves broken supports th
   const camera=new T.OrthographicCamera(-310,310,310,-310,.1,620);
   camera.position.z=310;
   const models=baradDurSites.map(({id})=>baradDurModel(id));
-  for(const [distance,key] of [[179,"near"],[180,"mid"],[640,"far"],[5000,"far"]] as const){
+  for(const [distance,key] of [[179,"near"],[210,"mid"],[670,"far"],[5000,"far"]] as const){
     let triangles=0,calls=0;
     for(const {root,tick} of models){
       tick(0,0,distance,0);

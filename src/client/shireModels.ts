@@ -4,6 +4,8 @@ import { buildingMaterial, project, type Surface } from "./shireMaterials.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { WATER_Y, bag, bridge, deckHeight, doorColors, holes, homeWidth, shirePosts, inn, mill, tiers } from "../shared/shire.ts";
+import { stableRangeLod } from "../shared/lod.ts";
+import { advanceCrossfade, crossfadeLevel } from "./lod.ts";
 
 const oak=0x623c24, dark=0x38251c, plaster=0xf0c987, brick=0xa6573c, rock=0x918677, gold=0xe7ae47;
 const pi=Math.PI;
@@ -553,14 +555,16 @@ export function shireModel(id:string){
   let level:T.Group|undefined;
   function tick(_:number,time:number,x:number,z:number){
     const distance=Math.hypot(root.position.x-x,root.position.z-z);
-    const lod=tiers.findIndex(radius=>distance<radius);
+    const lod=stableRangeLod(distance,tiers,current,6);
     if(lod!==current){
+      const previous=level;
       if(level)root.remove(level);
       root.userData.shirePanes=[];
       root.visible=lod>=0;
       current=lod;chimneys.length=0;wheel=foam=undefined;
       if(lod>=0){
         level=shireTier(id,lod);
+        if(previous)crossfadeLevel(root,previous,level,time);
         root.add(level);
         wheel=level.getObjectByName("wheel");
         foam=level.getObjectByName("foam");
@@ -571,6 +575,7 @@ export function shireModel(id:string){
         });
       }
     }
+    advanceCrossfade(root,time);
     if(wheel)wheel.rotation.z=time*.29;
     foam?.children.forEach((p,i)=>{
       const f=(time*1.8+i*.618)%1;

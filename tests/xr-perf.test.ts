@@ -18,7 +18,7 @@ import {
 import { atmosphereSnapshot, createAtmosphere } from "../src/shared/atmosphere.ts";
 
 describe("quest xr performance helpers", () => {
-  it("uses foveation, a reduced framebuffer, and a 1024 shadow map in VR", () => {
+  it("uses foveation, a reduced framebuffer, and a 512 shadow map in VR", () => {
     const vr = xrQuality(true);
     expect(vr.foveation).toBe(XR_FOVEATION);
     expect(vr.framebufferScale).toBe(XR_FRAMEBUFFER_SCALE);

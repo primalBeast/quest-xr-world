@@ -2,6 +2,7 @@ import * as T from "three";
 import { arc, aspect, gates, gateSteps, homes, minasTirithPosts, minasTirithRanges, minasTirithSite,
   pool, prowWidth, steps, tiers, tower, tree } from "../shared/minasTirith.ts";
 import { Kit, type Finish } from "./shireModels.ts";
+import { stableRangeLod } from "../shared/lod.ts";
 import { distant, iron, rock, slate, stone, water, windows } from "./minasTirithMaterials.ts";
 
 const {sin,cos,PI}=Math,sides=[-1,1],ivory=0xf4eedc,ash=0xc7bfac,roof=0x51606b,
@@ -463,7 +464,7 @@ export function minasTirithModel(id:string){
   let current=-2;
   function tick(_dt:number,_seconds:number,x:number,z:number){
     const distance=Math.hypot(x-root.position.x,z-root.position.z);
-    const lod=minasTirithRanges.findIndex(r=>distance<r);
+    const lod=stableRangeLod(distance,minasTirithRanges,current,16);
     if(lod===current)return;
     if(current>=0)root.remove(levels[current]);
     current=lod;

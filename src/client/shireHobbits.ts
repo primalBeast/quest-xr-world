@@ -182,6 +182,7 @@ class Resident {
   trip=0;
   opacity=1;
   lift=0;
+  think=0;
   seated=false;
   bench=false;
   get seatIgnore(){return this.seated || this.activity==="seat" ? daytimeSpot(this.profile).seatId ?? "" : "";}
@@ -544,7 +545,11 @@ export class ShireHobbits {
         Math.hypot(r.pos.x+r.offset.x-eye.x,r.pos.z+r.offset.y-eye.z)<.48)
         this.hit(id,{kind:"impact",force:34,direction:{x:r.pos.x-eye.x,y:.2,z:r.pos.z-eye.z}});
       const beforeX=r.pos.x,beforeZ=r.pos.z;
-      const speed=r.tick(dt,phase,eye,this.list,this.lanes);
+      // Far residents keep moving, but think less often than the headset frame.
+      r.think=(r.think??0)+dt;
+      const stride=d>55?.18:d>28?.08:0;
+      const speed=stride && r.think<stride ? 0 : r.tick(stride?r.think:dt,phase,eye,this.list,this.lanes);
+      if(!stride || r.think>=stride)r.think=0;
       if(!r.opacity){root.visible=false;continue;}
       let x=r.pos.x+r.offset.x;
       let z=clearFront(x,r.pos.z+r.offset.y);

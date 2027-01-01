@@ -83,7 +83,7 @@ it("budgets all four intact models and preserves missing supports across tier ch
   camera.position.z=200;
   const models=isengardSites.map(site=>isengardModel(site.id));
   let previous=Infinity;
-  for(const d of [0,140,500,3000,4200]){
+  for(const d of [0,160,530,3000,4200]){
     let triangles=0,calls=0,plumes=0;
     for(const {root,tick} of models){
       tick(0,0,d,0);

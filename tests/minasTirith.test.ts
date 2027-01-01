@@ -36,7 +36,7 @@ it("includes all seven tiers, the prow, fountain and intact supports in each per
     const root=catalogModel(s.id)!;
     return {root,tick:modelTicks.get(root)!};
   });
-  for(const [d,tier] of [[189,"near"],[190,"mid"],[680,"far"],[4199,"far"]] as const){
+  for(const [d,tier] of [[189,"near"],[220,"mid"],[710,"far"],[4199,"far"]] as const){
     let calls=0,triangles=0;
     for(const {root,tick} of roots){
       tick(0,1,d,0);

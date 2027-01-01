@@ -1,15 +1,24 @@
+## v0.6.30 — 2027-01-01
+
+- Quest rendering uses a shorter far plane, foveation, a lower framebuffer scale that drops further when frames run long, a 512 px shadow map updated every other frame, and fewer snow points.
+- Landmark models keep their previous detail level across a short hysteresis band and crossfade when the tier changes.
+- Bug reports include frame time, draw calls, triangles, framebuffer scale, foveation and shadow size.
+- Gorgoroth around Barad-dûr is barren ash and basalt. Grass, flowers and trees no longer spawn inside the Mordor ground mask, and a few stones remain.
+- The Mordor storm now covers Barad-dûr and the northern plateau. Near the tower the canopy drops so the horns enter a dark underside lit by the Eye. The near-camera fade is unchanged, and a camera on the summit stays below the cloud.
+
 ## v0.6.29 — 2026-12-31
 
 - Rebuilt Mordor lightning with bright blue-white cores, soft blue-violet halos and six tapering forks with three smaller branches. The channels keep their screen width near the summit and stay visible between pulses. Roughly one strike in three sends branches crawling across the clouds.
 - Added three quick return strokes synchronized with the clouds, sky and ground. Nearby thunder keeps its distance delay. The full storm stays within two draws and 312 triangles per eye.
 - Restored visible rain bolts in the weather group and gave them the same branching and flicker with a cooler glow.
 
-## v0.6.29 — 2026-12-31
+## v0.6.28 — 2026-12-31
 
 - Reduced Shire geometry for Gandalf, hobbits, weeping willows and hawthorn hedges. Nearby residents keep facial animation and hand props. Distance changes fade between models, and hedges now use a single foliage draw per tier.
 - Restored broad cloth folds and layered beard strands on Gandalf, refined hobbit curls and foot hair, and filled out willow crowns and hawthorn clumps.
 
-## v0.6.29 — 2026-12-31
+## v0.6.27 — 2026-12-31
+
 
 - The local Quest no longer sees its own "Quest 3" avatar after a reload or a second page. Presence expires after 4 seconds, and a new session on the same headset replaces the old one.
 - Bug-report headset pose is in world space, including the VR rig. Screenshots and `capture_viewpoint` render a mono view from the headset while the Quest is presenting, instead of a black frame.

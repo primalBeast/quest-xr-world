@@ -1,5 +1,6 @@
 import { night, mouths, hearths } from "./isengardLighting.ts";
 import * as T from "three";
+import { stableRangeLod } from "../shared/lod.ts";
 import { isengardChimneys, isengardForges, isengardGate, isengardMachinery, isengardPits,
   isengardHeight, isengardPlain, isengardWorld, isengardPosts, isengardRanges, isengardRing, isengardSite, orthanc, orthancBalcony,
   orthancHorns, orthancStair } from "../shared/isengard.ts";
@@ -591,7 +592,7 @@ export function isengardModel(id:string){
   let level:T.Group|undefined,current=-2;
   function tick(_:number,time:number,x:number,z:number){
     const distance=Math.hypot(root.position.x-x,root.position.z-z);
-    const lod=isengardRanges.findIndex(r=>distance<r);
+    const lod=stableRangeLod(distance,isengardRanges,current,16);
     if(lod===0 || lod===1)smokeTime.value=time;
     if(current===lod)return;
     current=lod;

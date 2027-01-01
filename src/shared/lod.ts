@@ -34,8 +34,8 @@ export function lodLevel(distance: number, band: LodBand, previous: number = -2)
   const limits = edges(band);
   let level = limits.findIndex((limit) => distance < limit);
   if (level < 0) level = -1;
-  if (previous >= 0 && level > previous && distance < limits[previous] + band.hysteresis) return previous as LodLevel;
-  if (previous >= 0 && level >= 0 && level < previous && distance > limits[level] - band.hysteresis) return previous as LodLevel;
+  if (previous >= 0 && previous < limits.length && level > previous && distance < limits[previous]! + band.hysteresis) return previous as LodLevel;
+  if (previous >= 0 && level >= 0 && level < previous && distance > limits[level]! - band.hysteresis) return previous as LodLevel;
   return level as LodLevel | -1;
 }
 
@@ -45,9 +45,20 @@ export function lodChoice(distance: number, band: LodBand, previous: number = -2
   const limits = edges(band);
   const start = limits[level] - band.crossfade;
   if (distance <= start || level === 3) return { level, next: level, mix: 0 };
-  const next = (level + 1) as LodLevel | 4;
+  const stepped = level + 1;
+  const next: LodLevel | -1 = stepped > 3 ? -1 : stepped as LodLevel;
   const mix = Math.min(1, Math.max(0, (distance - start) / Math.max(0.001, band.crossfade)));
-  return { level, next: next === 4 ? -1 : next, mix };
+  return { level, next, mix };
+}
+
+/** Pick a range index with hysteresis so a boundary does not flicker. ranges are ascending max distances. */
+export function stableRangeLod(distance: number, ranges: readonly number[], previous: number, hysteresis = 8): number {
+  let level = ranges.findIndex((limit) => distance < limit);
+  if (level < 0) level = -1;
+  if (previous >= 0 && level > previous && previous < ranges.length && distance < ranges[previous] + hysteresis) return previous;
+  if (previous > 0 && level >= 0 && level < previous && distance > ranges[level] - hysteresis) return previous;
+  if (previous === -1 && level >= 0 && distance > ranges[ranges.length - 1] - hysteresis) return -1;
+  return level;
 }
 
 /** Stable screen-door threshold in 0..1 from a world position. */

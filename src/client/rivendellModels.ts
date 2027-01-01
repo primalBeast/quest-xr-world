@@ -5,6 +5,7 @@ import { bridgeDepth, bridgeHeight, cascade, chairs, circle, council, councilArc
   rivendellWorld, RIVENDELL_X, RIVENDELL_Y, RIVENDELL_YAW, RIVENDELL_Z, spire, stairs, streams
 } from "../shared/rivendell.ts";
 import { Kit, type Finish } from "./shireModels.ts";
+import { stableRangeLod } from "../shared/lod.ts";
 import { card } from "./shirePlants.ts";
 import { canopy, distant, ledge, light, limestone, mist, shingles, timber, torrent } from "./rivendellMaterials.ts";
 
@@ -540,7 +541,7 @@ function selectLevel(root:T.Group,build:(lod:number)=>T.Group){
   let current=-2,level:T.Group|undefined;
   return (_dt:number,_seconds:number,x:number,z:number)=>{
     const distance=Math.hypot(x-root.position.x,z-root.position.z);
-    const lod=rivendellRanges.findIndex(r=>distance<r);
+    const lod=stableRangeLod(distance,rivendellRanges,current,16);
     if(lod===current)return;
     current=lod;
     if(level)root.remove(level);

@@ -7,7 +7,7 @@ import { flashEnvelope, mordorCoverage, mordorRim, mordorRimDistance, mordorStri
 describe("Mordor weather",()=>{
   const cover=(x:number,z:number)=>mordorCoverage("middle-earth",x,z);
   it("covers the caldera, tower, Gorgoroth, Mordor, Nurn and Nurnen",()=>{
-    for(const [x,z] of [[3823.9,2995.5],[4221.8,3001.1],[4195,3260],[5231,4004],[4654,4728],[6297.1,4700.3]])
+    for(const [x,z] of [[3823.9,2995.5],[4221.8,3001.1],[4195,3260],[5231,4004],[4654,4728],[6297.1,4700.3],[5380,1420],[5459,1305]])
       expect(cover(x,z)).toBe(1);
     expect(cover(4214.7,2568.1)).toBe(1);
     expect(cover(3216.1,4029.8)).toBeGreaterThan(.5);
@@ -26,10 +26,13 @@ describe("Mordor weather",()=>{
       down.ray.origin.set(x-origin.x,6000,z-origin.z);
       const volume=storm.group.children[0];
       expect(up.intersectObject(volume)[0]?.point.y).toBe(1700);
-      expect(down.intersectObject(volume)[0]?.point.y).toBe(800);
+      expect(down.intersectObject(volume)[0]?.point.y).toBe(250);
     }
+    up.ray.origin.set(5380-origin.x,0,1420-origin.z);
+    expect(up.intersectObject(storm.group.children[0])[0]?.point.y).toBe(1700);
     expect((storm.group.children[0] as Mesh).material).toBeInstanceOf(ShaderMaterial);
-    expect(((storm.group.children[0] as Mesh).material as ShaderMaterial).fragmentShader).toContain("p.y-1180.");
+    expect(((storm.group.children[0] as Mesh).material as ShaderMaterial).fragmentShader).toContain("mix(1180.,292.");
+    expect(((storm.group.children[0] as Mesh).material as ShaderMaterial).fragmentShader).toContain("mix(324.,base,smoothstep(18.,58.,tower))");
     expect(((storm.group.children[0] as Mesh).material as ShaderMaterial).fragmentShader).toContain("smoothstep(2.,24.,d)");
   });
 
@@ -54,7 +57,7 @@ describe("Mordor weather",()=>{
         expect(Math.abs(d)).toBeLessThanOrEqual(tolerance);
       }
     }
-    for(const [x,z] of [[3824,2995],[6300,2370],[7400,2400],[3120,3870],[4330,2250],[6950,4750],[3600,5350],[5250,5990]])
+    for(const [x,z] of [[3824,2995],[6300,2370],[7400,2400],[3120,3870],[4330,2250],[6950,4750],[3600,5350],[5250,5990],[5380,1420],[5459,1305]])
       expect(inland(x,z)).toBeGreaterThan(120);
     for(const [x,z] of [[2680,1880],[2527.236,1710.836],[3050,2350],[3235,1786],[3300,6410],[7000,6100]])
       expect(inland(x,z)).toBe(-180);

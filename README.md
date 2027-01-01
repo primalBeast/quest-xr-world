@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.29**
+Current version: **0.6.30**
 
 The VR menu opens only with a deliberate left Y press. It stays closed until that press, and it does not reopen by itself while you walk.
 

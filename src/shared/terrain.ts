@@ -1,4 +1,5 @@
 import { island } from "./heightmap.ts";
+import { mordorCoverage } from "./mordor.ts";
 import { cafe, cafeName } from "./cafe.ts";
 import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type PaintKind, type TerrainChunkDelta } from "./schema.ts";
 
@@ -307,6 +308,7 @@ export function biomeAt(
     if (height < rules.waterLevel + 1.7) return { height, biome: "sand", paint };
     return { height, biome: "snow", paint };
   }
+  if (mordorCoverage(rules.preset, x, z) > 0.45) return { height, biome: "rock", paint };
   if (height < rules.waterLevel + 2.1) return { height, biome: "sand", paint };
   if (height >= rules.snowLine) return { height, biome: "snow", paint };
   if (height >= rules.treeLine) return { height, biome: "alpine", paint };

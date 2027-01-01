@@ -39,7 +39,7 @@ it("includes both streams, spray, vegetation and intact supports in each per-eye
   });
   const landscape=rivendellLandscape(data.grid);
   landscape.root.position.set(0,0,0);
-  for(const [d,tier] of [[189,"near"],[190,"mid"],[680,"far"],[4199,"far"]] as const){
+  for(const [d,tier] of [[189,"near"],[220,"mid"],[710,"far"],[4199,"far"]] as const){
     let calls=0,triangles=0;
     for(const {root,tick} of [...roots,landscape]){
       tick(0,1,d,0);

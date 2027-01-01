@@ -1,4 +1,5 @@
 import * as T from "three";
+import { stableRangeLod } from "../shared/lod.ts";
 import {
   blackGateScree, ridgeRadius, blackGateBastions, blackGateLeaves, blackGatePanels, blackGatePosts, blackGateRanges,
   blackGateRidges, blackGateRubble, blackGateSite, blackGateSpikes, blackGateSpurs,
@@ -304,7 +305,7 @@ export function blackGateModel(id:string){
   let current=-2,level:T.Group|undefined;
   function tick(_:number,_time:number,x:number,z:number){
     const distance=Math.hypot(root.position.x-x,root.position.z-z);
-    const lod=blackGateRanges.findIndex(r=>distance<r);
+    const lod=stableRangeLod(distance,blackGateRanges,current,16);
     if(lod===current)return;
     current=lod;
     if(level)root.remove(level);

@@ -1,6 +1,7 @@
 export const XR_FOVEATION = 1;
 export const XR_FRAMEBUFFER_SCALE = 0.85;
-export const XR_SHADOW_MAP_SIZE = 1024;
+export const XR_FRAMEBUFFER_MIN = 0.7;
+export const XR_SHADOW_MAP_SIZE = 512;
 export const DESKTOP_SHADOW_MAP_SIZE = 2048;
 export const XR_SHADOW_SPAN = 32;
 export const DESKTOP_SHADOW_SPAN = 65;
@@ -24,6 +25,17 @@ export interface XrQuality {
 
 export function due(now: number, last: number, intervalMs: number): boolean {
   return now - last >= intervalMs;
+}
+
+export function xrFarPlane(worldSizeMeters: number, presenting: boolean): number {
+  const full = worldSizeMeters * 1.65;
+  return presenting ? Math.min(full, 16000) : full;
+}
+
+export function nextFramebufferScale(current: number, frameMs: number): number {
+  if (frameMs > 16.5) return Math.max(XR_FRAMEBUFFER_MIN, Math.round((current - 0.05) * 100) / 100);
+  if (frameMs < 12.2) return Math.min(XR_FRAMEBUFFER_SCALE, Math.round((current + 0.05) * 100) / 100);
+  return current;
 }
 
 export function xrQuality(presenting: boolean, desktopPixelRatio = 1.75): XrQuality {

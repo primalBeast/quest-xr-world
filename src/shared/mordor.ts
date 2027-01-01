@@ -4,7 +4,7 @@ export const DOOM_CAMP={x:4656,z:4092} as const;
 // crests, then close the open eastern plain beyond the Sea of Nurnen.
 export const mordorRim = {
   cloud:[
-    [2810,3420], [4430,1710], [5320,1900], [6300,1930],
+    [2810,3420], [4430,1710], [4980,1120], [5520,1040], [6120,1400], [6300,1930],
     [7740,2110], [7440,2830], [7130,4080], [7220,4900],
     [6900,5630], [5960,6120], [5200,6280], [3660,6220],
     [3360,5780], [3160,4880], [2990,4280],
@@ -13,7 +13,7 @@ export const mordorRim = {
   // The anvil extends over the ridges. Keep the weather on the ground
   // inside the pass and off the western approaches to Minas Ithil.
   ground:[
-    [3190,2550], [3670,2310], [4800,2320], [6300,2100],
+    [3190,2550], [3670,2310], [4800,2320], [5120,1120], [5680,1060], [6300,2100],
     [7740,2110], [7440,2830], [7130,4080], [7220,4900],
     [6900,5630], [5960,6120], [5200,6280], [3660,6220],
     [3110,5780], [3310,4880], [3100,4000], [3210,3400],
@@ -21,7 +21,7 @@ export const mordorRim = {
 } as const;
 
 export function mordorCoverage(preset:string|undefined,x:number,z:number) {
-  if(preset!=="middle-earth" || x<2920 || x>7920 || z<1920 || z>6460) return 0;
+  if(preset!=="middle-earth" || x<2920 || x>7920 || z<1080 || z>6460) return 0;
   const f=.5+Math.max(-.5,Math.min(.5,mordorRimDistance(x,z,mordorRim.ground)/360));
   return f*f*(3-2*f);
 }

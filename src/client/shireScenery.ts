@@ -2,6 +2,7 @@ import { batchFade, hedgeBands, modelChoice, willowBands } from "./shireModelLod
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as T from "three";
 import { sceneryRanges, type Kind } from "../shared/shire.ts";
+import { stableRangeLod } from "../shared/lod.ts";
 import { Kit, wallLamp, sign, type Finish } from "./shireModels.ts";
 import { wind, card, type Plant } from "./shirePlants.ts";
 
@@ -535,7 +536,7 @@ export class ShireBatches {
       const [near,mid,far]=root.userData.ranges;
       const bands=kind==="willow-tree"?willowBands:kind==="hedge"?hedgeBands:null;
       const choice=bands?modelChoice(d,bands,root.userData.tier):null;
-      const lod=choice?.tier??(d<near?0:d<mid?1:d<far?2:-1);
+      const lod=choice?.tier??stableRangeLod(d,[near,mid,far],typeof root.userData.tier==="number"?root.userData.tier:-2,4);
       if(root.userData.tier!==lod){
         // Choose the outward hedge face once so moving a section keeps
         // its orientation through both LOD passes, raycasts and breakage.

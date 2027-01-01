@@ -4,8 +4,8 @@ import { Lightning } from "./lightning.ts";
 
 // Draw only the exit face so the same shader works from inside the bank.
 // The proxy bounds include space for turbulent edges above both ranges.
-const centre=new T.Vector3(5160,1250,4030);
-const halfSize=new T.Vector3(2800,450,2520);
+const centre=new T.Vector3(5160,975,3780);
+const halfSize=new T.Vector3(2800,725,2920);
 
 // Bake overlapping, tileable lobes once on entering Middle-earth. A
 // single-channel 64³ tile costs 256 KiB and avoids stretching a plane
@@ -87,13 +87,22 @@ const fragmentShader=`
       float noise=textureLod(lobes,p/vec3(3300.,520.,3300.)-drift,0.).r-.49;
       float fold=textureLod(lobes,p.zxy/vec3(1850.,1850.,215.)+drift*1.4,0.).r-.49;
       // Let the upper rolls spread over the flanks of the ranges.
-      // Keep the base full in the interior and around the bolt roots.
-      float flank=smoothstep(570.,1200.,abs(p.x-p.z-740.));
+      // Keep the base full in the interior, around the bolt roots, and over the tower.
+      float tower=length(p.xz-vec2(5380.,1420.));
+      float wrap=1.-smoothstep(220.,1180.,tower);
+      float flank=smoothstep(570.,1200.,abs(p.x-p.z-740.))*(1.-wrap);
       float inset=flank*165.*(1.-smoothstep(920.,1350.,p.y));
       float roll=clamp(noise*310.+fold*165.,-240.,120.);
       float bank=smoothstep(0.,184.,inland-inset+roll);
-      float edge=min(p.y-1180.+noise*90.,1540.-p.y+noise*95.+fold*48.);
+      // Gorgoroth keeps the 1,180 m deck. Around Barad-dur the canopy drops
+      // so the horns enter the underside. A pocket over the crown keeps a
+      // summit camera below the cloud, and the near-camera fade stays.
+      float base=mix(1180.,292.,wrap);
+      base=max(base,mix(324.,base,smoothstep(18.,58.,tower)));
+      float dip=mix(90.,22.,wrap);
+      float edge=min(p.y-base+noise*dip,1540.-p.y+noise*95.+fold*48.);
       float density=bank*smoothstep(-50.,70.,edge);
+      density=min(1.,density*(1.+.55*wrap));
       // A walker on the high Mordor ground stays under the deck.
       density*=smoothstep(2.,24.,d);
       float absorb=min(1.,density*min(stepM/97.,1.35));
@@ -123,12 +132,17 @@ const fragmentShader=`
     float relief=.49-.92*density;
     relief=.5+(relief-.5)/(1.+abs(relief-.5)*.9);
     float height=smoothstep(960.,1860.,world.y-120.*density);
-    vec3 ash=mix(vec3(.024,.025,.028),vec3(.038,.041,.046),height);
-    vec3 color=ash*(.17+2.4*relief*relief)*(.47+.53*day);
+    vec3 ash=mix(vec3(.014,.014,.016),vec3(.028,.029,.033),height);
+    vec3 color=ash*(.12+2.1*relief*relief)*(.42+.58*day);
     vec2 volcano=(world.xz-vec2(3823.9,2995.5))/310.;
     float heat=exp2(-dot(volcano,volcano))*(1.-smoothstep(990.,1330.,world.y));
     color+=vec3(.15,.019,.007)*heat*(.19+relief*relief*1.42);
     vec3 delta=(world-vec3(strike.x,1280.,strike.y))/1780.;
+    // Light only the underside around the Eye so the canopy stays black.
+    float eyeGlow=exp2(-dot((world.xz-vec2(5380.,1420.))/96.,(world.xz-vec2(5380.,1420.))/96.));
+    eyeGlow*=smoothstep(250.,292.,world.y)*(1.-smoothstep(330.,430.,world.y));
+    color*=1.-.28*eyeGlow;
+    color+=vec3(.48,.08,.02)*eyeGlow*(.18+relief*relief);
     // In daylight keep the hot core local so distant strikes don't
     // bleach the entire ceiling. At night light the full bank.
     float pulse=flash*exp2(-dot(delta,delta)*mix(1.,6.,day));

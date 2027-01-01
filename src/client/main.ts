@@ -11,6 +11,7 @@ import { aimSearchlight, cloudLight, searchStrength } from "./baradDurLighting.t
 import { nightGlow, ShireLighting } from "./shireLighting.ts";
 import { ShireLawn } from "./shireLawn.ts";
 import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
+import { updateBoundLods } from "./lod.ts";
 import { BRIDGE, SHIRE_X, SHIRE_Z, seatShireBridge, shireArrival, sceneryKind } from "../shared/shire.ts";
 import { headsetSpectatorCamera, spectatorJpeg } from "./spectatorShot.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
@@ -95,7 +96,10 @@ import { applyCelestialLights, createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
 import {
   ATMOSPHERE_INTERVAL_MS,
+  XR_FOVEATION,
   XR_FRAMEBUFFER_SCALE,
+  nextFramebufferScale,
+  xrFarPlane,
   due,
   shouldCastShadow,
   xrQuality,
@@ -146,6 +150,9 @@ renderer.xr.addEventListener("sessionstart", () => {
   xrRig.rotation.set(0, player.yaw, 0);
   avatar.visible = false;
   applyXrPresentation(true);
+  if (island) camera.far = xrFarPlane(island.grid.size, true);
+  cafeSnow.geometry.setDrawRange(0, 1600);
+  worldSnow.geometry.setDrawRange(0, 1600);
   xrSystem.arrive();
   sendPose(true);
 });
@@ -155,6 +162,9 @@ renderer.xr.addEventListener("sessionend", () => {
   standOnGround();
   avatar.visible = rig.mode === "third";
   applyXrPresentation(false);
+  if (island) camera.far = xrFarPlane(island.grid.size, false);
+  cafeSnow.geometry.setDrawRange(0, 5200);
+  worldSnow.geometry.setDrawRange(0, 5200);
 });
 
 const xrRig = new THREE.Group();
@@ -203,6 +213,8 @@ const nativeError = console.error.bind(console);
 const nativeWarn = console.warn.bind(console);
 console.error = (...args: unknown[]) => { rememberConsole("error", args); nativeError(...args); };
 console.warn = (...args: unknown[]) => { rememberConsole("warn", args); nativeWarn(...args); };
+let xrFramebuffer = XR_FRAMEBUFFER_SCALE;
+let shadowFrame = 0;
 let bugFrameMs = 16;
 let bugFps = 60;
 let pendingBugReport: { requestId: string; description: string } | null = null;
@@ -543,7 +555,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     motion.clear();
     walkerVy.clear();
     camera.fov=arrivalFov(large);
-    camera.far=large ? island!.grid.size*1.65 : 1200;
+    camera.far=large ? xrFarPlane(island!.grid.size, renderer.xr.isPresenting) : 1200;
     camera.near=large ? .25 : .12;
     camera.updateProjectionMatrix();
     ocean.scale.setScalar(large ? island!.grid.size/1200 : 1);
@@ -703,6 +715,9 @@ function applyXrPresentation(presenting: boolean) {
   const quality = xrQuality(presenting, desktopPixelRatio);
   renderer.setPixelRatio(quality.pixelRatio);
   renderer.xr.setFoveation?.(quality.foveation);
+  renderer.xr.setFramebufferScaleFactor(quality.framebufferScale);
+  renderer.shadowMap.autoUpdate = !presenting;
+  xrFramebuffer = quality.framebufferScale;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   shadowMapSize = quality.shadowMapSize;
   shadowSpan = quality.shadowSpan;
@@ -762,6 +777,7 @@ function applyEnvironment(lightning = 0) {
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-cafe.x,player.z-cafe.z),30,46) : 0;
   const fog=scene.fog as THREE.FogExp2;
   fog.density=onIsland() ? islandFogDensity(fogDensity,island?.grid.size) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
+  if (renderer.xr.isPresenting) fog.density *= 1.18;
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
   top.uniforms.top.value.set(palette.top);
@@ -1089,6 +1105,7 @@ function plantTrees(state:WorldState,group:THREE.Group,center:Vec3,origin:{x:num
         if (!canGrowTrees(height, state.biomeRules)) continue;
         const biome = biomeAt(wx, wz, state.biomeRules, deltas);
         const snowy = christmasMask(wx, wz) > 0.25;
+        if (mordorCoverage(state.biomeRules.preset, wx, wz) > 0.2) continue;
         if (!snowy && biome.biome !== "forest" && biome.biome !== "grass") continue;
         if (snowy && biome.biome !== "snow") continue;
         if (snowy && state.biomeRules.preset==="starter-island" &&
@@ -1494,6 +1511,16 @@ function rebuildGroundDetail(excluded: Set<string>) {
         if (gate && inApproach(wx,wz,gate,2)) continue;
         const height = sampleHeight(wx, wz, state.biomeRules, deltas);
         const biome = biomeAt(wx, wz, state.biomeRules, deltas).biome;
+        const ash = mordorCoverage(state.biomeRules.preset, wx, wz);
+        if (ash > 0.2) {
+          if (i % 3 !== 0) continue;
+          dummy.position.set(wx - origin.x, height, wz - origin.z);
+          dummy.rotation.set(0, hash2(i, x + z, 2) * Math.PI, 0);
+          dummy.scale.setScalar(0.55 + hash2(i, z, 4) * 0.5);
+          dummy.updateMatrix();
+          rocks.push(dummy.matrix.clone());
+          continue;
+        }
         if (biome !== "grass" && biome !== "forest") continue;
         dummy.position.set(wx - origin.x, height, wz - origin.z);
         dummy.rotation.set(0, hash2(i, x + z, 2) * Math.PI, 0);
@@ -3601,7 +3628,21 @@ async function submitBugReport() {
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       version: APP_VERSION,
-      ui: bugUiState(),
+      ui: {
+        ...bugUiState(),
+        perf: {
+          frameMs: Math.round(bugFrameMs * 10) / 10,
+          fps: Math.round(bugFps * 10) / 10,
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          framebufferScale: renderer.xr.isPresenting ? xrFramebuffer : renderer.getPixelRatio(),
+          foveation: renderer.xr.isPresenting ? XR_FOVEATION : 0,
+          shadowMapSize,
+          far: camera.far,
+        },
+      },
       nearby,
       console: bugConsole.slice(-BUG_CONSOLE_LIMIT),
       imageDataUrl,
@@ -3954,6 +3995,7 @@ renderer.setAnimationLoop((time) => {
     lawnDirty=true;
   }
   shireBatches.update(objectGroup.children,player.x-origin.x,player.z-origin.z,clock,renderer.xr.isPresenting?renderer.xr.getCamera():cam,xrRig);
+  updateBoundLods(player.x-origin.x,player.z-origin.z);
   tickFir(clock);
   animateBurns(clock);
   syncFireAudio(time);
@@ -3970,6 +4012,15 @@ renderer.setAnimationLoop((time) => {
   shireLighting.update(objectGroup.children,lampPosition,lampDirection,clock,glow,origin,meshHeightAt,terrainChanged);
   updateHeadlamp();
   drawPortal(clock);
+  if (renderer.xr.isPresenting) {
+    shadowFrame++;
+    renderer.shadowMap.needsUpdate = shadowFrame % 2 === 0;
+    const nextScale = nextFramebufferScale(xrFramebuffer, bugFrameMs);
+    if (nextScale !== xrFramebuffer) {
+      xrFramebuffer = nextScale;
+      renderer.xr.setFramebufferScaleFactor(xrFramebuffer);
+    }
+  }
   renderer.render(scene, cam);
   bugFrameMs = Math.max(1, elapsed * 1000);
   bugFps = bugFps * 0.9 + (1000 / bugFrameMs) * 0.1;

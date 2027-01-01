@@ -1,5 +1,6 @@
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as T from "three";
+import { stableRangeLod } from "../shared/lod.ts";
 import { baradDurApproach, baradDurBaseTiers, baradDurButtresses, baradDurCrown, baradDurEye,
   baradDurGate, baradDurHorns, baradDurLava, baradDurPosts, baradDurRanges, baradDurSite,
   baradDurSpikes, baradDurSpur, baradDurTowers, baradDurTowerTiers, baradDurWall, wallPanels,
@@ -390,7 +391,7 @@ export function baradDurModel(id:string){
   let level:T.Group|undefined,current=-2,eye:T.Object3D|undefined;
   function tick(_:number,time:number,x:number,z:number){
     const distance=Math.hypot(root.position.x-x,root.position.z-z);
-    const lod=baradDurRanges.findIndex(r=>distance<r);
+    const lod=stableRangeLod(distance,baradDurRanges,current,16);
     if(current!==lod){
       current=lod;
       if(level)root.remove(level);

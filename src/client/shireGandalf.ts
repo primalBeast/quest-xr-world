@@ -36,6 +36,7 @@ class Wizard {
   pause=0;
   yaw=Math.PI;
   seated=false;
+  think=0;
   held=false;
   stumble=0;
   cooldown=0;
@@ -237,6 +238,9 @@ export class ShireGandalf {
     const eye={x:head.x+origin.x-SHIRE_X,z:head.z+origin.z-SHIRE_Z};
     const grabbed=held(r.object.id);
     if(!grabbed && !r.held && Math.hypot(eye.x,eye.z)>260){r.root.visible=false;return;}
+    const far=Math.hypot(eye.x-r.pos.x,eye.z-r.pos.z)>60;
+    r.think=(r.think??0)+dt;
+    if(far){r.think=0;}
     // Keep the schedule on elapsed time at low frame rates. Bound catch-up
     // after tab suspension and keep each swept footing check at most 100 ms.
     dt=T.MathUtils.clamp(dt,.0001,5);

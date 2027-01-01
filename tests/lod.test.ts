@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTER_LOD, FOLIAGE_LOD, lodChoice, lodLevel } from "../src/shared/lod.ts";
+import { CHARACTER_LOD, FOLIAGE_LOD, lodChoice, lodLevel, stableRangeLod } from "../src/shared/lod.ts";
 
 describe("LOD bands", () => {
   it("keeps full character detail inside 8 m and crossfades before the next band", () => {
@@ -16,6 +16,12 @@ describe("LOD bands", () => {
     expect(lodLevel(30, FOLIAGE_LOD, 0)).toBe(0);
     expect(lodLevel(32, FOLIAGE_LOD, 0)).toBe(1);
     expect(lodLevel(26, FOLIAGE_LOD, 1)).toBe(1);
+  });
+
+  it("keeps a landmark on its previous range until the hysteresis margin", () => {
+    const ranges = [190, 680, 4200];
+    expect(stableRangeLod(196, ranges, 0, 12)).toBe(0);
+    expect(stableRangeLod(210, ranges, 0, 12)).toBe(1);
   });
 
   it("hides a character past the far band", () => {

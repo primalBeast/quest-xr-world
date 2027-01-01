@@ -1,4 +1,5 @@
 import * as T from "three";
+import { stableRangeLod } from "../shared/lod.ts";
 import { dikeSurface } from "../shared/heightmap.ts";
 import { dikeRelief, causeway, culvert, dikeBanks, deepingWall, glitteringCaves, greatGate, helmsDike, helmsPosts,
   helmsRanges, helmsSite, hornburg, hornburgTower, incline, paving, span, stair } from "../shared/helmsDeep.ts";
@@ -616,7 +617,7 @@ export function helmsDeepModel(id:string){
   let level:T.Group|undefined,current=-2;
   function tick(_:number,_time:number,x:number,z:number){
     const distance=Math.hypot(root.position.x-x,root.position.z-z);
-    const lod=helmsRanges.findIndex(r=>distance<r);
+    const lod=stableRangeLod(distance,helmsRanges,current,12);
     if(current===lod)return;
     current=lod;
     if(level)root.remove(level);

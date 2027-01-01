@@ -28,7 +28,7 @@ it("keeps all four intact models in budget and preserves missing supports after 
   const camera=new T.OrthographicCamera(-320,320,320,-320,.1,640);
   camera.position.z=320;
   const models=blackGateSites.map(s=>catalogModel(s.id)!);
-  for(const [d,tier] of [[179,"near"],[180,"mid"],[640,"far"],[4000,"far"]] as const){
+  for(const [d,tier] of [[179,"near"],[210,"mid"],[670,"far"],[4000,"far"]] as const){
     let calls=0,triangles=0;
     for(const root of models){
       modelTicks.get(root)!(0,0,d,0);

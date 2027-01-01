@@ -377,6 +377,13 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
           }
           diffuseColor.rgb=mix(diffuseColor.rgb,dust*(.73+2.1*grit),ashPlain);
         }
+        if(ashCoverage>0.){
+          float grit=.5+.5*grain(terrainPoint.xz*.07)+.35*grain(terrainPoint.xz*.9);
+          float crack=1.-smoothstep(.01,.05,abs(grain(terrainPoint.xz*.21)));
+          vec3 basalt=mix(vec3(.038,.036,.034),vec3(.12,.10,.085),grit);
+          basalt*=1.-.28*crack;
+          diffuseColor.rgb=mix(diffuseColor.rgb,basalt,ashCoverage);
+        }
         vec2 spur=terrainPoint.xz-vec2(${BARAD_DUR_X}.0,${BARAD_DUR_Z}.0);
         float cinders=1.-smoothstep(140.,360.,length(spur));
         if(cinders>0.){

@@ -74,9 +74,9 @@ export class Powder {
   }
 }
 
-export function snowfall() {
+export function snowfall(count=5200) {
   // Static seeds, shared by both eyes. Wrap each trajectory above the island.
-  const seeds=new Float32Array(5200*3);
+  const seeds=new Float32Array(count*3);
   for(let i=0;i<seeds.length;i++) seeds[i]=Math.random();
   const geometry=new T.BufferGeometry();
   geometry.setAttribute("position",new T.BufferAttribute(seeds,3));
