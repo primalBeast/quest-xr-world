@@ -89,6 +89,10 @@ it("grabs with either controller, saves world coordinates and routes menu clicks
     } as unknown as XrContext);
     const tick=()=>system.update(.01);
     const click=(i:number,b:number)=>{
+      if (b===5) {
+        const end=Date.now()+150;
+        while (Date.now()<end) { /* Let the menu-button debounce expire. */ }
+      }
       const button=pad(i).buttons[b];
       button.pressed=true; tick(); button.pressed=false; tick();
     };

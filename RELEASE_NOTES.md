@@ -1,3 +1,12 @@
+## v0.6.27 — 2026-12-31
+
+- The local Quest no longer sees its own "Quest 3" avatar after a reload or a second page. Presence expires after 4 seconds, and a new session on the same headset replaces the old one.
+- Bug-report headset pose is in world space, including the VR rig. Screenshots and `capture_viewpoint` render a mono view from the headset while the Quest is presenting, instead of a black frame.
+- The Hobbiton bridge stays on the banks at the waterline. A visitor overlay or stale client height cannot lift it.
+- Hobbits and Gandalf sit on the bench seat. Thighs rest on the seat, and the lower legs hang in front instead of passing through the planks.
+- Interaction sounds reload if the first fetch fails, and a short fallback tone plays if a clip still cannot be decoded.
+- The VR menu opens only from a firm left Y press, on the rising edge, with a short debounce. Snap-back only moves the menu while it is already open. Session start, travel errors and failed edits leave it closed.
+
 ## v0.6.26 — 2026-12-31
 
 - VR pose now follows the headset world position through walking, short jumps, menu teleports and world changes. The local player no longer sees their own "Quest 3" presence avatar. A visitor world switch keeps reporting pose instead of leaving a stale Middle-earth spawn.

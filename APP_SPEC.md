@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.26**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.27**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.26`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.27`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.26"
+APP_VERSION = "0.6.27"
 SCHEMA_VERSION = 1
 ```
 
@@ -781,7 +781,15 @@ Third-person local avatar is a realistic clothed person about 1.78 m tall: skin,
 
 ### Presence
 
-Each browser keeps a `clientId` in `sessionStorage` key `qxr-client`. Pose posts include `clientId`, device label (`Quest 3`, `iPad`, `iPhone`, or `Desktop`), and accent. Presence rows expire after 25 seconds. Revision responses include peers except the caller's own `clientId`. Status bar shows how many people are here.
+Each browser keeps a `clientId` in `sessionStorage` key `qxr-client` and a stable `deviceId` in `localStorage` key `qxr-device`. Pose posts include `clientId`, `deviceId`, device label (`Quest 3`, `iPad`, `iPhone`, or `Desktop`), and accent. Presence rows expire after 4 seconds. A new client id on the same device replaces the previous presence. A live VR pose is not overwritten by a building-mode pose from the same device. Revision responses include peers except the caller's own `clientId` and `deviceId`. Status bar shows how many people are here. The local client never draws its own presence.
+
+The VR menu opens only when the left Y button crosses a firm press, on the rising edge, after the button has been released, and not again until the button has been released for 120 ms. Trigger, squeeze, thumbstick, focus and session events do not open it. While the menu is open it may be placed or snapped back in front of the headset. While it is closed, that placement does not show it. Entering VR, a travel error, or a failed edit leaves the menu closed.
+
+Bug reports and `capture_viewpoint` use a mono camera at the headset world pose, rendered offscreen, so a presenting Quest returns a visible screenshot. The headset pose in the report includes the VR rig transform.
+
+The Hobbiton bridge stays at the authored bank seat (`y = 14.2`). Client physics storage cannot move it.
+
+Bench sitters place the pelvis on the seat top, 0.556 m above the bench origin. Thighs rest on the seat and the lower legs hang in front of the front plank.
 
 ### Audio
 
@@ -1251,4 +1259,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.26`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.27`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

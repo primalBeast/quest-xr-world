@@ -1,4 +1,5 @@
 import { onChristmasIsland } from "../shared/islandRepair.ts";
+import { BRIDGE } from "../shared/shire.ts";
 import { livePosition } from "../shared/runner.ts";
 import { applyPhysicalForce, defaultPhysics,readPhysics,writePhysics, type ForceInput } from "../shared/physics.ts";
 import type { Quat, Vec3, WorldObject, WorldState } from "../shared/schema.ts";
@@ -73,7 +74,9 @@ export class LocalPhysics {
     const objects = world.objects.map(o => {
       const change = this.changes.get(o.id);
       if (!change) return o;
-      const copy={...o,rotation:change.rotation ?? o.rotation,position:change.position ?? o.position,props:{...o.props,...change.damage}};
+      // The bridge stays on the authored bank seat. Visitor storage cannot lift it.
+      const pinned = o.templateId===BRIDGE || o.id===BRIDGE;
+      const copy={...o,rotation:pinned ? o.rotation : change.rotation ?? o.rotation,position:pinned ? o.position : change.position ?? o.position,props:{...o.props,...change.damage}};
       writePhysics(copy,readPhysics(copy));
       return copy;
     });
@@ -102,6 +105,7 @@ export class LocalPhysics {
   }
 
   move(id: string, position: Vec3, rotation?: Quat) {
+    if (id===BRIDGE) return;
     this.changes.set(id, {...this.changes.get(id), position:{...position}, ...(rotation ? {rotation} : {})});
     this.save();
   }

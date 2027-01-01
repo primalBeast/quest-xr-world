@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bag, bridge, deckHeight, footpaths, holes, homeWidth, inn, mill, SHIRE_X, SHIRE_Z, STREAM_Z, walks } from "../shared/shire.ts";
+import { bag, bridge, deckHeight, footpaths, holes, homeWidth, inn, mill, SHIRE_X, SHIRE_Z, STREAM_Z, walks, BENCH_SEAT_TOP } from "../shared/shire.ts";
 import { clearWalk } from "../shared/shireAvoid.ts";
 import type { Obstacle } from "../shared/alienAvoidance.ts";
 import { dry, drySegment, onDeck, type Height, type Point } from "../shared/shireFooting.ts";
@@ -578,9 +578,13 @@ export class ShireHobbits {
       const ground=height(x+SHIRE_X,z+SHIRE_Z);
       const porch=this.porch && Math.abs(x-inn.x)<11 && z>inn.z+3.5 && z<inn.z+7.25;
       const y=crossing?bridge.y+deckHeight(span):porch?Math.max(ground,inn.y+.24):ground;
-      const seat=r.seated ? .62-.266*r.profile.appearance.height : 0;
+      // Thigh underside sits about 0.083*height below the seated pelvis joint.
+      const h=r.profile.appearance.height;
+      const seat=r.seated ? BENCH_SEAT_TOP-(.266*h-.083*h) : 0;
       r.lift=r.rig?damp(r.lift,seat,13,dt):seat;
-      root.position.set(x+SHIRE_X-origin.x,y+r.lift,z+SHIRE_Z-origin.z);
+      // Slide forward so the knees clear the front plank and the shins hang in front.
+      const forward=r.seated ? .16 : 0;
+      root.position.set(x+SHIRE_X-origin.x+Math.sin(r.yaw)*forward,y+r.lift,z+SHIRE_Z-origin.z+Math.cos(r.yaw)*forward);
       root.rotation.set(0,r.yaw,0);
       this.bounds.center.copy(root.position).y+=.55;
       root.visible=views===0 || this.frusta[0].intersectsSphere(this.bounds) ||

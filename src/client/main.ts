@@ -11,7 +11,8 @@ import { aimSearchlight, cloudLight, searchStrength } from "./baradDurLighting.t
 import { nightGlow, ShireLighting } from "./shireLighting.ts";
 import { ShireLawn } from "./shireLawn.ts";
 import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
-import { BRIDGE, SHIRE_X, SHIRE_Z, shireArrival, sceneryKind } from "../shared/shire.ts";
+import { BRIDGE, SHIRE_X, SHIRE_Z, seatShireBridge, shireArrival, sceneryKind } from "../shared/shire.ts";
+import { headsetSpectatorCamera, spectatorJpeg } from "./spectatorShot.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { island } from "../shared/heightmap.ts";
 import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
@@ -145,6 +146,7 @@ renderer.xr.addEventListener("sessionstart", () => {
   xrRig.rotation.set(0, player.yaw, 0);
   avatar.visible = false;
   applyXrPresentation(true);
+  xrSystem.arrive();
   sendPose(true);
 });
 renderer.xr.addEventListener("sessionend", () => {
@@ -586,6 +588,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     sharedSnapshot = next;
     next = localPhysics.merge(localBuild.merge(next));
   }
+  seatShireBridge(next.objects);
   const previous = state;
   if (previous?.worldId !== next.worldId || previous?.biomeRules.preset !== next.biomeRules.preset) {powder.reset();cafePowder.reset();clearAlienBodies();}
   if (previous && previous.worldId === next.worldId) {
@@ -2083,8 +2086,7 @@ function connectSocket() {
     if (message.type === "vr-controller-config" && message.config) applyVrControllerConfig(message.config);
     if (message.type === "presence") $("status-presence").textContent = `${message.presence.length} here`;
     if (message.type === "capture") {
-      renderer.render(scene, camera);
-      socket?.send(JSON.stringify({ type: "capture-result", requestId: message.requestId, imageDataUrl: canvas.toDataURL("image/jpeg", 0.7) }));
+      socket?.send(JSON.stringify({ type: "capture-result", requestId: message.requestId, imageDataUrl: captureFlatView() }));
     }
     if (message.type === "bug-report-request" && typeof message.requestId === "string") {
       pendingBugReport = { requestId: message.requestId, description: typeof message.description === "string" ? message.description : "" };
@@ -2674,9 +2676,9 @@ async function boot() {
     try {
       let revision: { revision?: number; updatedAt?: string; activeWorldId?: string; peers?: unknown[]; vrControllerConfig?: unknown } | null = null;
       try {
-        revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}`);
+        revision = await api(`/api/world/revision?clientId=${encodeURIComponent(presenceId)}&deviceId=${encodeURIComponent(deviceId)}`);
       } catch {
-        revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}`);
+        revision = await api(`/api/revision?clientId=${encodeURIComponent(presenceId)}&deviceId=${encodeURIComponent(deviceId)}`);
       }
       if (epoch!==travelEpoch) return;
       const changed = !state || revision?.revision !== state.revision || revision?.updatedAt !== lastWorldStamp || revision?.activeWorldId !== state.worldId;
@@ -3342,6 +3344,8 @@ const quietArrivals = new Set<string>();
 
 const presenceId = sessionStorage.getItem("qxr-client") || crypto.randomUUID();
 sessionStorage.setItem("qxr-client", presenceId);
+const deviceId = localStorage.getItem("qxr-device") || crypto.randomUUID();
+localStorage.setItem("qxr-device", deviceId);
 
 function deviceLabel(): string {
   const ua = navigator.userAgent;
@@ -3370,6 +3374,7 @@ type PeerPose = {
   clientId: string;
   name: string;
   device: string;
+  deviceId?: string;
   accent: string;
   x: number;
   y: number;
@@ -3413,7 +3418,7 @@ function namePill(text: string, accent: string): THREE.Sprite {
 }
 
 function applyPeers(list: PeerPose[]) {
-  list = list.filter((peer) => peer.clientId !== presenceId);
+  list = list.filter((peer) => peer.clientId !== presenceId && peer.deviceId !== deviceId);
   const seen = new Set(list.map((peer) => peer.clientId));
   for (const [id, peer] of peers) {
     if (seen.has(id)) continue;
@@ -3479,8 +3484,12 @@ function noteBugReportRequest(body: unknown) {
   pendingBugReport = { requestId: request.requestId, description: typeof request.description === "string" ? request.description : "" };
 }
 
-function captureBugScreenshot(): string {
-  if (!renderer.xr.isPresenting) renderer.render(scene, camera);
+function captureFlatView(): string {
+  if (renderer.xr.isPresenting) {
+    const shot = headsetSpectatorCamera(xrRig, renderer.xr.getCamera(), camera.far);
+    return spectatorJpeg(renderer, scene, shot);
+  }
+  renderer.render(scene, camera);
   const width = Math.max(1, Math.min(1280, canvas.width));
   const height = Math.max(1, Math.round(canvas.height * (width / Math.max(1, canvas.width))));
   const out = document.createElement("canvas");
@@ -3492,12 +3501,22 @@ function captureBugScreenshot(): string {
   return out.toDataURL("image/jpeg", 0.62);
 }
 
+function captureBugScreenshot(): string {
+  return captureFlatView();
+}
+
 function bugPose(object: THREE.Object3D | null | undefined) {
   if (!object) return null;
   const position = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
-  object.getWorldPosition(position);
-  object.getWorldQuaternion(quaternion);
+  if (renderer.xr.isPresenting && object === renderer.xr.getCamera()) {
+    xrRig.updateMatrixWorld(true);
+    position.copy(object.position).applyQuaternion(xrRig.quaternion).add(xrRig.position);
+    quaternion.copy(xrRig.quaternion).multiply(object.quaternion);
+  } else {
+    object.getWorldPosition(position);
+    object.getWorldQuaternion(quaternion);
+  }
   return { x: position.x + origin.x, y: position.y, z: position.z + origin.z, qx: quaternion.x, qy: quaternion.y, qz: quaternion.z, qw: quaternion.w };
 }
 
@@ -3640,6 +3659,7 @@ function sendPose(force = false) {
     worldId: state?.worldId ?? "",
     mode: renderer.xr.isPresenting ? "vr" : mode,
     clientId: presenceId,
+    deviceId,
     name: deviceLabel(),
     device: deviceLabel(),
     accent: accentHex(presenceId),

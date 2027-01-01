@@ -172,10 +172,10 @@ test("gardeners use tools, smokers sit on benches and walkers stroll above 6 deg
       expect(seated).toBe(true);
       expect(seen.has("smoke")).toBe(true);
       const {x,y,z}=root.position;
-      expect(scenerySites.some(b=>b.kind==="bench" && Math.hypot(x-b.x,z-b.z)<.05)).toBe(true);
+      expect(scenerySites.some(b=>b.kind==="bench" && Math.hypot(x-b.x,z-b.z)<.22)).toBe(true);
       const ground=height(x+SHIRE_X,z+SHIRE_Z);
       const support=z<inn.z+8?Math.max(ground,inn.y+.24):ground;
-      expect(y-support).toBeCloseTo(.62-.266*profile.appearance.height,5);
+      expect(y-support).toBeCloseTo(.556-(.266-.083)*profile.appearance.height,5);
     }else if(profile.role==="wanderer")expect(seen.has("walk")).toBe(true);
   }
   sim.sync([]);

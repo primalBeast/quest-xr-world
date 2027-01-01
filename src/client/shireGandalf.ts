@@ -289,7 +289,9 @@ export class ShireGandalf {
         r.offset.set(0,0);
       }
       const {x,z}=r.feet;
-      root.position.set(x+SHIRE_X-origin.x,floor(x,z),z+SHIRE_Z-origin.z);
+      const sit=r.seated?.14:0;
+      const lift=r.seated?.32:0;
+      root.position.set(x+SHIRE_X-origin.x+Math.sin(r.yaw)*sit,floor(x,z)+lift,z+SHIRE_Z-origin.z+Math.cos(r.yaw)*sit);
       root.rotation.set(0,r.yaw,0);
       r.render(dt,head,speed,floor);
     }

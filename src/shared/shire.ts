@@ -18,6 +18,21 @@ export const holes=[
   [35,-4,22.5,.94],[58,1,24,1.08],[81,-3,23,.88]
 ].map(([x,z,y,scale],i)=>site("hole-"+i,"Bagshot Row "+(i+1),x,z,y,Math.PI+.12*Math.sin(i*2),scale));
 export const bridge=site("bridge","Hobbiton Stone Bridge",0,STREAM_Z,WATER_Y,0);
+// Seat plank centre 0.53 m, plank thickness 0.052 m. Top surface is the sit plane.
+export const BENCH_SEAT_TOP=0.556;
+export const BENCH_SEAT_FRONT=0.28;
+export const BENCH_SEAT_BACK=-0.28;
+
+// The stone bridge is authored on the banks at the waterline. A client overlay,
+// terrain snap or stale save must not lift it onto the hillside.
+export function seatShireBridge(objects:{id:string;templateId:string;position:{x:number;y:number;z:number};props:{destroyed?:unknown}}[]){
+  const item=objects.find(object=>object.id===bridge.id || object.templateId===BRIDGE);
+  if(!item || item.props.destroyed===true)return false;
+  const x=SHIRE_X+bridge.x,z=SHIRE_Z+bridge.z,y=bridge.y;
+  if(item.position.x===x && item.position.y===y && item.position.z===z)return false;
+  item.position.x=x;item.position.y=y;item.position.z=z;
+  return true;
+}
 export const mill=site("mill","Hobbiton Watermill",16,-49,15.4);
 export const inn=site("inn","The Green Dragon",-13,-81,15.4,0);
 export const buildings=[bag,...holes,bridge,mill,inn];

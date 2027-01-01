@@ -72,13 +72,16 @@ it.each([true,false])("stays dry and grounded through the full tour, dusk and ni
       if(i%1000<500)eye.set(20,27,-10);
       else eye.copy(root.position).add(new T.Vector3(3,1.6,0));
       tick(sun);
-      const p=root.position,{x,y,z}=p;
+      const p=root.position,{y}=p;
+      const seated=!!sim["wizard"]?.seated;
+      const x=p.x-(seated?Math.sin(root.rotation.y)*.14:0);
+      const z=p.z-(seated?Math.cos(root.rotation.y)*.14:0);
       if(!root.visible || Math.abs(x)>100 || z< -88 || z>61 || !dry(x,z,height,span) ||
-        (last && (!drySegment(last,p,height,span) || last.distanceTo(p)>.8)))throw Error("Unsafe step "+p.toArray());
+        (last && (!drySegment(last,{x,z},height,span) || last.distanceTo(p)>.8)))throw Error("Unsafe step "+p.toArray());
       const terrain=height(x+SHIRE_X,z+SHIRE_Z);
       const porch=Math.abs(x-inn.x)<11 && z>inn.z+3.5 && z<inn.z+7.25;
       const floor=span && onDeck(x,z)?bridge.y+deckHeight(z-STREAM_Z):porch?Math.max(terrain,inn.y+.24):terrain;
-      if(Math.abs(y-floor)>1e-6)throw Error("Lost support "+p.toArray());
+      if(Math.abs(y-(seated?.32:0)-floor)>1e-6)throw Error("Lost support "+p.toArray());
       last=p.clone();
       if(sun===25){
         clips.add(sim["wizard"]!.clip);

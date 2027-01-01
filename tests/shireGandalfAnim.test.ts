@@ -67,7 +67,7 @@ test("pipe follows the hand, meets the lips on the draw, and lowers before exhal
       }
     }
     expect(b.pipe.position.length()).toBeGreaterThan(.25);
-    expect(pos(b.pelvis).y).toBeCloseTo(seated?.641:.937);
+    expect(pos(b.pelvis).y).toBeCloseTo(seated?.656:.937);
     expect(pos(b.footL).y).toBeCloseTo(.093);
     const rings=sprites().filter(s=>s.visible);
     expect(rings).toHaveLength(3);

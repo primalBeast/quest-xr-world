@@ -13,11 +13,11 @@ async function sessionCookie(): Promise<string> {
   return (session.headers.get("set-cookie") ?? "").split(";")[0];
 }
 
-async function postPose(clientId: string, x: number, z: number) {
+async function postPose(clientId: string, x: number, z: number, deviceId = clientId, mode = "playing") {
   const res = await fetch(`http://127.0.0.1:${port}/api/pose`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie: await sessionCookie() },
-    body: JSON.stringify({ clientId, name: clientId, device: "Desktop", x, y: 4, z, yaw: 0, fx: 0, fz: 1, mode: "playing" }),
+    body: JSON.stringify({ clientId, deviceId, name: clientId, device: "Desktop", x, y: 4, z, yaw: 0, fx: 0, fz: 1, mode }),
   });
   expect(res.status).toBe(200);
 }
@@ -32,8 +32,8 @@ describe("multiplayer presence", () => {
     await new Promise((resolve) => setTimeout(resolve, 220));
     await postPose("client-b", 8, 9);
 
-    const forA = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=client-a`).then((res) => res.json()) as { peers: Array<{ clientId: string }> };
-    const forB = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=client-b`).then((res) => res.json()) as { peers: Array<{ clientId: string; x: number }> };
+    const forA = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=client-a&deviceId=client-a`).then((res) => res.json()) as { peers: Array<{ clientId: string }> };
+    const forB = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=client-b&deviceId=client-b`).then((res) => res.json()) as { peers: Array<{ clientId: string; x: number }> };
     expect(forA.peers.map((peer) => peer.clientId)).toEqual(["client-b"]);
     expect(forB.peers.map((peer) => peer.clientId)).toEqual(["client-a"]);
     expect(forA.peers.some((peer) => peer.clientId === "client-a")).toBe(false);
@@ -50,14 +50,24 @@ describe("multiplayer presence", () => {
     expect(pose.z).toBeCloseTo(9);
   }, 20000);
 
-  it("prunes presence rows older than 25 seconds", async () => {
+  it("prunes presence rows older than 4 seconds", async () => {
     const db = openSqlite(sqlite);
     const row = db.prepare("select value from world_meta where key = ?").get("playerPresence") as { value: string };
     const peers = JSON.parse(row.value) as Array<{ clientId: string; updatedAt: number }>;
-    for (const peer of peers) peer.updatedAt = Date.now() - 26_000;
+    for (const peer of peers) peer.updatedAt = Date.now() - 5_000;
     db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("playerPresence", JSON.stringify(peers));
     db.close();
     const listed = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=client-a`).then((res) => res.json()) as { peers: unknown[] };
     expect(listed.peers).toEqual([]);
+  });
+
+  it("hides a reconnected session of the same device", async () => {
+    await postPose("quest-old", -6249, -2241, "quest-device", "building");
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    await postPose("quest-new", -6261, -2260, "quest-device", "vr");
+    const listed = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=quest-new&deviceId=quest-device`).then((res) => res.json()) as { peers: Array<{ clientId: string }> };
+    expect(listed.peers.some((peer) => peer.clientId === "quest-old" || peer.clientId === "quest-new")).toBe(false);
+    const other = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=watcher&deviceId=ipad-device`).then((res) => res.json()) as { peers: Array<{ clientId: string; deviceId: string }> };
+    expect(other.peers.map((peer) => peer.clientId)).toEqual(["quest-new"]);
   });
 });

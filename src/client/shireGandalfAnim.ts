@@ -262,7 +262,7 @@ export class GandalfAnimator {
     const wave=2*PI*this.phase,sway=p.walk*sin(wave),swing=p.walk*cos(wave);
     const breath=.006*sin(1.57*t)+.009*p.draw;
     b.pelvis.position.set(-.018-.028*sway-.068*p.brace,
-      .937-.026*swing*swing-.296*p.sit-.071*p.brace-.045*p.bow,
+      .937-.026*swing*swing-.281*p.sit-.071*p.brace-.045*p.bow,
       -.025*p.bow-.032*p.brace);
     b.pelvis.rotation.y=.065*swing;
     b.spine.rotation.set(.065+.24*p.bow+.18*p.brace+breath+.022*p.shake,
@@ -292,8 +292,10 @@ export class GandalfAnimator {
     }
     for(const side of ["L","R"] as const){
       const s=side==="L"?1:-1,phase=(this.phase+(s<0?.5:0))%1;
-      this.target.set(s*.109,0,this.contact(phase)+.46*p.sit);
+      this.target.set(s*.109,0,this.contact(phase)+.52*p.sit);
       this.target.y=.093+.079*p.walk*this.lift(phase)+(input.groundOffset?.(this.target)??0);
+      // Seated knees stay above the bench seat; shins drop in front of the plank.
+      if(p.sit)this.target.y=Math.max(this.target.y,.093);
       this.solve(b[`thigh${side}`],b[`shin${side}`],b[`foot${side}`],s*.08,0,1);
     }
   }
@@ -308,7 +310,7 @@ export class GandalfAnimator {
     // Lean about the planted ferrule. Slide the grip down the shaft to sit.
     const q=this.orientation.setFromEuler(this.angles.set(-.56*z-.013*tap-.08*p.brace-.12*p.bow,
       0,-.045*p.magic));
-    const slide=.296*p.sit+.059*p.brace;
+    const slide=.281*p.sit+.059*p.brace;
     b.staff.position.set(-.015,.015+slide,.044);
     b.staff.quaternion.identity();
     this.target.set(.036,1.305,-.029).sub(b.staff.position).applyQuaternion(q).add(base);

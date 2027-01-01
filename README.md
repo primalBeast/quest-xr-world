@@ -4,7 +4,9 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.26**
+Current version: **0.6.27**
+
+The VR menu opens only with a deliberate left Y press. It stays closed until that press, and it does not reopen by itself while you walk.
 
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien onto the ground, he starts running again across the whole island. A release onto a roof leaves him standing there. Putting an object down does not show a cylinder around it.
 

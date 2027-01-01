@@ -8,9 +8,11 @@ import { island } from "./heightmap.ts";
 import { isOrcWalkable, MORDOR_ORCS, orcTemplate } from "./mordorOrcs.ts";
 import type { WorldState } from "./schema.ts";
 import { seedShire } from "./shireSeed.ts";
+import { seatShireBridge } from "./shire.ts";
 import { chunkKey, sampleHeight } from "./terrain.ts";
 
 export function seedMiddleEarth(state:WorldState){
+  const bridgeSeated=state.biomeRules.preset==="middle-earth" && seatShireBridge(state.objects);
   const shireChanged=seedShire(state);
   const mordorChanged=seedMordorOrcs(state);
   const helmsChanged=seedHelmsDeep(state);
@@ -18,7 +20,7 @@ export function seedMiddleEarth(state:WorldState){
   const baradDurChanged=seedBaradDur(state);
   const gateChanged=seedBlackGate(state);
   const valleyChanged=seedRivendell(state);
-  return seedMinasTirith(state) || valleyChanged || gateChanged || baradDurChanged || isengardChanged || helmsChanged || mordorChanged || shireChanged;
+  return seedMinasTirith(state) || valleyChanged || gateChanged || baradDurChanged || isengardChanged || helmsChanged || mordorChanged || shireChanged || bridgeSeated;
 }
 
 export function seedMordorOrcs(state:WorldState){

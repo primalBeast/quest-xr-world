@@ -12,6 +12,7 @@ import { seatOnMesh } from "./contact.ts";
 import * as THREE from "three";
 import { XRControllerModelFactory } from "three/examples/jsm/webxr/XRControllerModelFactory.js";
 import { buttonPressed, groundedRigY, menuFaceAngles, snapTurn, stickAxes, stickMove, teleportRigXZ } from "../shared/xrControls.ts";
+import { MenuToggle, menuButtonDown, menuShouldShow } from "../shared/menuToggle.ts";
 import { stableWorldStep } from "../shared/xrPose.ts";
 import { APP_VERSION } from "../shared/version.ts";
 import { slotLabel, slotSave } from "./saves.ts";
@@ -283,6 +284,7 @@ export function createXrSystem(ctx: XrContext) {
   let vrConfig = defaultVrControllerConfig();
   const hud=xrHud(ctx,equipHand);
   let menuOpen = false;
+  const menuToggle = new MenuToggle();
   let menuMessage = "";
   const readOnly = "Shared world read-only • Moves and damage saved in this tab";
   const equipped: Record<VrHand, Weapon | null> = { left: "Gravity", right: "Gravity" };
@@ -609,8 +611,6 @@ export function createXrSystem(ctx: XrContext) {
       if (tool === "speak") ctx.setSpeakPoint(worldPoint(aim));
       else void ctx.applyTool(aim.clone(),false,undefined,undefined,tool).catch(() => {
         menuMessage = "Edit failed • Check your connection and edit access";
-        menuOpen = true;
-        page = "main";
         drawMenu();
       });
       return;
@@ -1332,7 +1332,10 @@ export function createXrSystem(ctx: XrContext) {
     if (presenting) launcher.tick(dt,collectRayTargets);
     else launcher.clear();
     advanceFlights(dt);
-    if (!presenting) menuOpen = menu.visible = menuCursor.visible = false;
+    if (!presenting) {
+      menuToggle.reset();
+      menuOpen = menu.visible = menuCursor.visible = false;
+    }
     const leftTool=toolFor("left"),rightTool=toolFor("right");
     const place=leftTool==="place" || rightTool==="place";
     const carve=leftTool==="carve" || rightTool==="carve";
@@ -1419,12 +1422,15 @@ export function createXrSystem(ctx: XrContext) {
         const action = actionFor(hand, input);
         if ((menuOpen || hud.busy(hand)) && input === "trigger") continue;
         if (input === "squeeze" && rotationTarget(hand)) continue;
-        if (action === "toggle_menu" && justPressed(hand, input)) {
-          menuOpen = !menuOpen;
-          menuMessage = "";
-          page = "main";
-          if (menuOpen) controllers.forEach(c=>release(c,null));
-          drawMenu();
+        if (action === "toggle_menu" && hand === "left" && input === "y_button") {
+          if (!leftPad) menuToggle.reset();
+          else if (menuToggle.press(menuButtonDown(leftPad.buttons[5]), performance.now())) {
+            menuOpen = !menuOpen;
+            menuMessage = "";
+            page = "main";
+            if (menuOpen) controllers.forEach(c=>release(c,null));
+            drawMenu();
+          }
         }
         if (!menuOpen && ctx.canWrite() && action === "destroy_impulse" && justPressed(hand, input)) destroyAimed(hand);
         if (action === "reset_ground" && justPressed(hand, input)) {
@@ -1505,7 +1511,8 @@ export function createXrSystem(ctx: XrContext) {
     ctx.xrRig.updateMatrixWorld(true);
 
     menuCursor.visible = false;
-    if (menuOpen && !menu.visible) {
+    // Placement runs only while the menu is already open. Snap-back never opens it.
+    if (menuShouldShow(menuOpen) && !menu.visible) {
       const xrCam = ctx.renderer.xr.getCamera();
       menuPosition(ctx.xrRig, xrCam, menu.position);
       menuAnchor.copy(menu.position);
@@ -1520,7 +1527,7 @@ export function createXrSystem(ctx: XrContext) {
       menu.rotation.x = facing.pitch;
       menu.rotation.z = 0;
     }
-    menu.visible = menuOpen;
+    menu.visible = menuShouldShow(menuOpen);
     if (menu.visible) {
       menu.position.set(menuAnchor.x - origin.x, menuAnchor.y, menuAnchor.z - origin.z);
       const xrCam = ctx.renderer.xr.getCamera();
@@ -1642,6 +1649,7 @@ export function createXrSystem(ctx: XrContext) {
   const torches = controllers.map(c => c.models.find(m => m instanceof TorchModel)!);
   const manipulating=(id:string)=>pending.has(id) || flights.has(id) || controllers.some(c=>c.grabId===id);
   function arrive() {
+    menuToggle.reset();
     menuOpen=menu.visible=menuCursor.visible=false;
     page="main";
     hoverButton=lastHoverDrawn=null;
@@ -1668,7 +1676,6 @@ export function createXrSystem(ctx: XrContext) {
   function travelError(error:unknown) {
     if (!ctx.renderer.xr.isPresenting) return;
     page="worlds";
-    menuOpen=true;
     menuMessage=error instanceof Error ? error.message : "Travel failed. Try again.";
     drawMenu();
   }
