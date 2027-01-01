@@ -17,6 +17,7 @@ export const NIGHT_LIGHT_PLACES = [
   "weathertop",
   "rivendell",
   "minas-tirith",
+  "osgiliath",
   "helms-deep",
   "isengard",
   "erebor",

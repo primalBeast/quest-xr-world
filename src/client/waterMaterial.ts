@@ -1,3 +1,4 @@
+import { anduinMist } from "./osgiliathMaterials.ts";
 import * as THREE from "three";
 import { skyRadiance } from "./skyDome.ts";
 
@@ -8,7 +9,7 @@ export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMateri
     transparent: true,
     depthWrite: false,
     uniforms: {
-      ...sky.uniforms,
+      ...sky.uniforms, anduinMist,
       uTime: { value: 0 },
       uDeep: { value: new THREE.Color("#0b3d66") },
       uShallow: { value: new THREE.Color("#3ec6c0") },
@@ -29,6 +30,7 @@ export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMateri
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uDeep,uShallow;
+      uniform float anduinMist;
       varying vec3 vWorld;
       varying vec2 sea;
       #define OCEAN
@@ -70,6 +72,21 @@ export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMateri
         vec3 color=mix(water,reflection,.09+.77*fresnel);
         float opacity=.96;
         #ifdef DEEPING_STREAM
+          if(anduinMist>0.){
+            // Carry the valley haze up the Morgulduin as well as along the
+            // Anduin. Fade the reflection with distance on the uphill reach.
+            float distanceM=length(cameraPosition-vWorld);
+            float eddies=texture2D(field,sea*.055+vec2(0.,-uTime*.06)+ripple*.01).r;
+            float light=.04+daylight+.38*flash;
+            vec3 channel=vec3(.068,.113,.119)*light*(.68+.62*eddies+.08*swell.x);
+            vec2 reach=abs(sea-vec2(2473.,3640.));
+            float shade=(1.-smoothstep(6.,13.,reach.y))*smoothstep(21.,30.,reach.x);
+            channel*=1.-shade*.49;
+            channel=mix(channel,reflection,.025+(.06+.19*eddies)*fresnel);
+            channel=mix(channel,vec3(.205,.255,.31)*light,smoothstep(65.,255.,distanceM)*.93);
+            channel=mix(channel,horizon,smoothstep(200.,880.,distanceM));
+            color=mix(color,channel,anduinMist);
+          }
           // Sheltered Entwash bend. Leave a little moving sky in the troughs.
           float wash=1.-smoothstep(132.,210.,length(sea-vec2(-581.,1304.)));
           if(wash>0.){

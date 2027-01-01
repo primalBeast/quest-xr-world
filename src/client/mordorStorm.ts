@@ -1,3 +1,4 @@
+import { anduinMist } from "./osgiliathMaterials.ts";
 import * as T from "three";
 import { flashEnvelope, mordorRimDistance, mordorStrike, strikeAt, strikeRandom } from "../shared/mordor.ts";
 import { Lightning } from "./lightning.ts";
@@ -53,7 +54,7 @@ const fragmentShader=`
   uniform highp sampler3D lobes;
   uniform vec3 centre,halfSize,haze;
   uniform vec2 origin,strike;
-  uniform float flash,day,detail,seconds;
+  uniform float flash,day,detail,seconds,anduinMist;
   uniform mat4 projectionMatrix;
   void main(){
     vec3 eye=cameraPosition+vec3(origin.x,0.,origin.y);
@@ -155,6 +156,7 @@ const fragmentShader=`
     color+=mix(vec3(1.,.69,.43),vec3(.85,.76,.69),day)*pulse
       *(mix(.21,.035,day)+1.28*relief*relief);
     color=mix(color,haze,.21*smoothstep(3500.,24000.,distanceM));
+    color=mix(color,haze,anduinMist*day*(.47+.42*relief));
     gl_FragColor=vec4(color,alpha);
     #include <colorspace_fragment>
   }
@@ -167,7 +169,7 @@ export class MordorStorm {
     rimMask:{value:null as T.DataTexture|null},lobes:{value:null as T.Data3DTexture|null},
     centre:{value:centre},halfSize:{value:halfSize},seconds:{value:0},day:{value:0},
     flash:{value:0},strike:{value:new T.Vector2()},origin:{value:new T.Vector2()},
-    detail:{value:1},haze:{value:new T.Color()}
+    anduinMist,detail:{value:1},haze:{value:new T.Color()}
   };
   readonly groundFlash=new T.Uniform(new T.Vector3());
   private readonly lightning=new Lightning();

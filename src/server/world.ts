@@ -953,7 +953,7 @@ export class WorldEngine {
         const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
         const distance = blastDistance(o,point,Math.hypot(x,y,z));
         // A roaming alien's saved anchor can be on the far side of the island.
-        const site=fortressSite(o.templateId);
+        const site=fortressSite(o.templateId,o.id);
         const reach=site ? site.radius*Math.max(o.scale.x,o.scale.y,o.scale.z) : 14;
         if (distance >= BLAST_RADIUS && !(o.id===direct && (distance<reach || o.templateId==="village-grey"))) continue;
         const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);

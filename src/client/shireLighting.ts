@@ -71,6 +71,7 @@ export class ShireLighting {
   readonly halos=glowBatch(true);
   private sources:Source[]=[];
   private selected:Source[]=[];
+  private visibleSources:Source[]=[];
   private lastEye=new T.Vector3();
   private nextSelection=0;
   private origin=new T.Vector2();
@@ -87,7 +88,6 @@ export class ShireLighting {
     this.dirty ||= terrainDirty || origin.x!==this.origin.x || origin.z!==this.origin.y;
     this.origin.set(origin.x,origin.z);
     const add=(matrix:T.Matrix4,local:{x:number;y:number;z:number;nx:number;nz:number},flame:boolean)=>{
-      if(count===capacity)return;
       const source=this.sources[count]??={key:"",position:new T.Vector3(),normal:new T.Vector3(),phase:0,score:0,flame};
       const {position:p,normal:n}=source;
       const {x,y,z}=p;
@@ -133,7 +133,15 @@ export class ShireLighting {
         v.subVectors(source.position,eye);
         source.score=v.lengthSq()*(v.dot(forward)<0?1.35:1);
       }
-      this.selected=this.sources.slice().sort((a,b)=>a.score-b.score).slice(0,this.lights.length);
+      // The last seeded district may be the closest. Cap halo instances
+      // after ranking, so distant sources cannot crowd out local fires.
+      const ranked=this.sources.slice().sort((a,b)=>a.score-b.score);
+      this.selected=ranked.slice(0,this.lights.length);
+      if(count>capacity){
+        const visible=ranked.slice(0,capacity);
+        this.dirty ||= visible.some((source,i)=>this.visibleSources[i]!==source);
+        this.visibleSources=visible;
+      }else this.visibleSources=this.sources;
     }
     const dt=this.lastTime?Math.min(.05,Math.max(0,time-this.lastTime)):0;
     this.lastTime=time;
@@ -143,7 +151,8 @@ export class ShireLighting {
     }
     for(const source of this.selected){
       if(this.slots.some(slot=>slot.key===source.key))continue;
-      const free=this.slots.find(slot=>!slot.key || slot.intensity<=0.02);
+      // A newly reserved slot still has zero intensity until the fade below.
+      const free=this.slots.find(slot=>!slot.key);
       if(!free)continue;
       free.key=source.key;
       free.intensity=0;
@@ -177,7 +186,7 @@ export class ShireLighting {
     const matrix=new T.Matrix4(),centre=new T.Vector3(),params=new T.Color();
     pools.count=halos.count=0;
     const rows=[0,1,2].map(i=>pools.geometry.getAttribute("row"+i) as T.InstancedBufferAttribute);
-    for(const {position:p,normal:n,flame,phase} of this.sources){
+    for(const {position:p,normal:n,flame,phase} of this.visibleSources){
       // Pack brightness, phase and flame flag into the instance colour attribute.
       params.setRGB(flame?.67:.38,phase,+flame);
       centre.copy(p).addScaledVector(n,.14);

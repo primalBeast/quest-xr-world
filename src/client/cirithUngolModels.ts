@@ -649,8 +649,7 @@ function keep(k:Batch){
     k.group.add(group);
   }
 }
-export function cirithUngolModel(id:string){
-  const root=new T.Group();
+export function cirithUngolModel(id:string,root=new T.Group()){
   const animated:{group:T.Group,update:(t:number)=>void}[]=[];
   const piers:T.InstancedMesh[]=[];
   let broken=0;

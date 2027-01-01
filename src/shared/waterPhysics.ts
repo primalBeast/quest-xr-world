@@ -1,3 +1,4 @@
+import { osgiliathSite, osgiliathBlocked, osgiliathDeck } from "./osgiliath.ts";
 import { cirithUngolSite, cirithBlocked, cirithDeck, cave } from "./cirithUngol.ts";
 import { fangornBlocked, fangornSite } from "./fangorn.ts";
 import { weathertopSite, weathertopDeck, weathertopBlocked } from "./weathertop.ts";
@@ -53,7 +54,8 @@ export function supportHeight(
   let support = seabedHeight(terrain, waterLevel);
   for (const object of objects) {
     const cirith=cirithUngolSite(object.templateId,object.id);
-    const site=cirith??fortressSite(object.templateId);
+    const city=osgiliathSite(object.templateId,object.id);
+    const site=city??cirith??fortressSite(object.templateId);
     if((site || object.templateId===BRIDGE) && !object.props.destroyed){
       const {rotation:q,position:p,scale:s}=object;
       const c=1-2*q.y*q.y, sin=2*q.w*q.y;
@@ -62,10 +64,11 @@ export function supportHeight(
       if(site){
         if(fangornSite(site.id))continue;
         const localX=u+site.x,localZ=v+site.z;
-        if(cirith){
-          const deck=cirithDeck(site.id,localX,cirith.y+(feetY-p.y)/s.y,localZ);
+        const fixed=city??cirith;
+        if(fixed){
+          const deck=city ? osgiliathDeck(city.id,localX,localZ) : cirithDeck(site.id,localX,fixed.y+(feetY-p.y)/s.y,localZ);
           if(deck!==undefined){
-            const level=p.y+(deck-cirith.y)*s.y;
+            const level=p.y+(deck-fixed.y)*s.y;
             if(site.id===cave && support===terrain)support=level;
             else if(feetY>=level-STEP_UP)support=Math.max(support,level);
           }
@@ -206,10 +209,12 @@ export function blockedAtFortress(x:number,y:number,z:number,objects:readonly Wo
     const ruins=weathertopSite(o.templateId);
     const forest=fangornSite(o.templateId);
     const cirith=cirithUngolSite(o.templateId,o.id);
-    if((!cirith && !forest && !ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
+    const bank=osgiliathSite(o.templateId,o.id);
+    if((!bank && !cirith && !forest && !ruins && !bree && !mountain && !city && !valley && !gate && o.templateId!=="barad-dur-base") || o.props.destroyed)continue;
     const {position:p,rotation:q,scale:s}=o,c=1-2*q.y*q.y,a=2*q.w*q.y;
     const u=((x-p.x)*c-(z-p.z)*a)/s.x,v=((z-p.z)*c+(x-p.x)*a)/s.z,h=(y-p.y)/s.y;
-    if(cirith ? cirithBlocked(cirith.id,u+cirith.x,h+cirith.y,v+cirith.z,Number(o.props.brokenPosts??0))
+    if(bank ? osgiliathBlocked(bank.id,u+bank.x,h+bank.y,v+bank.z,Number(o.props.brokenPosts??0))
+      : cirith ? cirithBlocked(cirith.id,u+cirith.x,h+cirith.y,v+cirith.z,Number(o.props.brokenPosts??0))
       : forest ? fangornBlocked(forest.id,u,h,v)
       : ruins ? weathertopBlocked(u,h,v,Number(o.props.brokenPosts??0))
       : bree ? breeBlocked(bree.id,u,h,v,Number(o.props.brokenPosts??0))

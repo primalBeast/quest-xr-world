@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.40**
+Current version: **0.6.41**
 
 Watch a Quest player from an iPad, iPhone, or desktop browser. Open **Watch**, or `/?watch=1`, then pick the VR player. The view follows their headset and stays read-only. A direct link is `/?watch=<sessionId>`.
 
@@ -13,6 +13,8 @@ The VR menu opens only with a deliberate left Y press. It stays closed until tha
 Save and Load sit on the VR menu and the desktop builder panel. Save stores the current world, including moved objects and damage. A save shows a confirmation, and each used slot shows its saved date and time. Load restores any earlier save. After the Gravity Gun releases the Christmas Island grey alien onto the ground, he starts running again across the whole island. A release onto a roof leaves him standing there. Putting an object down does not show a cylinder around it.
 
 ## Middle-earth
+
+Choose **Osgiliath** in Teleport to arrive on the west bank of the Anduin facing the Great Bridge. Look past the ruined bridge house for the split slate dome on the far bank. Follow the lane past the fallen column drums, then climb between the two ruined watch turrets. The rise hides the missing span from the street. Stay near the middle of the west deck and look down just before the broken edge to see the Anduin below. For a side view of the arches and pointed piers, head south along the quay. Choose **Osgiliath Bridge** to explore the east bank facing west. Turn around, walk 10 m east, then turn right and climb the broad stairs to the empty pedestal beneath the broken Dome of Stars. On either bank, take the steps north of the bridge down to the quay and follow the waterfront under the arch. At dusk, braziers light both streets, the surviving bridge ends and the tower stairs. The fires go out when their structure collapses.
 
 In the development build, choose **Straight Stair** in Teleport to climb from the Morgul valley. Stone kerbs and broad turning platforms on the **Winding Stair** lead to **Torech Ungol**, the western tunnel mouth. Stay on the lighter strip between the rubble banks and follow the thickening grey webs to the eastern exit. **Shelob's Lair** puts you on that strip facing Shelob. Choose **Cirith Ungol** for a view of the tower from the pass. From the rocky saddle, look up for the three stepped tiers and split crown and down to the right for the torchlit arch. Follow the cleft east and turn north up the steps between the Two Watchers, each carved with three vulture heads and hooked talons.
 

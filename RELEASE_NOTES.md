@@ -1,3 +1,9 @@
+## v0.6.41 — 2027-01-01
+
+- Added Osgiliath on both banks of the Anduin in Middle-earth. Teleport to **Osgiliath** for the western ruins or **Osgiliath Bridge** for the east square. Explore the surviving bridge approaches, quays and arcades, then climb into the Tower of the Stone beneath its shattered dome. Cool river haze separates the pale arcades and broken bridge houses from the mountains beyond.
+- Opened the western approach, scattered fallen columns along the street and weathered the limestone with cracks, runoff and moss. Two arches survive on each bank. The west road climbs over the vaults between ruined watch turrets. Broken parapets frame the worn paving, and sections of fallen arches and cornices rise from the water below the breach. The jagged gap in the roadway is about 49 m wide.
+- Added braziers to both banks, the bridge and the Tower of the Stone. They fade with daylight and share the eight nearest lights. Weapons and explosions can break supports. Collapsed sections lose their lights, walking surfaces and collision until restored.
+
 ## v0.6.40 — 2027-01-01
 
 - Deep inside Shelob's Lair the cave stays at a fixed low ambient. Sun and sky light fade out past the entrance, so the headlamp or a torch is needed. The mouth still follows the outdoor day and night light and blends into that darkness over the first stretch of tunnel.

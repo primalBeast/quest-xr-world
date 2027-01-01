@@ -19,6 +19,7 @@ import { headsetWorldLook } from "../shared/xrControls.ts";
 import { applyDesktopTurn, desktopKeyAxes, dragLook, selectionCapturesDrag } from "../shared/desktopControls.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { island } from "../shared/heightmap.ts";
+import { anduinMist, riverMist } from "./osgiliathMaterials.ts";
 import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
 import { inlandMaterial } from "./hydrology.ts";
 import { placementAt, groundCrossing } from "./placement.ts";
@@ -762,7 +763,10 @@ function applyEnvironment(lightning = 0) {
   scene.environmentIntensity = snap.environment;
   const shire=onIsland() && island?.grid.shire
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-shireArrival.x,player.z-shireArrival.z),102,158) : 0;
-  hemi.intensity = snap.ambient+shire*snap.daylight*1.18;
+  anduinMist.value=onIsland() && island?.grid.shire ? riverMist(player.x,player.z) : 0;
+  const overcast=anduinMist.value*snap.daylight;
+  hemi.intensity = snap.ambient+shire*snap.daylight*1.18+overcast*1.52;
+  keyLight.intensity*=1-.26*overcast;
   sunAltitude=snap.sunAltitude;
   glow=nightGlow(sunAltitude);
   fortressGlow.value=glow;
@@ -782,6 +786,7 @@ function applyEnvironment(lightning = 0) {
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-cafe.x,player.z-cafe.z),30,46) : 0;
   const fog=scene.fog as THREE.FogExp2;
   fog.density=onIsland() ? islandFogDensity(fogDensity,island?.grid.size) : THREE.MathUtils.lerp(fogDensity,Math.max(fogDensity,.018),village*(1-snap.daylight));
+  fog.density+=anduinMist.value*(.00142+.046*fogDensity);
   if (renderer.xr.isPresenting) fog.density *= 1.18;
   const palette = skyPalette(snap.sunAltitude, weather, snap.cloudCover);
   const top = sky.material as THREE.ShaderMaterial;
@@ -794,7 +799,8 @@ function applyEnvironment(lightning = 0) {
     top.uniforms.top.value.lerp(flashTint,lightning*.16);
     top.uniforms.horizon.value.lerp(flashTint,lightning*.24);
   }
-  fog.color.set(palette.horizon);
+  top.uniforms.top.value.lerp(cloudFill,.55*overcast);
+  fog.color.set(palette.horizon).lerp(cloudFill,.5*overcast);
   const ash=mordorCoverage(state?.biomeRules.preset,player.x,player.z);
   if(ash>0){
     keyLight.intensity*=1-.78*ash;
@@ -3985,6 +3991,8 @@ renderer.setAnimationLoop((time) => {
     uniforms.intensity.value=atmosphere.weather==="snow_flurry"?1:.58;
   }
   const skyNow = skyRig.update(atmosphere, dt, clock, player.x - origin.x, player.y, player.z - origin.z,localSnow);
+  const cover=sky.material.uniforms.cover;
+  cover.value+=anduinMist.value*.66*(1-cover.value);
   const previousFlash=stormFlash;
   stormFlash=storm.update(onIsland()?state!.biomeRules.seed:undefined,clock,player,origin,
     sky.material.uniforms.sunDir.value.y,sky.material.uniforms.horizon.value,meshHeightAt,localThunder);

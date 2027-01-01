@@ -1,3 +1,4 @@
+import { osgiliathSite } from "./osgiliath.ts";
 import { cirithUngolSite } from "./cirithUngol.ts";
 import { fangornSite } from "./fangorn.ts";
 import { weathertopSite } from "./weathertop.ts";
@@ -11,6 +12,8 @@ import { helmsSite } from "./helmsDeep.ts";
 import { isengardSite } from "./isengard.ts";
 
 // Fixed assemblies share damage, targeting and terrain-following rules.
-export function fortressSite(id:string){
-  return helmsSite(id) ?? isengardSite(id) ?? baradDurSite(id) ?? blackGateSite(id) ?? rivendellSite(id) ?? minasTirithSite(id) ?? ereborSite(id) ?? breeSite(id) ?? weathertopSite(id) ?? fangornSite(id) ?? cirithUngolSite(id);
+export function fortressSite(id:string,objectId?:string){
+  const city=osgiliathSite(id,objectId);
+  if(city)return city;
+  return helmsSite(id) ?? isengardSite(id) ?? baradDurSite(id) ?? blackGateSite(id) ?? rivendellSite(id) ?? minasTirithSite(id) ?? ereborSite(id) ?? breeSite(id) ?? weathertopSite(id) ?? fangornSite(id) ?? cirithUngolSite(id,objectId);
 }

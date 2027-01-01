@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.40**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.41**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.40`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.41`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.40"
+APP_VERSION = "0.6.41"
 SCHEMA_VERSION = 1
 ```
 
@@ -284,6 +284,18 @@ Build weathered ivory ashlar walls with battered buttresses, crenellations, arca
 Install the lower three tiers, upper three tiers with prow, and Citadel as separate fixed fortress objects with six, six and four supports respectively. Add the three templates and two landmarks once, respecting removals, portal transfers and saved coordinates. Confirm rotated strikes, individual post visibility across detail changes and independent collapse on the third support loss. Verify dry, clear arrivals 8 cm above the apron at (2389, 30, 3452) facing the gate and court at (2301, 180, 3455) facing (2295, 3451) in XZ. Raycast the passage, paving, stairs and spire sightlines.
 
 Switch cached geometry at 190 and 680 m and cull at 4,200 m. Enforce `MINAS_TIRITH_BUDGET` for all three intact objects per eye, including the fountain and supports. Limit near to 110,000 triangles and 24 calls, mid to 31,000 and 21, far to 3,800 and 10. Check daylight and dusk from the Pelennor, both flanks and the court. Verify Quest frame time separately.
+
+### Osgiliath
+
+Reuse the schema-1 `cirith-ungol` template for four fixed objects selected by ID. Seed `osgiliath-west`, `osgiliath-east`, `osgiliath-great-bridge` and `osgiliath-stone` once, respecting existing objects and portal transfers. Keep the template count at or below 128. Verify dry, unobstructed arrivals 8 cm above **Osgiliath** at (2390, 12, 3640) looking east and **Osgiliath Bridge** at (2565, 14, 3640) looking west.
+
+Grade both banks from z=3605 to 3678 before saved edits, blending the perimeter over 16 m. Preserve the Anduin channel and confluence. Check the 8.2 m quays, southeast terrace, stepped access, damaged landings, cobbled approaches and 18 m tower court. Build 30 ruined houses and six taller shells, four pierced arcades, fallen drums, banners and broken statues in stained ashlar. Carry the 15 m wide road from x=2400 and 2546 over a five-span alignment on pointed piers. Grade the west approach down from 12 m at arrival to 11.36 m at the abutment, then rise along a sine curve to 14.7 m at x=2431 and stay level to the broken lip. Raise the east half from 13 m to 15.2 m. Derive pier heights and walking support from the same deck profile. Carry two surviving arches per bank over pointed cutwaters with a single solid vault under each surviving span, projecting wedge stones, a continuous string course and broken parapets. Match deck support to the jagged central breach, roughly 49 m wide, with exposed ribs and drowned masonry. Set the Tower of the Stone at (2575, 18, 3655) with a two-storey arcaded drum, a ribbed slate dome split open toward the river, a smaller domed hall and a walkable lower chamber with an empty pedestal.
+
+The west crown can hide the breach at arrival. Verify clear sightlines to the water at (2473, 3640) from (2473, 16, 3588) and from eye height at (2447, 3640). Check the west approach for open sky above the full six-metre street from X 2372 to 2400. Collapse the southern corner house at the west arrival and leave the last northern gallery bays open. Mix cellar ruins and stepped wall returns with hollow upper storeys and pierced river façades. Use slipped courses, scattered ashlar, fallen drums and short grass at the street edges. Frame the crossing with pierced watch turrets on chamfered piers. Use partial arch rings, tilted cornices and scattered voussoirs below the breach. Keep the walking lanes clear between the damaged margins. Vary limestone course heights, joint spacing and wear. Use a repeating height field for normals, with independent runoff and moss across blocks. The broken bridge houses have arched returns, and the parapets lose courses towards each fracture. Use local diffuse daylight and haze to separate the limestone from the valley and distant storm. Fade the effect to zero before Minas Tirith. Preserve the global clock, weather and water simulation.
+
+Register 36 braziers on the four assembly roots. Use six on each bank, twelve on the bridge and twelve at the tower, including four on the drum. Keep the bowls, moving flames and baked light on masonry in the existing batches through far detail. Drive emission with the shared daylight fade. Rank sources before limiting the halo batch to 384 and use the shared eight point lights. Verify that crossfading tiers do not double the sources and that destroying a site removes its lighting, collision and walking surfaces. Test a weapon strike and nearby explosions against the bridge piers, then restore the bridge and verify support.
+
+In `tests/osgiliath.test.ts`, check walking support and mesh headroom along both streets, decks, quays, water steps and tower entrance. Check swimming depth, pier and wall collision, individual support loss and third-hit frame collapse. Select cached detail at 148, 480 and 1,450 m with 8 m hysteresis, 20 m prefetch and a 0.45 s fade. Hide at 4,200 m. Require decreasing triangle counts, at most 110,000 near triangles and 26 calls across all four sites, and fewer than 400 impostor triangles. Verify frame time separately on Quest 3.
 
 ### Cirith Ungol and Shelob’s Lair (unreleased)
 
@@ -1298,4 +1310,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.40`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.41`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

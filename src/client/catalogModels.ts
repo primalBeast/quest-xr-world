@@ -1,3 +1,5 @@
+import { osgiliathModel } from "./osgiliathModels.ts";
+import { osgiliathSite } from "../shared/osgiliath.ts";
 import { cirithUngolModel } from "./cirithUngolModels.ts";
 import { cirithUngolSite } from "../shared/cirithUngol.ts";
 import { fangornSite } from "../shared/fangorn.ts";
@@ -39,8 +41,24 @@ import { WeaponModel } from "./weaponModels.ts";
 type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
+// The last catalog slot is shared. Placement supplies the object ID after
+// construction, and can restore broken posts before the first LOD tick.
+function fixedLandmark(id:string){
+  const root=new T.Group();
+  let tick:Tick|undefined,mask=0;
+  root.userData.syncPosts=(value:number)=>{mask=value;};
+  return {root,tick:(...args:Parameters<Tick>)=>{
+    if(!tick){
+      const site=osgiliathSite(id,root.userData.objectId);
+      tick=site ? osgiliathModel(site,root) : cirithUngolModel(id,root).tick;
+      root.userData.syncPosts(mask);
+    }
+    tick(...args);
+  }};
+}
+
 export function catalogModel(id:string) {
-  const fortress=cirithUngolSite(id) ? cirithUngolModel : fangornSite(id) ? fangornModel : weathertopSite(id) ? weathertopModel : breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
+  const fortress=cirithUngolSite(id) || osgiliathSite(id) ? fixedLandmark : fangornSite(id) ? fangornModel : weathertopSite(id) ? weathertopModel : breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
   if(fortress){
     const {root,tick}=fortress(id);
     modelTicks.set(root,tick);
