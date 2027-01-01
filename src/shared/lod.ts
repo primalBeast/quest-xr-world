@@ -41,13 +41,13 @@ export function lodLevel(distance: number, band: LodBand, previous: number = -2)
 
 export function lodChoice(distance: number, band: LodBand, previous: number = -2): LodChoice {
   const level = lodLevel(distance, band, previous);
-  if (level < 0) return { level: -1, next: -1, mix: 0 };
+  if (level === -1) return { level: -1, next: -1, mix: 0 };
   const limits = edges(band);
   const start = limits[level] - band.crossfade;
   if (distance <= start || level === 3) return { level, next: level, mix: 0 };
   const next = (level + 1) as LodLevel | 4;
   const mix = Math.min(1, Math.max(0, (distance - start) / Math.max(0.001, band.crossfade)));
-  return { level, next: next > 3 ? -1 : next, mix };
+  return { level, next: next === 4 ? -1 : next, mix };
 }
 
 /** Stable screen-door threshold in 0..1 from a world position. */

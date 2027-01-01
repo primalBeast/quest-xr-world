@@ -49,7 +49,7 @@ export function updateBoundLods(x: number, z: number) {
     const distance = Math.hypot(item.root.position.x - x, item.root.position.z - z);
     const choice = lodChoice(distance, item.band, item.current);
     item.root.visible = choice.level >= 0;
-    if (choice.level < 0) continue;
+    if (choice.level === -1) continue;
     if (choice.level !== item.current || !item.shown) {
       if (item.shown) item.root.remove(item.shown);
       if (item.fading) item.root.remove(item.fading);
@@ -58,7 +58,7 @@ export function updateBoundLods(x: number, z: number) {
       item.fading = null;
       item.current = choice.level;
     }
-    if (choice.mix > 0 && choice.next !== choice.level && choice.next >= 0) {
+    if (choice.mix > 0 && choice.next !== choice.level && choice.next !== -1) {
       if (!item.fading) {
         item.fading = item.build(choice.next);
         item.root.add(item.fading);

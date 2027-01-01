@@ -1,3 +1,4 @@
+import { CHARACTER_LOD } from "../shared/lod.ts";
 import * as T from "three";
 import { bag, bridge, deckHeight, inn, scenerySites, SHIRE_X, SHIRE_Z, STREAM_Z } from "../shared/shire.ts";
 import { GANDALF_TEMPLATE_ID, gandalfPlaces as places, gandalfWalkableSegment, isGandalfWalkable } from "../shared/shireGandalf.ts";
@@ -160,7 +161,7 @@ class Wizard {
   }
   render(dt:number,head:T.Vector3,speed:number,floor:Height){
     const d=head.distanceTo(this.root.position);
-    this.root.visible=d<=120;
+    this.root.visible=d<CHARACTER_LOD.hide;
     if(!this.root.visible)return;
     if(!this.rig){
       this.rig=createGandalfRig();
@@ -171,8 +172,7 @@ class Wizard {
       }
       this.animator=new GandalfAnimator(this.rig);
     }
-    const tier=d<15?0:d<45?1:2;
-    this.rig.setLod(tier);
+    const tier=this.rig.updateLod(d);
     this.rig.updateNameplate(d);
     const sin=Math.sin(this.yaw),cos=Math.cos(this.yaw);
     this.animator!.update(dt,{clip:this.clip,speed,seated:this.seated,lodTier:tier,

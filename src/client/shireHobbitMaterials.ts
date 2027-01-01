@@ -31,7 +31,7 @@ function atlas(){
         continue;
       }
       const weave=Math.sin(x*1.6)*Math.cos(y*1.6);
-      let relief=weave*.24+noise*.4, value=.91, rough=.87, metal=0;
+      let alpha=1, relief=weave*.24+noise*.4, value=.91, rough=.87, metal=0;
       switch(key){
         case "tweed":relief+=.34*Math.sin((x+y)*1.5)+noise*.46+.18*Math.cos((x-y)*.62);break;
         case "herringbone":relief+=.38*Math.sin((y+Math.abs(x%24-12))*.94);break;
@@ -47,6 +47,8 @@ function atlas(){
         case "down":{
           const strand=x+5*Math.sin(y*.09+x*.045)+.15*y;
           relief=.65*Math.sin(1.8*strand)+noise*.43;
+          const edge=((x-64)/53)**2+((y-64)/53)**2;
+          alpha=.87-.59*edge+.48*Math.sin(strand*1.8)+.21*Math.cos(strand*.51)+noise*.25;
           value=.81+.13*Math.sin(strand*.7);rough=.61;break;
         }
         case "metal":relief=noise*.17;rough=.24;metal=.74;value=1;break;
@@ -58,7 +60,7 @@ function atlas(){
       const j=i*4;
       image.data[j]=image.data[j+1]=v*255;
       image.data[j+2]=(kind==="surface"?metal:v)*255;
-      image.data[j+3]=255;
+      image.data[j+3]=kind==="albedo"?255*alpha:255;
     }
     ctx.putImageData(image,0,0);
     const texture=new T.CanvasTexture(canvas);
@@ -72,7 +74,7 @@ function atlas(){
 }
 let shared:T.MeshStandardMaterial|undefined, users=0;
 export function acquireMaterial(){
-  shared??=new T.MeshStandardMaterial({vertexColors:true,...atlas()});
+  shared??=new T.MeshStandardMaterial({vertexColors:true,alphaTest:.42,...atlas()});
   users++;
   return shared;
 }

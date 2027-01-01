@@ -1,3 +1,4 @@
+import { batchFade, hedgeBands, modelChoice, willowBands } from "./shireModelLod.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as T from "three";
 import { sceneryRanges, type Kind } from "../shared/shire.ts";
@@ -77,11 +78,67 @@ class Garden extends Kit {
 }
 const point=(r:number,a:number,y:number)=>new T.Vector3(r*Math.cos(a),y,r*Math.sin(a));
 
+function willowTree(k:Garden){
+  const fork=point(.15,-.6,1.46);
+  // Distribute the skirts around the entire crown independently of the forks.
+  // Alternate tangential and radial sprays, including a shaded inner curtain.
+  const sprays=k.near?16:k.detail?11:9;
+  for(let i=0;i<sprays;i++){
+    const a=tau*i/sprays+.09*Math.sin(7*i);
+    for(let j=0;j<(k.near?6:k.detail?4:3);j++){
+      const inner=j===0,radial=j===1;
+      const b=a+.22*Math.sin(13*i+4*j);
+      const radius=(inner?1.05:radial?1.66:2.06)+.44*(k.rand()-.5);
+      const top=4.91-.27*radius*radius+.52*(k.rand()-.5);
+      const bottom=.22+1.12*k.rand()+.53*Math.sin(b*3)+.51*(j%2);
+      const h=top-bottom,w=(k.near?1.58:k.detail?1.86:2.32)*(.88+.24*k.rand());
+      const curtain=card("willow",w,h,k.near?.14:0);
+      const p=curtain.attributes.position;
+      for(let v=0;v<p.count;v++){
+        const f=.5-p.getY(v)/h;
+        p.setX(v,p.getX(v)*(1-(.13+.23*k.rand())*f));
+        p.setY(v,p.getY(v)+.35*(k.rand()-.5));
+        p.setZ(v,p.getZ(v)+f*(radial?.09:.14+.39*k.rand()));
+      }
+      curtain.computeVertexNormals();
+      k.add(curtain,"foliage",inner?0xa4b682:j%2?0xe8edaf:0xd7e9bd,
+        radius*Math.cos(b),(top+bottom)/2,radius*Math.sin(b),
+        .15*Math.sin(i+j),0,pi/2-b+(radial?pi/2:0)+.86*(k.rand()-.5));
+    }
+  }
+  if(!k.detail)k.limb([point(0,0,-.26),fork,point(.2,2,3.6)],.24,.07);
+  else{
+    k.limb([point(0,0,-.26),point(.11,3,.46),point(.12,4,1),fork],.305,.16);
+    if(k.near)for(let i=0;i<6;i++){
+      const a=i*2.4;
+      k.limb([point(.13,a+.42,1.1),point(.27,a,.2),point(.77,a-.11,-.16)],.087,.018);
+    }
+  }
+  // Cross open sprays of small leaves along a rounded envelope. Keep the
+  // upper ends of the hanging shoots buried in this layer from every side.
+  for(let i=0;i<sprays;i++){
+    const a=i*2.4,r=2.07*Math.sqrt(1-(i+.5)/sprays);
+    const tip=point(r,a,4.76-.26*r*r+.19*Math.sin(i*7));
+    if(k.detail && i%3!==1){
+      const elbow=point(.59*r,a+.32,tip.y-.79);
+      k.limb([fork,elbow,tip],.089,.024);
+      if(k.near)k.limb([elbow,point(r*.93,a+.54,tip.y-.14)],.05,.013);
+    }
+    for(let j=0;j<(k.near?14:k.detail?8:5);j++){
+      const b=a+2.4*j,size=(k.near?1.46:k.detail?1.78:2.18)*(.83+.34*k.rand());
+      k.add(card("oak",size,size*.83),"foliage",j%3?0xe3eeaf:0xb7cd92,
+        tip.x+.47*Math.cos(b),tip.y+.56*(k.rand()-.55),tip.z+.47*Math.sin(b),
+        b,.19+1.09*k.rand(),b);
+    }
+  }
+}
+
 function tree(k:Garden,kind:Kind){
-  const party=kind==="party-tree",oak=party || kind==="oak-tree",willow=kind==="willow-tree";
+  if(kind==="willow-tree")return willowTree(k);
+  const party=kind==="party-tree",oak=party || kind==="oak-tree";
   const blossom=kind==="blossom-tree";
-  const leaf=blossom?"blossom":oak?"oak":willow?"hawthorn":"apple";
-  const radius=party?.45:oak?.32:.19,spread=party?3.18:oak?2.58:willow?2.18:1.86;
+  const leaf=blossom?"blossom":oak?"oak":"apple";
+  const radius=party?.45:oak?.32:.19,spread=party?3.18:oak?2.58:1.86;
   const wood=blossom?0xb39b93:0xfff6df;
   const fork=point(.15,-.6,1.46);
   k.limb([point(0,0,-.26),point(.11,3,.46),point(.12,4,1),fork],radius*1.6,radius*.83,wood);
@@ -121,10 +178,6 @@ function tree(k:Garden,kind:Kind){
         const x=tip.x+d*Math.cos(b),z=tip.z+d*Math.sin(b),y=tip.y+(k.rand()-.33)*size;
         const tint=blossom?(j%3?0xffebef:0xffffff):j%3?0xedf8d0:0xc3daae;
         k.plant(leaf,x,y,z,size*(.97+k.rand()*.44),size,b+1.53,(k.rand()-.5)*2.55,tint);
-      }
-      if(willow)for(let j=0;j<(k.near?6:3);j++){
-        const b=a+j*2.4,h=1.52+k.rand()*1.36;
-        k.plant("willow",tip.x+.53*Math.cos(b),tip.y+.28-h/2,tip.z+.53*Math.sin(b),.83,h,b,.12,0xfaffb3);
       }
     }
   }
@@ -180,15 +233,41 @@ function vegetables(k:Garden){
 
 function borders(k:Garden,kind:Kind){
   if(kind==="hedge"){
-    for(let i=0;i<6;i++){
-      const x=i*.42-1,y=.84+k.rand()*.25;
-      if(k.detail)for(const s of [-1,1])k.limb([new T.Vector3(x,-.17,0),new T.Vector3(x+.12,.48,.09*s),
-        new T.Vector3(x+.23*s,y,.16*s)],.069,.009,0x9e876a);
-      for(let j=0;j<(k.near?22:k.detail?10:5);j++){
-        const a=j*2.4,h=k.rand()*y;
-        k.plant("hawthorn",x+.39*Math.cos(a),h,.39*Math.sin(a),.86,.84,pi/2-a,.9*(h-.32),h>.7?0xffffff:0xb8c79e);
-      }
+    // Bevel the shoulders of a closed core. Sample only the opaque leaf
+    // cluster, with several repeats along the row to keep leaf scale small.
+    const repeats=k.near?5:k.detail?3:2;
+    const core=new T.BoxGeometry(2.64,1.22,.88,repeats,k.detail?2:1,1);
+    const {position,uv}=core.attributes;
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+      const taper=1-.16*(x/1.32)**6;
+      position.setXYZ(i,x*(y>0?.97:1),y+.055*Math.sin(6*x+z)-.055,z*taper*(y>0?.62:.91));
+      const u=uv.getX(i)*(Math.abs(core.attributes.normal.getX(i))>.5?1:repeats);
+      uv.setXY(i,(3.33+.34*Math.abs(u%2-1))/4,1-(.33+.34*uv.getY(i))/3);
     }
+    core.setAttribute("flex",new T.Float32BufferAttribute(new Float32Array(position.count),1));
+    core.computeVertexNormals();
+    k.add(core,"foliage",0x647348,0,.46,0);
+    // Scatter short sprays into the gaps between deeper, shaded clumps.
+    const n=k.near?9:k.detail?6:4;
+    for(let i=0;i<n;i++){
+      const x=2.48*((i+.5)/n-.5),top=1+.18*k.rand();
+      const w=(k.near?.82:k.detail?1.1:1.54)*(.83+.32*k.rand());
+      for(const side of [-1,1]){
+        const rows=k.near?3:k.detail?2:1;
+        for(let j=0;j<rows;j++){
+          const y=(j+.25+.5*k.rand())/rows;
+          const depth=.35+.17*k.rand();
+          const tint=depth<.42?0x839263:y<.42?0x9caa76:i%3?0xbccc92:0xd5d9a1;
+          k.add(card("hawthorn",w,1.52/rows+.24),"foliage",tint,
+            x+.19*(k.rand()-.5),y,side*depth,k.rand()*pi,side*(.32-y*.65),1.62*(k.rand()-.5));
+        }
+        if(k.near)k.add(card("hawthorn",.65,.63,.08),"foliage",i%2?0xb0c192:0xd5d6a5,
+          x+.16*k.rand(),top-.59*k.rand(),side*(.4+.11*k.rand()),i*2.4,k.rand()-.5,side*(.83+k.rand()));
+      }
+      k.plant("hawthorn",x,top,0,w,1.12,i*1.9,pi/2+.54*Math.sin(i*4),i%2?0xb6c390:0xd2d6a8);
+    }
+    for(const side of [-1,1])k.plant("hawthorn",side*1.23,.52,0,1.38,1.52,pi/2,-side*.34,0x9caf7c);
     return;
   }
   if(kind==="vegetables"){vegetables(k);return;}
@@ -424,9 +503,11 @@ export function sceneryRoot(kind:Kind){
   return root;
 }
 const scratch=new T.Matrix4(),sphere=new T.Sphere();
+const halfTurn=new T.Matrix4().makeRotationY(pi);
 export class ShireBatches {
   group=new T.Group();
 
+  private coverage=new T.Color();
   private batches=new Map<T.Mesh,T.InstancedMesh>();
   private frusta=[new T.Frustum(),new T.Frustum()];
 
@@ -452,8 +533,14 @@ export class ShireBatches {
       if(!kind || !root.visible)continue;
       const d=Math.hypot(root.position.x-x,root.position.z-z);
       const [near,mid,far]=root.userData.ranges;
-      const lod=d<near?0:d<mid?1:d<far?2:-1;
+      const bands=kind==="willow-tree"?willowBands:kind==="hedge"?hedgeBands:null;
+      const choice=bands?modelChoice(d,bands,root.userData.tier):null;
+      const lod=choice?.tier??(d<near?0:d<mid?1:d<far?2:-1);
       if(root.userData.tier!==lod){
+        // Choose the outward hedge face once so moving a section keeps
+        // its orientation through both LOD passes, raycasts and breakage.
+        if(kind==="hedge" && lod>=0)root.userData.reverseHedge??=
+          Math.sin(1.31*root.position.x+1.48*root.position.z+.63)<0;
         root.userData.tier=lod;
         root.clear();
         if(kind==="lantern" || root.userData.objectId==="shire-bag-gate-left"){
@@ -473,40 +560,55 @@ export class ShireBatches {
           const proxy=new T.Mesh((part as T.Mesh).geometry,collider);
           proxy.userData.debrisMaterial=(part as T.Mesh).material;
           proxy.position.copy(part.position);
+          if(root.userData.reverseHedge)proxy.rotation.y=pi;
           root.add(proxy);
         }
       }
       if(lod<0)continue;
       if(root.matrixAutoUpdate)root.updateMatrix();
-      const parts=sceneryModel(kind,lod).children as T.Mesh[];
-      for(const part of parts){
-        scratch.multiplyMatrices(root.matrix,part.matrix);
-        if(views){
-          if(!part.geometry.boundingSphere)part.geometry.computeBoundingSphere();
-          sphere.copy(part.geometry.boundingSphere!).applyMatrix4(scratch);
-          sphere.radius+=.35;
-          if(!this.frusta[0].intersectsSphere(sphere) && (views===1 || !this.frusta[1].intersectsSphere(sphere)))continue;
-        }
-        let batch=this.batches.get(part);
-        if(!batch || batch.count===batch.instanceMatrix.count){
-          const next=new T.InstancedMesh(part.geometry,part.material,batch?batch.count*2:16);
-          if(part.userData.shireEmissive)next.userData.shireEmissive=part.userData.shireEmissive;
-          next.instanceMatrix.setUsage(T.DynamicDrawUsage);
-          next.count=batch?.count??0;
-          if(batch){
-            next.instanceMatrix.array.set(batch.instanceMatrix.array);
-            this.group.remove(batch);batch.dispose();
+      const passes=choice && choice.mix>0 && choice.next>=0?2:1;
+      for(let pass=0;pass<passes;pass++){
+        const tier=choice?(pass?choice.next:choice.level):lod;
+        if(choice)this.coverage.setRGB(pass?0:choice.mix,pass?choice.mix:1,kind==="hedge"?1:0);
+        const parts=sceneryModel(kind,tier).children as T.Mesh<T.BufferGeometry,T.Material>[];
+        for(const part of parts){
+          scratch.multiplyMatrices(root.matrix,part.matrix);
+          if(root.userData.reverseHedge)scratch.multiply(halfTurn);
+          if(views){
+            if(!part.geometry.boundingSphere)part.geometry.computeBoundingSphere();
+            sphere.copy(part.geometry.boundingSphere!).applyMatrix4(scratch);
+            sphere.radius+=.35;
+            if(!this.frusta[0].intersectsSphere(sphere) && (views===1 || !this.frusta[1].intersectsSphere(sphere)))continue;
           }
-          batch=next;batch.receiveShadow=true;
-          this.group.add(batch);this.batches.set(part,batch);
+          let batch=this.batches.get(part);
+          if(!batch || batch.count===batch.instanceMatrix.count){
+            const material=batch?.material??(choice?batchFade(part.material):part.material);
+            const next=new T.InstancedMesh(part.geometry,material,batch?batch.count*2:16);
+            if(choice){
+              next.instanceColor=new T.InstancedBufferAttribute(new Float32Array(next.instanceMatrix.count*3),3);
+              next.instanceColor.setUsage(T.DynamicDrawUsage);
+              if(batch)next.instanceColor.array.set(batch.instanceColor!.array);
+            }
+            if(part.userData.shireEmissive)next.userData.shireEmissive=part.userData.shireEmissive;
+            next.instanceMatrix.setUsage(T.DynamicDrawUsage);
+            next.count=batch?.count??0;
+            if(batch){
+              next.instanceMatrix.array.set(batch.instanceMatrix.array);
+              this.group.remove(batch);batch.dispose();
+            }
+            batch=next;batch.receiveShadow=true;
+            this.group.add(batch);this.batches.set(part,batch);
+          }
+          if(choice)batch.setColorAt(batch.count,this.coverage);
+          batch.setMatrixAt(batch.count++,scratch);
         }
-        batch.setMatrixAt(batch.count++,scratch);
       }
     }
     for(const batch of this.batches.values()){
       batch.visible=batch.count>0;
       if(batch.visible){
         batch.instanceMatrix.needsUpdate=true;
+        if(batch.instanceColor)batch.instanceColor.needsUpdate=true;
         batch.computeBoundingSphere();
       }
     }

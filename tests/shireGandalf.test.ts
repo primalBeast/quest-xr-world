@@ -38,7 +38,7 @@ test("one visible indexed skin with valid weights, facial controls and prop sock
     expect(m.skeleton).toBe(skeleton);
     expect(m.material).toBe(lod0.material);
     const {attributes:a,index}=m.geometry;
-    expect(index!.count/3).toBeLessThanOrEqual([20000,1500,300][t]);
+    expect(index!.count/3).toBeLessThanOrEqual([5600,1400,300][t]);
     expect(index!.array.every(i=>i<a.position.count)).toBe(true);
     for(const attr of Object.values(a))expect(attr.array.every(Number.isFinite)).toBe(true);
     expect(a.skinIndex.array.every(i=>i<skeleton.bones.length)).toBe(true);
@@ -58,5 +58,23 @@ test("one visible indexed skin with valid weights, facial controls and prop sock
   expect(pos().y).toBeLessThan(initial.y);
   expect(bones.staff.parent).toBe(bones.handR);
   expect(bones.pipe.parent).toBe(bones.mouth);
+  rig.dispose();
+});
+
+test("broad wool panels never stretch a single texture column across a fold",()=>{
+  const rig=createGandalfRig();
+  const {index,attributes:{position,uv}}=rig.lod0.geometry;
+  let panels=0;
+  for(let i=0;i<index!.count;i+=3){
+    const vertices=[index!.getX(i),index!.getX(i+1),index!.getX(i+2)];
+    // Wool occupies the top left atlas tile. Ignore narrow trim.
+    if(!vertices.every(j=>uv.getX(j)<.25 && uv.getY(j)>.75))continue;
+    const x=vertices.map(j=>position.getX(j));
+    if(Math.max(...x)-Math.min(...x)<.025)continue;
+    const u=vertices.map(j=>uv.getX(j));
+    expect(Math.max(...u)-Math.min(...u)).toBeGreaterThan(.001);
+    panels++;
+  }
+  expect(panels).toBeGreaterThan(100);
   rig.dispose();
 });

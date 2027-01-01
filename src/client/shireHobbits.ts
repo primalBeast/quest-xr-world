@@ -1,3 +1,4 @@
+import { CHARACTER_LOD } from "../shared/lod.ts";
 import * as T from "three";
 import { bag, bridge, deckHeight, footpaths, holes, homeWidth, inn, mill, SHIRE_X, SHIRE_Z, STREAM_Z, walks, BENCH_SEAT_TOP } from "../shared/shire.ts";
 import { clearWalk } from "../shared/shireAvoid.ts";
@@ -167,8 +168,6 @@ class Resident {
   root=new T.Group();
   rig?:HobbitVisual;
   animator?:HobbitAnimator;
-  fadeMaterial?:T.Material;
-  material?:T.Material;
   pos:Point;
   feet?:Point;
   offset=new T.Vector2();
@@ -220,7 +219,6 @@ class Resident {
   dispose(){
     this.endChat();
     this.animator?.dispose();
-    this.fadeMaterial?.dispose();
     this.rig?.dispose();
     this.root.removeFromParent();
   }
@@ -383,25 +381,15 @@ class Resident {
         mesh.raycast=(ray,hits)=>{if(mesh.visible)raycast(ray,hits);};
       }
       this.root.add(this.rig.root);
-      this.material=this.rig.lod0.material as T.Material;
       this.animator=new HobbitAnimator(this.rig,this.profile);
     }
-    const rig=this.rig,tier=d<15?0:d<45?1:2;
+    const rig=this.rig,tier=rig.updateLod(d,this.opacity);
     const prop:HobbitProp=this.clip==="smoke"?"pipe":this.clip==="water"?"watering-can":
       this.clip==="dig"?(this.profile.appearance.prop==="trowel"?"trowel":"hoe"):
       this.clip==="wheelbarrow"?"wheelbarrow":this.clip==="walk"&&this.activity==="roam"?this.profile.appearance.prop:"none";
-    rig.setLod(tier);
-    rig.setPropVisible(tier?"none":prop);
+    rig.setPropVisible(rig.lod0.visible?prop:"none");
     rig.updateNameplate(d);
-    if(this.opacity<1){
-      if(!this.fadeMaterial){
-        this.fadeMaterial=this.material!.clone();
-        this.fadeMaterial.transparent=true;
-      }
-      this.fadeMaterial.opacity=this.opacity;
-      rig.nameplate.material.opacity*=this.opacity;
-    }
-    rig.lod0.material=rig.lod1.material=rig.lod2.material=this.opacity<1?this.fadeMaterial!:this.material!;
+    rig.nameplate.material.opacity*=this.opacity;
     this.animator!.update(dt,{clip:this.clip,seated:this.seated,lodTier:tier,speed,lookAt:d<8?head:undefined,stumbleProgress:1-this.stumble/2.5});
   }
 }
@@ -535,7 +523,7 @@ export class ShireHobbits {
         r.impulse({x:r.pos.x-eye.x,y:.2,z:r.pos.z-eye.z});
       }
       const d=distance(eye,r.pos);
-      r.active=d<=120 && Math.hypot(d,head.y-(r.phase?root.position.y:r.object.position.y))<=120;
+      r.active=d<CHARACTER_LOD.hide && Math.hypot(d,head.y-(r.phase?root.position.y:r.object.position.y))<CHARACTER_LOD.hide;
       if(!r.active){root.visible=false;r.endChat();continue;}
       if(!this.lanes){
         this.lanes=new Lanes(height,this.span,this.obstacles);

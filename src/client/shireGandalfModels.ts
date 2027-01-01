@@ -1,3 +1,4 @@
+import { residentFade } from "./shireModelLod.ts";
 import * as T from "three";
 import { GANDALF_HEIGHT, GANDALF_ID } from "../shared/shireGandalf.ts";
 import { ResidentSurface, label, type Point, type Ring, type Weight } from "./residentSurface.ts";
@@ -63,10 +64,10 @@ class Surface extends ResidentSurface<Joint,Finish>{
     sculpt:Parameters<Surface["rings"]>[5]){
     const first=this.uv.length;
     this.rings(bone,color,finish,n,rows,sculpt);
-    if(n<14)return;
+    if(n<10)return;
     for(let k=first;k<this.uv.length;k+=2){
       const i=(k-first)/2;
-      this.uv[k]=(tile(finish)+.07+.86*mirror(i%n*(n===22?5:3)/n))/4;
+      this.uv[k]=(tile(finish)+.07+.86*mirror(i%n*(n===14?3:2)/n))/4;
       this.uv[k+1]=(3.07+.86*(Math.floor(i/n)%2))/4;
     }
   }
@@ -107,7 +108,16 @@ function face(g:Surface,t:Tier){
     profile.sort((a,b)=>a[0]-b[0]);
   }
   const start=g.positions.length;
-  g.rings(h,skin,"skin",t?8:56,profile,(p,c,a)=>{
+  g.rings(h,skin,"skin",t?8:24,profile,(p,c,a,row)=>{
+    // Spend most of the ring on the visible face. Hair covers the rear.
+    if(!t){
+      const angle=a>PI?a-2*PI:a;
+      const split=2*PI/3;
+      const b=abs(angle)<=split?angle*.54:Math.sign(angle)*T.MathUtils.mapLinear(abs(angle),split,PI,split*.54,PI);
+      p.x=profile[row][1]*sin(b);
+      p.z=profile[row][3]!+profile[row][2]*cos(b);
+      a=b;
+    }
     if(cos(a)<=0)return;
     const x=abs(p.x),y=p.y;
     const mound=(cx:number,cy:number,w:number,d:number)=>exp(-(((x-cx)/w)**2+((y-cy)/d)**2));
@@ -115,7 +125,7 @@ function face(g:Surface,t:Tier){
     p.z+=11*cheek-13*socket+8*mound(25,1774,27,12)-6*mound(53,1695,15,26);
     c.lerp(new T.Color(0xc67961),cheek*.58).multiplyScalar(1-.44*socket-.19*clamp((y-1770)/44));
   });
-  g.rings(h,0xd09278,"skin",t?5:24,[
+  g.rings(h,0xd09278,"skin",t?5:12,[
     [1698,0,0,184],[1703,12,14,187],...(!t?[[1707,17,18,187] as Ring]:[]),[1714,18,20,185],[1726,16,18,178],
     [1755,13,14,163],[1776,0,0,165]
   ]);
@@ -126,26 +136,26 @@ function face(g:Surface,t:Tier){
       continue;
     }
 
-    g.oval(h,skin,"skin",[s*80,1720,72],[14,34,19],7,3);
-    g.oval(h,0xa66552,"skin",[s*90,1723,76],[6,22,11]);
-    g.oval(h,skin,"skin",[s*13,1709,180],[10,9,13],14,5);
+    g.oval(h,skin,"skin",[s*80,1720,72],[14,34,19],5,1);
+    g.oval(h,0xa66552,"skin",[s*90,1723,76],[6,22,11],4,1);
+    g.oval(h,skin,"skin",[s*13,1709,180],[10,9,13],6,2);
     g.oval(h,0x502f27,"solid",[s*12,1704,190],[5,3,4],5,1);
     // A rounded sclera beneath stationary lid margins. Give the iris and
     // catchlight their own relief so even untextured previews retain depth.
     const globe=(x:number,y:number)=>145+Math.sqrt(Math.max(0,17**2-x*x-y*y));
-    g.sheet(`eye${l}`,0xe6d6bd,"solid",16,6,(u,v)=>{
+    g.sheet(`eye${l}`,0xe6d6bd,"solid",6,2,(u,v)=>{
       const x=30*u-15,y=(v-.5)*15;
       return {p:[32*s+x,1754+y,globe(x,y)],shade:.82-.45*v};
     });
-    g.sheet(`eye${l}`,0xffffff,"eye",20,5,(u,v)=>{
+    g.sheet(`eye${l}`,0xffffff,"eye",10,1,(u,v)=>{
       const radius=6.05*v,x=radius*cos(2*PI*u),y=radius*sin(2*PI*u);
       return {p:[32*s+x,1754+y,globe(x,y)+.32],
         uv:[.5+x/27,.5+y/27],shade:1.21-.49*v};
     });
-    g.oval(`eye${l}`,0x242a29,"solid",[32*s,1754,162.2],[2.5,2.5,.45],12,3);
-    g.oval(`eye${l}`,0xffffff,"solid",[32*s-1.7,1755.4,163.1],[1,1,.58],8,2);
+    g.oval(`eye${l}`,0x242a29,"solid",[32*s,1754,162.2],[2.5,2.5,.45],5,1);
+    g.oval(`eye${l}`,0xffffff,"solid",[32*s-1.7,1755.4,163.1],[1,1,.58],4,1);
     for(const upper of [false,true]){
-      g.sheet(h,skin,"skin",20,6,(u,v)=>{
+      g.sheet(h,skin,"skin",8,4,(u,v)=>{
         const q=2*u-1,arch=1-q*q,edge=(upper?3.8:-3.35)*arch;
         const x=(15+7*v)*q,y=-1.6*s*q+edge+(upper?14:-14)*v;
         const rim=163.1-7.8*q*q-1.4*s*q;
@@ -155,13 +165,13 @@ function face(g:Surface,t:Tier){
       });
     }
     // The lash fringe closes with the upper lid.
-    g.sheet(h,0x513c32,"fibres",20,1,(u,v)=>{
+    g.sheet(h,0x513c32,"fibres",8,1,(u,v)=>{
       const q=2*u-1,arch=1-q*q;
       return {p:[32*s+15*q,1754-1.6*s*q+(3.65+v*1.55)*arch,
         163.6-7.8*q*q-1.4*s*q+v*2],blink:-8.6*arch};
     });
-    for(let i=0;i<16;i++){
-      g.sheet(`brow${l}`,i%2?0xc7bdab:0x968979,"fibres",1,7,(u,v)=>({
+    for(let i=0;i<16;i+=2){
+      g.sheet(`brow${l}`,i%4?0xc7bdab:0x968979,"fibres",1,3,(u,v)=>({
         p:[s*(6+i*.5+v*(40+9*sin(5*i))+u*3),1764+i*.43+v*10+3*sin(v*5+i*.51)+u*9*(1-v*.58),
           180-26*v*v+3*sin(i)+u*2],shade:.68+v*.45
       }));
@@ -182,46 +192,49 @@ function face(g:Surface,t:Tier){
 
 // Overlap ridged, tapering locks in three depths. Tips lag the moving head.
 function locks(g:Surface,t:Tier){
-  const count=[54,11,5][t],rows=[13,3,2][t];
+  const count=[25,11,5][t],rows=[6,3,2][t];
   const drape:Skin=y=>["chest","hair",.53+.47*clamp((y-1460)/216)];
   for(let i=0;i<count;i++){
-    const a=0.86+(2*PI-1.72)*i/(count-1),phase=i*17.73;
+    const a=.92+(2*PI-1.84)*i/(count-1),phase=i*17.73;
     const layer=t?0:i%3;
-    g.sheet(drape,layer===2?0xd5d3cb:i%3?hair:0xa19e97,layer?"fibres":"hair",t?1:2,rows,(u,v)=>{
+    g.sheet(drape,layer===2?0xd5d3cb:i%3?hair:0xa19e97,layer?"fibres":"hair",t || layer || cos(a)<0?1:2,rows,(u,v)=>{
       const q=2*u-1;
-      const angle=a+q*((t?3.6:9)/count)*(1-.92*(1-v)**7)+.085*sin(15*v+phase);
+      const sweep=a+q*((t?3.6:10)/count)*(1-.92*(1-v)**7)+.085*sin(15*v+phase);
+      // Sweep the temple locks away from the eyes on both sides.
+      const edge=.78+.11*v+.065*sin(9*v+phase);
+      const angle=T.MathUtils.clamp(sweep,edge,2*PI-edge);
       const r=99-21*v**5+layer*(8+10*(1-v))+75*(1-v)**2+9*sin(v*13+phase)+6*cos(phase)-q*q*5;
       return {p:[r*sin(angle),1820-(416+67*sin(phase))*(1-v),
-        75+(r+12)*cos(angle)-12*(1-v)],shade:(1-.3*q*q)*(.62+.32*sin(PI*v))};
+        75+(r+12)*cos(angle)-12*(1-v)],shade:(1-.3*q*q)*(.72+.36*sin(PI*v))};
     });
   }
   const beard:Skin=y=>["chest","beard",.38+.62*clamp((y-1430)/225)];
-  const n=[66,10,5][t];
+  const n=[32,10,5][t];
   for(let i=0;i<n;i++){
     const a=2*i/(n-1)-1,phase=i*11.4;
     const layer=t?0:i%3;
-    g.sheet(beard,layer===0?hair:i%4?silver:0xcccac3,layer?"fibres":"hair",t?1:2,rows,(u,v)=>{
+    g.sheet(beard,layer===0?hair:i%4?silver:0xcccac3,layer?"fibres":"hair",t || layer?1:2,rows,(u,v)=>{
       const q=u*2-1,f=1-v,wave=sin(phase+f*16);
-      const width=(t?235:1350)/n*(1-.78*f**6);
-      const x=a*(65+52*sin(PI*f)-7*f)+q*width+f*(15*wave-23)+6*sin(f*10+phase);
+      const width=(t?235:880)/n*(1-.78*f**6);
+      const x=a*(65+60*sin(PI*f)-5*f)+q*width+f*(15*wave-23)+6*sin(f*10+phase);
       const y=1661+51*a*a+5*sin(phase)+q*4-f*(385-92*a*a+57*cos(phase)+q*9);
-      const z=165-55*a*a+f*67+sin(PI*f)*47+9*wave+layer*(8+19*sin(PI*f))-q*q*5;
-      return {p:[x,y,z],shade:(.94-.29*q*q)*(.72+.26*sin(PI*f)+.1*wave)};
+      const z=165-55*a*a+f*67+sin(PI*f)*47+9*wave+layer*(9+22*sin(PI*f))-q*q*5;
+      return {p:[x,y,z],shade:(.94-(layer?.06:.29)*q*q)*(.72+.26*sin(PI*f)+.1*wave)};
     });
   }
   // Fine flyaways interrupt the broad silhouette around the cheeks and tips.
-  if(!t)for(let i=0;i<48;i++){
-    const a=2*i/47-1,phase=i*7.31;
-    g.sheet(beard,i%2?silver:hair,"fibres",1,14,(u,v)=>{
+  if(!t)for(let i=0;i<18;i++){
+    const a=2*i/17-1,phase=i*7.31;
+    g.sheet(beard,i%2?silver:hair,"fibres",1,6,(u,v)=>{
       const f=1-v;
-      return {p:[a*(64+42*sin(PI*f)-14*f)+f*(17*sin(phase+13*f)+5*cos(phase+34*f)-15)+u*(15-9*f),
+      return {p:[a*(64+54*sin(PI*f)-14*f)+f*(17*sin(phase+13*f)+5*cos(phase+34*f)-15)+u*(15-9*f),
         1664+58*a*a-f*(402-90*a*a+42*cos(phase)),
-        180-61*a*a+f*68+sin(PI*f)*95+10*sin(phase+12*f)],shade:.76+.22*sin(PI*f)};
+        180-61*a*a+f*68+sin(PI*f)*104+10*sin(phase+12*f)],shade:.76+.22*sin(PI*f)};
     });
   }
   if(t===2)return;
-  for(const s of sides)for(let i=0;i<(t?2:8);i++){
-    g.sheet("head",i%2?hair:silver,t?"hair":"fibres",1,t?5:9,(u,v)=>{
+  for(const s of sides)for(let i=0;i<(t?2:8);i+=t?1:2){
+    g.sheet("head",i%4?hair:silver,t?"hair":"fibres",1,5,(u,v)=>{
       const f=1-v;
       return {p:[s*(i*1.2-12+u*22*(1-f**4)+(23+i*1.7+5*cos(i))*sin(f*1.84)),1708-i*2.3-f*(27+i*7)+5*sin(6*f+i),
         188+6*sin(PI*f)-11*f+i*.9],shade:.72+.25*sin(PI*f)};
@@ -237,8 +250,8 @@ function hat(g:Surface,t:Tier){
     [1888,94,103,58,8],[1897,99,104,55,9],[1933,81,89,43,8],
     [1947,84,83,37,4],[1990,61,68,13,-9],[2039,43,45,-22,-35],
     [2060,29,26,-58,-69],[2054,19,18,-83,-97],[2022,0,0,-119,-122]];
-  g.rings("hat",felt,"felt",[26,12,8][t],t===2?[brim[0],brim[3],brim[4],crown[7],crown[11]]:
-    t?[brim[0],brim[3],brim[4],crown[5],crown[7],crown[9],crown[11]]:brim.concat(crown),
+  g.rings("hat",felt,"felt",[16,12,8][t],t===2?[brim[0],brim[3],brim[4],crown[7],crown[11]]:
+    t?[brim[0],brim[3],brim[4],crown[5],crown[7],crown[9],crown[11]]:brim.concat(crown.filter((_,i)=>![1,4,6].includes(i))),
     (p,c,a,j)=>{
       const r=Math.hypot(p.x,p.z-70);
       if(r>180){
@@ -270,6 +283,8 @@ const skirt:Skin=(y,x)=>{
 };
 
 // Mirror at row boundaries to repeat the weave without crossing atlas tiles.
+// Each half repeat must span whole columns. A triangle with equal U at
+// both ends of an edge stretches one texel column across the whole fold.
 const mirror=(x:number)=>1-abs(2*(x%1)-1);
 function garments(g:Surface,t:Tier){
   g.rings(y=>["chest","head",clamp((y-1560)/102)],skin,"skin",t?5:10,[
@@ -278,41 +293,41 @@ function garments(g:Surface,t:Tier){
   const profile:Ring[]=[[54,348,283,0],[166,324,257],[490,260,209],[850,196,159],
     [1040,164,134],[1160,180,144,10],[1400,196,145,30],[1512,229,118,32],[1578,91,77,47]];
   const levels=t===2?[profile[0],profile[4],profile[7],profile[8]]:t?[profile[0],profile[3],profile[4],profile[6],profile[7],profile[8]]:profile;
-  g.cloth(skirt,robe,"linen",[22,9,7][t],levels,(p,c,a)=>{
-    const fold=sin(11*a+.001*p.y)+.45*cos(17*a-.002*p.y);
+  g.cloth(skirt,robe,"linen",[14,9,7][t],levels,(p,c,a)=>{
+    const fold=sin(5*a+.001*p.y)+.4*cos(6*a-.002*p.y);
     const inset=t===2?1:.95;
     p.x*=inset+.026*fold;p.z*=inset+.029*fold;
     if(p.y<100)p.y+=14*sin(5*a+.5);
     c.multiplyScalar(.78+.17*fold);
   });
   if(t!==2){
-    g.sheet(skirt,coat,"wool",t?12:48,levels.length-1,(u,v)=>{
+    g.sheet(skirt,coat,"wool",t?12:30,levels.length-1,(u,v)=>{
       const [y,w,d,z=0]=levels[Math.round(v*(levels.length-1))];
       const opening=.08+.41*(1-v)**3+.19*v**4;
       const a=opening+u*(2*PI-2*opening);
-      const fold=sin(14*a+2*v)+.5*sin(23*a-3*v);
+      const fold=sin(8*a+1.4*v)+.41*sin(12*a-2*v);
       const r=19+fold*(8+9*(1-v)**2);
       return {p:[(w+r)*sin(a),y+12+16*sin(6*a)*(1-v)**5,z+(d+r)*cos(a)],
         shade:.84+.19*fold-.19*(1-v)**7,
-        uv:t?[u,v]:[mirror(u*6),mirror(v*4)]};
+        uv:t?[mirror(u*3),v]:[mirror(u*5),mirror(v*4)]};
     });
   }
   // Cloak flares behind the calves. The folded hood dips between the shoulders.
-  g.sheet(y=>["cloak","chest",clamp((y-1050)/420)],cloak,"wool",[36,11,6][t],[6,3,2][t],(u,v)=>{
+  g.sheet(y=>["cloak","chest",clamp((y-1050)/420)],cloak,"wool",[20,11,6][t],[4,3,2][t],(u,v)=>{
     const a=(u-.5)*(3.3+.86*v**5),f=1-v;
-    const fold=sin(12*a+f*2)+.49*cos(19*a-f*3);
+    const fold=sin(8*a+f*2)+.39*cos(13*a-f*3);
     const r=fold*(11+19*f);
     return {p:[(248+222*f*f+r)*sin(a)-49*f*f,1520-f*(1290+47*sin(4*a)+21*fold)-62*v**6*sin(a)**2,
       22-(180+234*f*f+r)*cos(a)-112*f],shade:.75+.18*fold+.2*f**6,
-      uv:t?[u,v]:[mirror(u*4),mirror(v*3)]};
+      uv:t?[u,v]:[mirror(u*5),mirror(v*2)]};
   });
   if(t===2)return;
-  g.sheet("chest",coat,"wool",t?8:26,t?2:5,(u,v)=>{
+  g.sheet("chest",coat,"wool",t?8:12,t?2:4,(u,v)=>{
     const a=(u-.5)*4.85,r=sin(PI*v)*42+7*sin(8*a)-109*v**4;
     return {p:[(268+r)*sin(a),1504+v*99-(1-v)*218*cos(a*.72)**2-36*sin(a)**2+10*sin(4*a+v),
       30-(240+r)*cos(a)],shade:.63+.33*sin(PI*v)};
   });
-  g.rings("chest",scarf,"linen",t?8:18,[
+  g.rings("chest",scarf,"linen",t?8:10,[
     [1522,133,107,56],[1550,160,113,55],[1588,121,93,52],[1614,78,72,58]
   ],(p,c,a)=>{
     p.y+=10*sin(2*a)-18*cos(a);
@@ -320,36 +335,37 @@ function garments(g:Surface,t:Tier){
   });
   for(const s of sides){
     const end=s>0?1080:854;
-    g.sheet(body,scarf,"linen",t?2:7,t?3:6,(u,v)=>{
+    g.sheet(body,scarf,"linen",t?2:4,t?3:4,(u,v)=>{
       const q=2*u-1;
       return {p:[s*(114+28*sin(v*PI)+54*(1-v)**5)+q*48,end+(1559-end)*v+q*6,
-        191+31*sin(v*PI)-62*v**6+8*cos(q*5+v*2)-s*q*17],shade:.81+.16*cos(q*5+v*2),uv:[u,mirror(v*3)]};
+        191+31*sin(v*PI)-62*v**6+8*cos(q*5+v*2)-s*q*17],shade:.81+.16*cos(q*5+v*2),uv:[u,t?v:mirror(v*2)]};
     });
     if(!t)for(let i=-6;i<=6;i++){
       const x=s*168+i*7;
-      g.rod(body,scarf,"linen",[x,end+7,191+8*cos(i*5/6)-s*i*17/6],
-        [x+i*2,end-73+12*sin(i*3.9),203-s*i*3],4,1,3);
+      g.sheet(body,scarf,"linen",1,1,(u,v)=>({
+        p:[x+i*2*v+(u-.5)*(6-4*v),end+7-v*(80-12*sin(i*3.9)),191+8*cos(i*5/6)-s*i*17/6+12*v]
+      }));
     }
   }
 }
 
 function leatherwork(g:Surface,t:Tier){
   if(t===2)return;
-  g.rings(body,leather,"braid",t?9:24,[
+  g.rings(body,leather,"braid",t?9:12,[
     [1028,189,159],[1031,202,171],[1072,204,173],[1076,185,158]
   ],(p,_,a)=>{p.y-=11*cos(a+.36);});
-  g.rings("pelvis",0x966748,"leather",t?6:12,[
+  g.rings("pelvis",0x966748,"leather",t?6:7,[
     [678,0,0,123,-211],[688,77,47,123,-211],[763,82,48,119,-206],
     [858,64,36,110,-195],[873,0,0,109,-192]
   ]);
   g.rod(body,leather,"leather",[-155,1049,115],[-210,839,135],15,17);
   if(t)return;
-  g.oval("pelvis",leather,"leather",[-203,824,146],[78,48,20],10,3);
-  g.oval("pelvis",steel,"metal",[-205,797,165],[7,7,4]);
+  g.oval("pelvis",leather,"leather",[-203,824,146],[78,48,20],6,1);
+  g.oval("pelvis",steel,"metal",[-205,797,165],[7,7,4],4,1);
   const buckle:Point[]=[[-23,1021,176],[29,1019,176],[33,1064,176],[-20,1066,176],[-23,1021,176]];
-  for(let i=1;i<buckle.length;i++)g.rod(body,steel,"metal",buckle[i-1],buckle[i],4);
-  g.rod(body,steel,"metal",[-23,1045,180],[18,1041,181],3);
-  g.rings(body,leather,"braid",8,[[689,0,0,211,-18],[706,17,9,210,-18],
+  for(let i=1;i<buckle.length;i++)g.rod(body,steel,"metal",buckle[i-1],buckle[i],4,4,3);
+  g.rod(body,steel,"metal",[-23,1045,180],[18,1041,181],3,3,3);
+  g.rings(body,leather,"braid",5,[[689,0,0,211,-18],[706,17,9,210,-18],
     [880,21,10,191,28],[1015,20,14,181,46],[1041,29,24,170,47],[1062,0,0,168,44]]);
 }
 
@@ -364,42 +380,39 @@ function limbs(g:Surface,t:Tier){
       g.rod(fore,coat,"wool",[s*291,1230,48],right?[-388,1290,321]:[282,982,159],92,76,4);
       continue;
     }
-    g.rings(foot,boot,"leather",t?6:12,[
+    g.rings(foot,boot,"leather",t?6:7,[
       [13,65,144,52,x],[51,68,145,52,x],[81,62,119,37,x],[117,58,78,7,x],[204,66,72,0,x]
     ]);
     if(!t){
-      g.rings(foot,0x271f1a,"leather",12,[[0,0,0,53,x],[0,69,150,53,x],[18,70,150,53,x]]);
-      for(let i=0;i<4;i++)for(const d of sides){
-        g.rod(foot,0x926f53,"leather",[x+26*d,70+i*9,145-i*15],[x-26*d,80+i*9,133-i*15],3,3,3);
-      }
+      g.rings(foot,0x271f1a,"leather",7,[[0,0,0,53,x],[0,69,150,53,x],[18,70,150,53,x]]);
     }
-    g.cloth(y=>[fore,arm,clamp((y-1190)/175)],coat,"wool",t?6:14,[
+    g.cloth(y=>[fore,arm,clamp((y-1190)/175)],coat,"wool",t?6:12,[
       [1120,36,51,44,s*284],[1170,98,114,42,s*289],[1262,104,121,39,s*278],
       [1397,94,104,32,s*240],[1510,94,97,36,s*189],[1568,0,0,39,s*165]
     ],(p,c,a)=>{
-      const fold=sin(a*6+p.y*.012);
+      const fold=sin(a*4+p.y*.009);
       p.x+=s*7*fold;p.z+=9*fold;c.multiplyScalar(.86+.17*fold);
     });
     // Bell sleeves return into a dark cuff around the wrist.
-    g.sheet(fore,coat,"wool",t?6:18,t?3:5,(u,v)=>{
-      const a=2*PI*u,f=Math.min(1,v*1.25),fold=sin(a*7+f);
+    g.sheet(fore,coat,"wool",t?6:12,t?3:4,(u,v)=>{
+      const a=2*PI*u,f=Math.min(1,v*1.25),fold=sin(a*4+f);
       const r=(v===1?43:86+fold*8+17*f),dy=r*cos(a);
       const p:Point=right?
         [-291-97*f+r*sin(a),1216+74*f+dy-(1-cos(a))*f*f*(v===1?10:104),48+f*275-(v===1?31:0)]:
         [291-9*f+r*sin(a),1230-252*f+(v===1?32:0)+f*f*(44*cos(a)+6*fold),48+110*f+dy-39*f*f];
-      return {p,shade:v===1?.23:.85+.16*fold,uv:[mirror(3*u),mirror(2.5*v)]};
+      return {p,shade:v===1?.23:.85+.16*fold,uv:t?[mirror(3*u),v]:[mirror(3*u),mirror(2*v)]};
     });
     const palm:Point=right?[-414,1305,347]:[282,937,168];
-    g.oval(hand,skin,"skin",palm,right?[46,55,38]:[34,63,45],t?5:9,t?1:3);
+    g.oval(hand,skin,"skin",palm,right?[46,55,38]:[34,63,45],t?5:6,t?1:2);
     if(t)continue;
     for(let i=0;i<4;i++){
       const y=1339-i*22,z=142+i*18;
       const knuckle:Point=right?[-436,y,381]:[276,896,z];
-      g.rod(hand,skin,"skin",right?[-445,y,350]:[281,942,z],knuckle,13,11,6);
-      g.rod(hand,skin,"skin",knuckle,right?[-387+i*2,y-6,390]:[264,846+6*abs(i-1),z+5],11,9,6);
+      g.rod(hand,skin,"skin",right?[-445,y,350]:[281,942,z],knuckle,13,11,3);
+      g.rod(hand,skin,"skin",knuckle,right?[-387+i*2,y-6,390]:[264,846+6*abs(i-1),z+5],11,9,3);
     }
-    if(right)g.rod(hand,skin,"skin",[-376,1316,345],[-383,1332,387],16,12,7);
-    else g.rod(hand,skin,"skin",[283,942,195],[260,893,217],15,11,7);
+    if(right)g.rod(hand,skin,"skin",[-376,1316,345],[-383,1332,387],16,12,4);
+    else g.rod(hand,skin,"skin",[283,942,195],[260,893,217],15,11,4);
   }
 }
 
@@ -408,26 +421,23 @@ function props(g:Surface,t:Tier){
   const shaft:Ring[]=[[0,15,15,394,-439],[353,19,17,388,-423],[751,18,20,379,-428],
     [1122,21,20,372,-406],[1305,18,18,365,-403],[1588,24,21,368,-394],
     [1755,23,24,356,-398],[1841,36,31,361,-387],[1910,43,38,369,-397],[1944,0,0,369,-403]];
-  g.rings(staff,wood,"wood",[10,5,4][t],t===2?[shaft[0],shaft[4],shaft[8],shaft[9]]:t?[shaft[0],shaft[4],shaft[7],shaft[9]]:shaft,
+  g.rings(staff,wood,"wood",[6,5,4][t],t===2?[shaft[0],shaft[4],shaft[8],shaft[9]]:t?[shaft[0],shaft[4],shaft[7],shaft[9]]:shaft,
     (p,c,a,j)=>{
       const grain=sin(5*a+j*.91);
       p.x+=grain*3;c.multiplyScalar(.85+.22*grain);
     });
   if(t===2)return;
-  for(let i=0;i<(t?3:6);i++){
+  for(let i=0;i<(t?3:4);i++){
     const a=i*2.4;
     const fork:Ring[]=[[1765,0,0,356,-398]];
     for(let j=0;j<=5;j++){
       const r=j===5?0:16-j*1.4+3*sin(j*5+i),d=13+j*8+9*cos(j*2),b=a+j*.65;
       fork.push([1790+Math.min(j,4.26)*(51+9*cos(i*4)),r,r,363+d*sin(b),-390+d*cos(b)-j*j]);
     }
-    g.rings(staff,i%2?0x73503a:wood,"wood",t?3:6,t?[fork[0],fork[3],fork[5],fork[6]]:fork);
+    g.rings(staff,i%2?0x73503a:wood,"wood",3,t?[fork[0],fork[3],fork[5],fork[6]]:fork);
   }
-  if(!t)for(let i=0;i<5;i++){
-    g.oval(staff,0x4a3024,"wood",[-398+17*sin(i*4),1600+i*69,382],[12,23,10]);
-  }
-  g.rod("pipe",0x492d21,"wood",[15,1676,174],[145,1483,431],3,6,t?4:7);
-  g.rings("bowl",0x783e24,"wood",t?6:12,[
+  g.rod("pipe",0x492d21,"wood",[15,1676,174],[145,1483,431],3,6,4);
+  g.rings("bowl",0x783e24,"wood",t?6:7,[
     [1463,0,0,437,152],[1475,20,19,437,152],[1515,27,27,443,157],
     [1519,21,21,443,157],[1493,0,0,442,156]
   ],(_,c,__,j)=>{if(j>=3)c.multiplyScalar(.12);});
@@ -466,7 +476,12 @@ export function createGandalfRig(){
   const lod0=mesh(0),lod1=mesh(1),lod2=mesh(2),nameplate=label("Gandalf");
   bones.head.add(nameplate);nameplate.position.y=.54;nameplate.raycast=()=>{};
   let disposed=false;
+  const fade=residentFade([lod0,lod1,lod2],material);
+  function updateLod(distance:number,opacity=1){
+    return fade.update(distance,opacity);
+  }
   function setLod(t:Tier){
+    lod0.material=lod1.material=lod2.material=material;
     lod0.visible=t===0;lod1.visible=t===1;lod2.visible=t===2;
     if(t)nameplate.visible=false;
   }
@@ -475,14 +490,14 @@ export function createGandalfRig(){
     nameplate.material.opacity=clamp(opacity);
   }
   setLod(0);
-  return {root,bones,skeleton,lod0,lod1,lod2,nameplate,setLod,setNameplateVisible,
+  return {root,bones,skeleton,lod0,lod1,lod2,nameplate,setLod,updateLod,setNameplateVisible,
     updateNameplate(distance:number){setNameplateVisible(distance<7,T.MathUtils.smoothstep(7-distance,0,1.5));},
     setBlink(amount:number){lod0.morphTargetInfluences![0]=clamp(amount);},
     setSmile(amount:number){lod0.morphTargetInfluences![1]=clamp(amount);},
     setJawOpen(amount:number){bones.jaw.rotation.x=.18*clamp(amount);},
     dispose(){
       if(disposed)return;
-      disposed=true;root.removeFromParent();
+      disposed=true;fade.dispose();root.removeFromParent();
       for(const m of [lod0,lod1,lod2])m.geometry.dispose();
       skeleton.dispose();nameplate.material.map?.dispose();nameplate.material.dispose();
       releaseMaterial();root.clear();

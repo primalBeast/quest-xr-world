@@ -48,18 +48,36 @@ function atlas(){
     c.save();c.translate(i%4*512,Math.floor(i/4)*512);
     c.beginPath();c.rect(6,6,500,500);c.clip();
     if(kind==="willow"){
-      for(let j=0;j<11;j++){
-        let x=52+j*39,y=8+rand()*32;
+      // Taper the spray at both ends so no clipped row of leaves traces
+      // the quad. Keep the extra shoots independent of the other tiles.
+      const shoot=(j:number)=>{
+        const base=52+408*((j*7)%23)/22;
+        let x=base,y=14+rand()*62+42*((base-256)/210)**2;
         const n=13+Math.floor(rand()*7);
+        const step=(494-y)/19;
         for(let b=0;b<n;b++){
-          const u=x+5*Math.sin(j+b*.32);
-          line(x,y,u,y+22,2,"#716738");
-          for(const s of [-1,1])leaf(x,y,s*(2.36+rand()*.55),32+rand()*25,false,true);
-          x=u;y+=22;
+          const u=base+12*Math.sin(j+b*.36);
+          line(x,y,u,y+step,1.6,"#716738");
+          for(const s of [-1,1])leaf(x,y,s*(2.55+rand()*.49),(35+rand()*21)*(1-.48*b/n),false,true);
+          x=u;y+=step;
         }
-      }
+      };
+      for(let j=0;j<11;j++)shoot(j);
+      const savedSeed=seed;
+      for(let j=11;j<23;j++)shoot(j);
+      seed=savedSeed;
     }else if(["oak","hawthorn","blossom","apple"].includes(kind)){
       const pink=kind==="blossom";
+      if(kind==="hawthorn"){
+        // A shaded, opaque centre doubles as the closed hedge core texture.
+        const savedSeed=seed;
+        oval(256,256,141,141,0,"#30451c");
+        for(let j=0;j<210;j++){
+          const a=j*2.4,r=146*Math.sqrt(rand());
+          leaf(256+r*Math.cos(a),256+r*Math.sin(a),a+rand()*2,24+rand()*28);
+        }
+        seed=savedSeed;
+      }
       for(let j=0;j<19;j++){
         const a=j*2.4,r=109+rand()*108,dx=Math.cos(a),dy=Math.sin(a);
         // Offset twig origins to break up the repeated radial pattern.

@@ -53,8 +53,8 @@ test("all rig tiers share bind pose, normalized weights and stay within per-resi
       expect(mesh.visible).toBe(true);
       const {calls,triangles}=measureView(rig.root,camera);
       expect(calls).toBe(tier?1:p.appearance.prop==="none"?2:3);
-      expect(triangles).toBeGreaterThanOrEqual([2200,600,150][tier]);
-      expect(triangles).toBeLessThanOrEqual([3500,900,250][tier]);
+      expect(triangles).toBeGreaterThanOrEqual([1800,600,150][tier]);
+      expect(triangles).toBeLessThanOrEqual([2200,650,166][tier]);
       const {skinIndex,skinWeight,normal,position}=mesh.geometry.attributes;
       expect(normal.array.every(Number.isFinite)).toBe(true);
       expect(skinIndex.array.every(i=>i<20)).toBe(true);

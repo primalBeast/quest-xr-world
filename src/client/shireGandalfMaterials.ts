@@ -78,7 +78,8 @@ function atlas(){
         const warp=x*1.68+.51*cloud,weft=y*1.84+.39*sin(.15*x)+noise*.32;
         h=.22*(cos(warp)+cos(weft))+.16*sin(warp/2)*sin(weft/2)+noise*.3;
         if(key==="wool")h+=.19*sin((x+abs(y%24-12))*.84)+noise*.29;
-        h*=1.08;v=.96+.23*h+.055*cloud;rough=.94;break;
+        // Keep the weave low contrast. Garment geometry supplies the folds.
+        v=.96+.13*h+.052*cloud;h*=.57;rough=.94;break;
       }
       case "felt":
         h=noise*.48+.14*cloud;v=.97+.29*h+.057*cloud;rough=.98;break;
@@ -93,7 +94,8 @@ function atlas(){
       case "hair":{
         const strand=x+5*sin(.11*y+.06*x)+2.7*sin(.26*y+.1*x);
         h=.36*sin(2.3*strand)+.28*sin(.72*strand)+noise*.34;
-        v=.9+.34*h+.1*cos(.34*strand);rough=.68;
+        const lock=cos(.34*strand);
+        h+=.22*lock;v=.92+.34*h+.09*lock;rough=.68-.085*lock;
         if(key==="fibres"){
           const t=(y-9)/110;
           const edge=abs(strand-64)/55;
