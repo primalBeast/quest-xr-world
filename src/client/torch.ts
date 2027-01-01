@@ -5,7 +5,7 @@ import { combustion } from "./hearth.ts";
 export class TorchModel extends T.Group {
   readonly weapon = "Torch";
   readonly flame = combustion();
-  readonly light = new T.PointLight(0xffa251, 9, 8, 2);
+  readonly light = new T.PointLight(0xffa251, 11, 18, 2);
   private readonly shaft=new T.Group();
   private readonly tip=new T.Group();
   private readonly sleeve=new T.Mesh(new T.CylinderGeometry(.016,.019,1,12),

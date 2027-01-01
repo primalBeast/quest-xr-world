@@ -1,6 +1,8 @@
 import * as T from "three";
 import { surface } from "./ereborMaterials.ts";
 
+export const caveOriginX = { value: 0 };
+
 // Only remove fragments inside the two collars. Keep the surface above
 // the vault intact even when a coarse terrain triangle spans the entrance.
 export const portalCuts=`
@@ -97,21 +99,41 @@ export function stone(kind:"stone"|"granite"|"leather",interior=false,vertices=t
         vBumpMapUv=vMapUv;
         vRoughnessMapUv=vMapUv;
       #endif`);
-    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+    if(interior){
+      shader.uniforms.caveOriginX=caveOriginX;
+      shader.vertexShader=shader.vertexShader
+        .replace("#include <common>","#include <common>\nuniform float caveOriginX;\nvarying float vCaveX;")
+        .replace("#include <project_vertex>",`#include <project_vertex>
+          vec4 caveLocal=vec4(transformed,1.0);
+          #ifdef USE_INSTANCING
+            caveLocal=instanceMatrix*caveLocal;
+          #endif
+          vCaveX=(modelMatrix*caveLocal).x+caveOriginX;`);
+    }
+    if(interior)shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\nvarying float vCaveX;");
+    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>", interior ? `
       vec3 rockNormal=inverseTransformDirection(normal,viewMatrix);
       float rim=max(0.,dot(rockNormal,vec3(-.35,.81,-.47)));
-      outgoingLight=outgoingLight*${interior?".18":".32"}+
-        diffuseColor.rgb*${interior?"vec3(.53,.63,.71)":"vec3(.48,.58,.65)"};
-      outgoingLight+=diffuseColor.rgb*vec3(.73,.93,1.08)*rim*rim;
+      float caveDepth=min(vCaveX-3520.0,3760.0-vCaveX);
+      float caveDark=smoothstep(1.0,28.0,caveDepth);
+      outgoingLight=outgoingLight*mix(.42,1.0,caveDark);
+      outgoingLight+=diffuseColor.rgb*vec3(.53,.63,.71)*(1.0-caveDark);
+      outgoingLight+=diffuseColor.rgb*vec3(.016,.018,.022)*caveDark;
+      outgoingLight+=diffuseColor.rgb*vec3(.73,.93,1.08)*rim*rim*(1.0-caveDark);
       ${kind==="leather"?`
         float shell=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-        outgoingLight+=diffuseColor.rgb*vec3(.65,.62,.59)*(.5+.5*rockNormal.x);
+        outgoingLight+=diffuseColor.rgb*vec3(.65,.62,.59)*(.5+.5*rockNormal.x)*(1.0-caveDark*.72);
         outgoingLight+=vec3(.005,.009,.013)*max(0.,rockNormal.y);
-        outgoingLight+=vec3(.086,.16,.21)*shell*shell*max(.23,rockNormal.y);
+        outgoingLight+=vec3(.086,.16,.21)*shell*shell*max(.23,rockNormal.y)*(1.0-caveDark*.55);
       `:""}
+      #include <opaque_fragment>` : `
+      vec3 rockNormal=inverseTransformDirection(normal,viewMatrix);
+      float rim=max(0.,dot(rockNormal,vec3(-.35,.81,-.47)));
+      outgoingLight=outgoingLight*.32+diffuseColor.rgb*vec3(.48,.58,.65);
+      outgoingLight+=diffuseColor.rgb*vec3(.73,.93,1.08)*rim*rim;
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey=()=>"cirith-"+kind+interior;
+  m.customProgramCacheKey=()=>"cirith-"+kind+interior+"-cave";
   return m;
 }
 
@@ -145,5 +167,24 @@ export function webs(){
     silk=new T.DataTexture(data,n,n);
     silk.magFilter=T.LinearFilter;silk.minFilter=T.LinearMipmapLinearFilter;silk.generateMipmaps=true;silk.needsUpdate=true;
   }
-  return new T.MeshBasicMaterial({map:silk,alphaTest:.21,side:T.DoubleSide});
+  const silkLight=new T.MeshLambertMaterial({map:silk,alphaTest:.21,side:T.DoubleSide,color:0xc5ced2});
+  silkLight.onBeforeCompile=(shader)=>{
+    shader.uniforms.caveOriginX=caveOriginX;
+    shader.vertexShader=shader.vertexShader
+      .replace("#include <common>","#include <common>\nuniform float caveOriginX;\nvarying float vCaveX;")
+      .replace("#include <project_vertex>",`#include <project_vertex>
+        vec4 caveLocal=vec4(transformed,1.0);
+        #ifdef USE_INSTANCING
+          caveLocal=instanceMatrix*caveLocal;
+        #endif
+        vCaveX=(modelMatrix*caveLocal).x+caveOriginX;`);
+    shader.fragmentShader=shader.fragmentShader
+      .replace("#include <common>","#include <common>\nvarying float vCaveX;")
+      .replace("#include <opaque_fragment>",`
+        float caveDepth=min(vCaveX-3520.0,3760.0-vCaveX);
+        outgoingLight*=mix(1.0,.22,smoothstep(1.0,28.0,caveDepth));
+        #include <opaque_fragment>`);
+  };
+  silkLight.customProgramCacheKey=()=>"cirith-webs-cave";
+  return silkLight;
 }

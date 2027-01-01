@@ -112,7 +112,12 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
       if (seen.size >= 8) break;
     }
   }
+  destinations.sort((a, b) => teleportSortKey(a.name).localeCompare(teleportSortKey(b.name)) || a.name.localeCompare(b.name));
   return destinations;
+}
+
+export function teleportSortKey(name: string) {
+  return name.replace(/^the\s+/i, "");
 }
 
 function insideRing(x: number, z: number, ring: { x: number; z: number }[]) {

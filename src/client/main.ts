@@ -95,6 +95,8 @@ import type { ForceKind } from "../shared/physics.ts";
 import { randomizeSky, atmosphereSnapshot, createAtmosphere, formatClock, normalizeWeather, stepAtmosphere, weatherLabel, type AtmosphereState } from "../shared/atmosphere.ts";
 import { groundedRigY, headsetWorldForward, teleportRigXZ } from "../shared/xrControls.ts";
 import { resolveTeleport, teleportDestinations, worldTeleportInput } from "../shared/teleport.ts";
+import { CAVE_AMBIENT, blendCaveLight, caveDarkness } from "../shared/caveLight.ts";
+import { caveOriginX } from "./cirithUngolMaterials.ts";
 import { applyCelestialLights, createSkyRig, skyPalette } from "./sky.ts";
 import type { CompositePart } from "../shared/composite.ts";
 import {
@@ -809,10 +811,48 @@ function applyEnvironment(lightning = 0) {
     top.uniforms.horizon.value.lerp(smoke,ash*.93);
     top.uniforms.top.value.lerp(smoke,ash*.93);
   }
+  outdoorLight.key=keyLight.intensity;
+  outdoorLight.fill=fillLight.intensity;
+  outdoorLight.hemi=hemi.intensity;
+  outdoorLight.env=scene.environmentIntensity;
+  outdoorLight.hemiSky.copy(hemi.color);
+  outdoorLight.hemiGround.copy(hemi.groundColor);
+  outdoorLight.fog.copy(fog.color);
+  outdoorLight.fogDensity=fog.density;
+  applyCaveLighting();
   if (!renderer.xr.isPresenting) {
     const time=formatClock(atmosphere.timeOfDay), label=weatherLabel(weather);
     if ($("sky-time").textContent!==time) $("sky-time").textContent=time;
     if ($("sky-weather").textContent!==label) $("sky-weather").textContent=label;
+  }
+}
+
+const outdoorLight={
+  key:0,fill:0,hemi:0,env:0,fogDensity:0,
+  hemiSky:new THREE.Color(),hemiGround:new THREE.Color(),fog:new THREE.Color(),
+};
+const caveSky=new THREE.Color(0x07080b),caveGround=new THREE.Color(0x050506),caveFog=new THREE.Color(0x050608);
+function applyCaveLighting() {
+  caveOriginX.value=origin.x;
+  const dark=state?.biomeRules.preset==="middle-earth"?caveDarkness(player.x,player.y,player.z):0;
+  keyLight.intensity=outdoorLight.key*(1-dark);
+  fillLight.intensity=outdoorLight.fill*(1-dark);
+  hemi.intensity=blendCaveLight(outdoorLight.hemi,CAVE_AMBIENT,dark);
+  scene.environmentIntensity=outdoorLight.env*(1-dark);
+  hemi.color.copy(outdoorLight.hemiSky).lerp(caveSky,dark);
+  hemi.groundColor.copy(outdoorLight.hemiGround).lerp(caveGround,dark);
+  const fog=scene.fog as THREE.FogExp2;
+  fog.color.copy(outdoorLight.fog).lerp(caveFog,dark);
+  fog.density=blendCaveLight(outdoorLight.fogDensity,Math.min(outdoorLight.fogDensity,.006),dark);
+  headlamp.angle=Math.PI/7.2+dark*.16;
+  headlamp.distance=48+dark*22;
+  headlampFill.distance=10+dark*10;
+  if (headlampOn) {
+    headlamp.intensity=9.2+dark*18;
+    headlampFill.intensity=1.15+dark*3.2;
+  } else {
+    headlamp.intensity=0;
+    headlampFill.intensity=0;
   }
 }
 
@@ -4055,6 +4095,7 @@ renderer.setAnimationLoop((time) => {
   orcs.update(dt,sunAltitude,residentEye,residentGround,renderer.xr.isPresenting?renderer.xr.getCamera():cam,
     origin,id=>id===heldId || xrSystem.manipulating(id),xrRig);
   shireLighting.update(objectGroup.children,lampPosition,lampDirection,clock,glow,origin,meshHeightAt,terrainChanged);
+  applyCaveLighting();
   updateHeadlamp();
   drawPortal(clock);
   if (renderer.xr.isPresenting) {

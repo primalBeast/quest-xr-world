@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.39**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.40**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.39`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.40`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.39"
+APP_VERSION = "0.6.40"
 SCHEMA_VERSION = 1
 ```
 
@@ -289,7 +289,7 @@ Switch cached geometry at 190 and 680 m and cull at 4,200 m. Enforce `MINAS_TIRI
 
 Use one schema-1 template, `cirith-ungol`, to stay within 128 templates. Seed four fixed objects once on the Middle-earth bake. Resolve `cirith-stairs`, `cirith-tunnel`, `cirith-pass` and `cirith-tower` by object ID for geometry, support and collision. Preserve existing coordinates, deletions and portal transfers. Each assembly selects its own cached tiers at 235, 610 and 1,600 m with 9 m hysteresis, 24 m prefetch and a 0.45 s crossfade. Cull at 4,900 m. Check decreasing costs, at most 110,000 triangles and 26 calls combined at near detail, and fewer than 400 triangles for the impostors. Verify 72 fps separately on Quest 3.
 
-Grade the height grid before saved edits using `cirithUngol.ts`. Leave the Morgulduin untouched. Match the ash and cliff normals to the cuts. Project the rock texture across steep slopes. Use faulted faces with recessed shelves and cellular cracks on the Straight Stair. Grade one grey scree slope between the hairpins. Check the 2.65 m Winding Stair flights for visible chipped risers, continuous stone kerbs, retaining faces and supported 4.46 m turning platforms. Check continuous ramp support and clear headroom from **Straight Stair** at (3120, 306, 3490) over the chipped steps and **Winding Stair** landing (3400, 525, 3460) to **Torech Ungol** at (3518, 662, 3470). Cut only the bore through the portal slopes at x=3520 and 3760. Keep the mountain surface above the enclosed chamber and four blind galleries. Check the cave floor separately from the roof in support queries. Reserve the exact **Shelob's Lair** arrival at (3620, 685, 3453) for the lower floor even when coming from a higher site. Face north toward the eight-legged spider. Animate alternating pairs of legs, abdomen and head from elapsed seconds. Keep the uneven gravel banks, bones, cocoons and sagging silk clear of the central walking strip. Concentrate irregular grey silk strands and alpha-tested torn sheets at the east exit. Check for a swollen wrinkled abdomen, overlapping armour, glossy clustered eyes, hooked fangs and tapering legs with coarse backlit bristles.
+Grade the height grid before saved edits using `cirithUngol.ts`. Leave the Morgulduin untouched. Match the ash and cliff normals to the cuts. Project the rock texture across steep slopes. Use faulted faces with recessed shelves and cellular cracks on the Straight Stair. Grade one grey scree slope between the hairpins. Check the 2.65 m Winding Stair flights for visible chipped risers, continuous stone kerbs, retaining faces and supported 4.46 m turning platforms. Check continuous ramp support and clear headroom from **Straight Stair** at (3120, 306, 3490) over the chipped steps and **Winding Stair** landing (3400, 525, 3460) to **Torech Ungol** at (3518, 662, 3470). Cut only the bore through the portal slopes at x=3520 and 3760. Keep the mountain surface above the enclosed chamber and four blind galleries. Check the cave floor separately from the roof in support queries. Reserve the exact **Shelob's Lair** arrival at (3620, 685, 3453) for the lower floor even when coming from a higher site. Face north toward the eight-legged spider. Animate alternating pairs of legs, abdomen and head from elapsed seconds. Keep the uneven gravel banks, bones, cocoons and sagging silk clear of the central walking strip. Concentrate irregular grey silk strands and alpha-tested torn sheets at the east exit. Check for a swollen wrinkled abdomen, overlapping armour, glossy clustered eyes, hooked fangs and tapering legs with coarse backlit bristles. Past the entrance, fade sun, moon, hemisphere and environment light to a fixed cave ambient of `0.045` that does not follow the time of day. The mouth keeps the outdoor light and blends across 28 m. Headlamp and torch light must reach the cave walls.
 
 Exit at (3760, 718, 3510) and verify a dry **Cirith Ungol** arrival at (3805, 730, 3530) facing the horned crown. Check the second standing view from (3800, 731.8, 3534) toward (3850, 800, 3490). Both views must clear the pass walls and terrain toward the lantern, projecting arch and both statues. Stagger the thrones at z=3514 and 3516.5 to separate their silhouettes. Align three battered octagonal tiers with straight buttresses, stepped cornices, crenellations and recessed slits below the split crown. Check each 5.75 m black-grey Watcher for three fused vulture forms, heavy talons and cool edge highlights against the wall. Follow the cleft and steps to (3868, 758, 3512). Block the rock walls, three-headed Watchers, battlements and keep, leaving the arch passable. Synchronize four breakable piers with the structure mask and collapse the tower on the third loss. Check both directions of travel and all five arrivals in `tests/cirithUngol.test.ts`.
 
@@ -1047,7 +1047,7 @@ There is no `/api/mcp-token` route. The MCP panel shows the `/mcp` URL and expla
 - `list_teleport_destinations` — named places for the active world, including landmarks
 - `teleport_player` — required `destinationId`; arrives on safe dry ground
 
-Register each new significant area as a landmark so Teleport stays current. On Middle-earth, Teleport lists Bag End, Hobbiton Stone Bridge, Hobbiton Watermill and The Green Dragon, and omits Bagshot Row 1–12. The twelve hobbit-holes stay in the world.
+Register each new significant area as a landmark so Teleport stays current. On Middle-earth, Teleport lists Bag End, Hobbiton Stone Bridge, Hobbiton Watermill and The Green Dragon, and omits Bagshot Row 1–12. The twelve hobbit-holes stay in the world. Desktop and VR sort that list alphabetically and ignore a leading "The", so The Green Dragon sorts under G.
 
 **Build requests**
 
@@ -1298,4 +1298,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.39`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.40`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

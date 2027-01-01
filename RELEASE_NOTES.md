@@ -1,3 +1,8 @@
+## v0.6.40 — 2027-01-01
+
+- Deep inside Shelob's Lair the cave stays at a fixed low ambient. Sun and sky light fade out past the entrance, so the headlamp or a torch is needed. The mouth still follows the outdoor day and night light and blends into that darkness over the first stretch of tunnel.
+- The Teleport list is alphabetical on desktop and in VR. A leading "The" is ignored, so The Green Dragon sorts under G.
+
 ## v0.6.39 — 2027-01-01
 
 - Night lamps, windows, torches, hearths, campfires and lava now light the ground and walls around them, using the Shire pool of the nearest eight real lights. Distant sources stay emissive, flames flicker, and the lights fade out in daylight without popping as the nearest set changes.
