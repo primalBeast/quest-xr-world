@@ -1,3 +1,8 @@
+## v0.6.39 — 2027-01-01
+
+- Night lamps, windows, torches, hearths, campfires and lava now light the ground and walls around them, using the Shire pool of the nearest eight real lights. Distant sources stay emissive, flames flicker, and the lights fade out in daylight without popping as the nearest set changes.
+- The app name, package version, and web manifest now follow the current release version automatically.
+
 ## v0.6.38 — 2027-01-01
 
 - Fixed first-person drag-look in Shelob's Lair. A click there was selecting the fixed tunnel, so the drag moved the cave instead of turning the view. Drag-look now works in the lair and in other enclosed places.

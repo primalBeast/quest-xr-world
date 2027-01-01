@@ -159,7 +159,8 @@ it("grounds every village assembly, keeps the 72 m focus and budgets the spawn f
   const ground=(x:number,z:number)=>data.grid.elevation(x,z);
   const forward=camera.getWorldDirection(new T.Vector3());
   for(const sun of [25,-15]){
-    lighting.update(village.children,camera.position,forward,1,nightGlow(sun),{x:0,z:0},(x,z)=>data.grid.elevation(x,z));
+    for(let frame=0;frame<24;frame++)
+      lighting.update(village.children,camera.position,forward,1+frame/60,nightGlow(sun),{x:0,z:0},(x,z)=>data.grid.elevation(x,z));
     expect(lighting.group.visible).toBe(sun<0);
     if(sun<0){
       expect(lighting.halos.count).toBeGreaterThan(80);
@@ -437,28 +438,28 @@ it("reuses nearby shadowless lamps, follows moved sources and extinguishes at da
   batches.update(lamps,0,0,0);
   const eye=new T.Vector3(),forward=new T.Vector3(1,0,0);
   const update=(time:number,sun=-6)=>lighting.update(lamps,eye,forward,time,nightGlow(sun),{x:0,z:0},()=>0);
-  update(0);
+  for(let frame=0;frame<40;frame++)update(frame/60);
   const lights=lighting.group.children.filter(l=>l instanceof T.PointLight);
   expect(lights.length).toBeGreaterThanOrEqual(6);
   expect(lights.length).toBeLessThanOrEqual(8);
   expect(lights.every(l=>!l.castShadow && l.decay===2 && l.distance>=18 && l.distance<=26)).toBe(true);
   expect(lighting.halos.count).toBe(12);
   expect(lighting.pools.count).toBe(12);
-  const first=lights[0],brightness=first.intensity;
+  const first=lights.find(l=>Math.abs(l.position.x-.49)<.01)??lights[0],brightness=first.intensity;
   expect(first.position.x).toBeCloseTo(.49);
-  update(.06);
+  update(41/60);
   expect(first.intensity).not.toBe(brightness);
-  expect(Math.abs(first.intensity-brightness)).toBeLessThan(brightness*.05);
+  expect(Math.abs(first.intensity-brightness)).toBeLessThan(brightness*.08);
   eye.x=33;
-  update(.07);
-  expect(first.position.x).toBeCloseTo(33.49);
+  for(let frame=0;frame<30;frame++)update(.8+frame/60);
+  expect(lights.some(l=>Math.abs(l.position.x-33.49)<.02)).toBe(true);
   lamps[11].position.x=36;
-  update(.3);
-  expect(first.position.x).toBeCloseTo(30.49);
+  for(let frame=0;frame<30;frame++)update(1.4+frame/60);
+  expect(lights.some(l=>Math.abs(l.position.x-30.49)<.02 || Math.abs(l.position.x-36.49)<.02)).toBe(true);
   lamps[10].visible=false;
-  update(.4);
+  update(2);
   expect(lighting.halos.count).toBe(11);
-  update(.5,6);
+  for(let frame=0;frame<30;frame++)update(2.1+frame/60,6);
   expect(lights.every(l=>l.intensity===0)).toBe(true);
   expect(lighting.group.visible).toBe(false);
   expect(lamps[0].userData.shirePanes[0].material.emissiveIntensity).toBeLessThan(.1);

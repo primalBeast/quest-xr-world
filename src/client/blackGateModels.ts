@@ -269,6 +269,12 @@ function tier(id:string,lod:number){
       for(const b of blackGateBastions)watchtower(k,b.x,0,true);
     }else flank(k,id);
     model=k.finish();
+    model.userData.nightLights=[
+      {x:-8,y:6.2,z:6,nx:0,nz:1,flame:true},
+      {x:8,y:6.2,z:6,nx:0,nz:1,flame:true},
+      {x:-8,y:6.2,z:-6,nx:0,nz:-1,flame:true},
+      {x:8,y:6.2,z:-6,nx:0,nz:-1,flame:true},
+    ];
     cache.set(key,model);
   }
   return model.clone();

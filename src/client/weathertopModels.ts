@@ -297,11 +297,12 @@ function fire(k:Kit){
   }
   const flames=new T.InstancedMesh(new T.PlaneGeometry(),hearthGlow(),12);
   const light=new T.PointLight(0xffae54,4,7);
-  light.position.set(x,.84,z);k.root.add(flames,light);
+  light.position.set(x,.84,z);light.intensity=0;k.root.add(flames,light);
+  k.root.userData.nightLights=[{x,y:.84,z,nx:0,nz:0,flame:true}];
   const matrix=new T.Matrix4(),scale=new T.Vector3();
   return (t:number,d:number)=>{
-    light.visible=d<22;
-    light.intensity=(4+.6*sin(t*13)+.35*cos(t*19))*T.MathUtils.smoothstep(22-d,0,6);
+    light.visible=false;
+    light.intensity=0;
     for(let i=0;i<12;i++){
       const h=.74+.22*sin(t*8+i)+.19*cos(t*13+i*7);
       flames.setMatrixAt(i,matrix.makeRotationY(i*2.4).scale(scale.set(.56,h,1))

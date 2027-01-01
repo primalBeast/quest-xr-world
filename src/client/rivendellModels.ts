@@ -41,6 +41,7 @@ class Valley extends Kit {
     this.add(new T.TubeGeometry(line,steps,r,this.near?5:3,false),k,c,0,0,0);
   }
   lamp(x:number,y:number,z:number){
+    this.nightLights.push({x,y,z,nx:0,nz:1,flame:true});
     this.add(new T.OctahedronGeometry(.34).scale(.8,2,.8),"metal",0xffcf83,x,y,z);
     if(this.near)for(const d of sides)this.column(x,z,y+d*.49-.12,.24,d>0?.31:.09,d>0?.09:.31,bronze);
   }

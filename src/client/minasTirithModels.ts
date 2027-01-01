@@ -41,6 +41,7 @@ class City extends Kit {
     const shape=new T.Shape();
     shape.moveTo(-b,0);shape.lineTo(b,0);shape.lineTo(b,h-b);
     shape.absarc(0,h-b,b,0,PI,false);
+    if(lit)this.nightLights.push({x:p.x,y:y+h*.45,z:p.z,nx:Math.sin(p.yaw),nz:Math.cos(p.yaw),flame:false});
     this.add(new T.ShapeGeometry(shape,this.near?3:1),lit?"metal":"stone",lit?0x523c2a:0x231f1c,p.x,y,p.z,0,0,p.yaw+PI/2);
   }
   lancet(p:Point,y:number,w:number,h:number){
@@ -64,6 +65,7 @@ class City extends Kit {
     }
   }
   brazier(p:Point,y:number){
+    this.nightLights.push({x:p.x,y:y+2.18,z:p.z,nx:0,nz:0,flame:true});
     this.drum(p,y,1.5,.26,.15,bronze,"wood");
     this.drum(p,y+1.5,.36,.17,.46,bronze,"wood");
     this.add(new T.OctahedronGeometry(.34).scale(1,1.9,1),"metal",0xffac42,p.x,y+2.18,p.z);

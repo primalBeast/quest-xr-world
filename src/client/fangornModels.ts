@@ -386,6 +386,11 @@ function skyline(level:number){
 
 function forestModel(){
   const root=new T.Group(),mist=new T.Uniform(0);
+  root.userData.nightLights=[
+    {x:-307-grove.x,y:2.2,z:833-grove.z,nx:0,nz:0,flame:true},
+    {x:-333-grove.x,y:2.2,z:786-grove.z,nx:0,nz:0,flame:true},
+    {x:-170-grove.x,y:2.2,z:720-grove.z,nx:0,nz:0,flame:true},
+  ];
   let local:ReturnType<typeof detailedGrove>|undefined;
   const select=tiers(root,fangornLod,level=>{
     if(level)return skyline(level);

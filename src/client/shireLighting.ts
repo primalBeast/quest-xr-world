@@ -1,13 +1,16 @@
 import * as T from "three";
+import { REAL_LIGHT_BUDGET, stepNightLight, type NightLight } from "../shared/nightLights.ts";
 
 export function nightGlow(sunAltitudeDeg:number){
   return 1-T.MathUtils.smoothstep(sunAltitudeDeg,-4,6);
 }
 
+export { REAL_LIGHT_BUDGET };
+
 type Pane={x:number,y:number,z:number,nx:number,nz:number};
-type Source={position:T.Vector3,normal:T.Vector3,flame:boolean,phase:number,score:number};
+type Source={key:string,position:T.Vector3,normal:T.Vector3,flame:boolean,phase:number,score:number};
 type Height=(x:number,z:number)=>number;
-const capacity=256;
+const capacity=384;
 
 function glowBatch(halo:boolean){
   const geometry=halo?new T.PlaneGeometry():new T.PlaneGeometry(1,1,2,2);
@@ -61,7 +64,9 @@ function glowBatch(halo:boolean){
 
 export class ShireLighting {
   readonly group=new T.Group();
-  readonly lights=Array.from({length:8},()=>new T.PointLight(0xffb46b,0,23,2));
+  readonly lights=Array.from({length:REAL_LIGHT_BUDGET},()=>new T.PointLight(0xffb46b,0,23,2));
+  private slots=this.lights.map(()=>({key:"",intensity:0}));
+  private lastTime=0;
   readonly pools=glowBatch(false);
   readonly halos=glowBatch(true);
   private sources:Source[]=[];
@@ -81,37 +86,45 @@ export class ShireLighting {
     let count=0;
     this.dirty ||= terrainDirty || origin.x!==this.origin.x || origin.z!==this.origin.y;
     this.origin.set(origin.x,origin.z);
+    const add=(matrix:T.Matrix4,local:{x:number;y:number;z:number;nx:number;nz:number},flame:boolean)=>{
+      if(count===capacity)return;
+      const source=this.sources[count]??={key:"",position:new T.Vector3(),normal:new T.Vector3(),phase:0,score:0,flame};
+      const {position:p,normal:n}=source;
+      const {x,y,z}=p;
+      p.set(local.x,local.y,local.z).applyMatrix4(matrix);
+      n.set(local.nx,0,local.nz).transformDirection(matrix);
+      if(x!==p.x || y!==p.y || z!==p.z || source.flame!==flame)this.dirty=true;
+      source.flame=flame;
+      source.phase=((p.x+origin.x)*2.21+(p.z+origin.z)*3.71+p.y)%6.283;
+      source.key=`${Math.round(p.x*4)}:${Math.round(p.y*4)}:${Math.round(p.z*4)}`;
+      count++;
+    };
     for(const root of roots){
+      if(!root.visible)continue;
+      root.updateMatrixWorld(true);
       const panes:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[]|undefined=root.userData.shirePanes;
-      if(!root.visible || !panes?.length)continue;
-      if(root.matrixAutoUpdate)root.updateMatrix();
-      for(const pane of panes){
-        const flame=pane.userData.shireEmissive==="lantern";
-        if(pane.userData.torch)pane.visible=glow>0;
-        pane.material.emissive.set(flame?0xffa95c:0xffb46b);
-        pane.material.emissiveIntensity=.05+glow*(flame?3.6:2.35);
-        if(!glow)continue;
-        for(const local of pane.userData.sources as Pane[]){
-          if(count===capacity)break;
-          const source=this.sources[count]??={position:new T.Vector3(),normal:new T.Vector3(),phase:0,score:0,flame};
-          const {position:p,normal:n}=source;
-          const {x,y,z}=p;
-          p.copy(local).applyMatrix4(root.matrix);
-          n.set(local.nx,0,local.nz).transformDirection(root.matrix);
-          if(x!==p.x || y!==p.y || z!==p.z || source.flame!==flame)this.dirty=true;
-          source.flame=flame;
-          source.phase=((p.x+origin.x)*2.21+(p.z+origin.z)*3.71+p.y)%6.283;
-          count++;
+      if(panes?.length){
+        if(root.matrixAutoUpdate)root.updateMatrix();
+        for(const pane of panes){
+          const flame=pane.userData.shireEmissive==="lantern";
+          if(pane.userData.torch)pane.visible=glow>0;
+          pane.material.emissive.set(flame?0xffa95c:0xffb46b);
+          pane.material.emissiveIntensity=.05+glow*(flame?3.6:2.35);
+          if(!glow)continue;
+          for(const local of pane.userData.sources as Pane[])add(root.matrix,local,flame);
         }
       }
+      if(!glow)continue;
+      root.traverse(object=>{
+        const lights=object.userData.nightLights as NightLight[]|undefined;
+        if(!lights?.length)return;
+        for(const local of lights)add(object.matrixWorld,local,local.flame);
+      });
     }
     this.dirty ||= count!==this.sources.length;
     this.sources.length=count;
-    this.group.visible=count>0;
-    if(!count){
-      for(const light of this.lights)light.intensity=0;
-      return;
-    }
+    this.group.visible=count>0 || this.slots.some(slot=>slot.intensity>0.02);
+    if(!count)this.selected=[];
     if(this.dirty || time>=this.nextSelection || eye.distanceToSquared(this.lastEye)>1){
       this.nextSelection=time+.2;
       this.lastEye.copy(eye);
@@ -122,12 +135,34 @@ export class ShireLighting {
       }
       this.selected=this.sources.slice().sort((a,b)=>a.score-b.score).slice(0,this.lights.length);
     }
+    const dt=this.lastTime?Math.min(.05,Math.max(0,time-this.lastTime)):0;
+    this.lastTime=time;
+    const wanted=new Map(this.selected.map(source=>[source.key,source]));
+    for(const slot of this.slots){
+      if(slot.key && !wanted.has(slot.key) && slot.intensity<=0.02)slot.key="";
+    }
+    for(const source of this.selected){
+      if(this.slots.some(slot=>slot.key===source.key))continue;
+      const free=this.slots.find(slot=>!slot.key || slot.intensity<=0.02);
+      if(!free)continue;
+      free.key=source.key;
+      free.intensity=0;
+    }
+    const byKey=new Map(this.sources.map(source=>[source.key,source]));
     for(const [i,light] of this.lights.entries()){
-      const s=this.selected[i];
-      if(!s){light.intensity=0;continue;}
+      const slot=this.slots[i];
+      const s=slot.key?byKey.get(slot.key):undefined;
+      const held=Boolean(s && wanted.has(slot.key));
+      const f=s?1+.045*Math.sin(time*5.1+s.phase)+.025*Math.sin(time*8.7+s.phase*2.3):1;
+      const target=held && s?glow*(s.flame?32*f:10):0;
+      slot.intensity=stepNightLight(slot.intensity,target,dt||1/60);
+      if(!s || slot.intensity<=0.02 && !held){
+        light.intensity=0;
+        if(!held)slot.key="";
+        continue;
+      }
       light.position.copy(s.position).addScaledVector(s.normal,.52);
-      const f=1+.045*Math.sin(time*5.1+s.phase)+.025*Math.sin(time*8.7+s.phase*2.3);
-      light.intensity=glow*(s.flame?32*f:10);
+      light.intensity=slot.intensity;
     }
     for(const batch of [this.halos,this.pools]){
       batch.material.uniforms.glow.value=glow;

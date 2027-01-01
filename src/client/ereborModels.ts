@@ -18,6 +18,7 @@ class Kit {
   animate:((t:number)=>void)[]=[];
   granite=false;
   squareLights=false;
+  nightLights:{x:number;y:number;z:number;nx:number;nz:number;flame:boolean}[]=[];
   near:boolean;
   detail:boolean;
   constructor(level:number){this.near=level===0;this.detail=level<2;}
@@ -91,6 +92,11 @@ class Kit {
         this.animate.push(t=>{mat.emissiveIntensity=1.8+.21*sin(t*8)+.14*cos(t*13);});
       this.group.add(mesh);
     }
+    const lights=this.batches.get("light")??[];
+    this.group.userData.nightLights=[...this.nightLights,...lights.map(({matrix})=>{
+      const p=new T.Vector3().setFromMatrixPosition(matrix);
+      return {x:p.x,y:p.y,z:p.z,nx:0,nz:0,flame:true};
+    })];
     return this.group;
   }
 }
@@ -329,6 +335,7 @@ function dale(k:Kit){
       k.box(x-1,y+h*.58,z,.34,.32,10,tar,.31*lean,.47*fall);
       for(let i=-2;i<=2;i++)k.box(x+i*1.5,y+h*.61,z-3.48,.67,1.6,.12,shade);
     }
+    if(k.detail)k.nightLights.push({x,y:y+1.7,z:z+4.4,nx:0,nz:1,flame:true});
   }
   if(!k.detail)return;
   for(const z of bridges)crossing(k,0,z,false);

@@ -680,7 +680,16 @@ export function cirithUngolModel(id:string){
       tunnel(k);
       if(level<2)animated.push({group:k.group,update:spider(k)});
     }else path(k);
-    return k.finish();
+    const levelGroup=k.finish();
+    const lights:{x:number;y:number;z:number;nx:number;nz:number;flame:boolean}[]=[];
+    if(site.id===tower){
+      for(const s of sides)lights.push({x:3868+s*2.1-site.x,y:761.8-site.y,z:3514.6-site.z,nx:0,nz:-1,flame:true});
+    }
+    if(site.id===cave){
+      lights.push({x:3620-site.x,y:687.2-site.y,z:3441-site.z,nx:0,nz:0,flame:true});
+    }
+    if(lights.length)levelGroup.userData.nightLights=lights;
+    return levelGroup;
   });
   return {root,tick(_dt:number,t:number,x:number,z:number){
     select(hypot(x-root.position.x,z-root.position.z),t);

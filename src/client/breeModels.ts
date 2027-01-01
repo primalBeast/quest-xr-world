@@ -103,6 +103,12 @@ class Kit{
       parts.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
       mesh.name=name;this.group.add(mesh);
     }
+    const lights=this.batches.get("light")??[];
+    this.group.userData.nightLights=lights.map(({matrix})=>{
+      const p=new T.Vector3().setFromMatrixPosition(matrix);
+      const flame=matrix.elements[0]<.4;
+      return {x:p.x,y:p.y,z:p.z,nx:0,nz:0,flame};
+    });
     return this.group;
   }
 }
@@ -352,13 +358,18 @@ function commonRoom(k:Kit){
     const color=j<27?(j%3?0xffb453:0xfff1c4):j<45?0xff4410:0xff942d;
     flames.setColorAt(j,new T.Color(color));
   }
+  fire.intensity=0;door.intensity=0;
   k.group.add(fire,door,flames);
+  const existing=k.group.userData.nightLights??[];
+  existing.push({x:-3.8,y:1,z:8.35,nx:0,nz:0,flame:true},{x:0,y:2.32,z:-.52,nx:0,nz:-1,flame:false});
+  k.group.userData.nightLights=existing;
   const m=new T.Matrix4(),sway=new T.Matrix4(),scale=new T.Vector3();
   k.animate.push((t,d)=>{
-    fire.visible=door.visible=d<35;
+    fire.visible=door.visible=false;
     flames.visible=d<35;
     if(d>=35)return;
-    fire.intensity=18+2*sin(t*12)+1.7*cos(t*17);
+    fire.intensity=0;
+    door.intensity=0;
     for(let j=0;j<flames.count;j++){
       const x=-3.8+.78*sin(j*7),z=8.89+.23*cos(j*3);
       if(j<27){

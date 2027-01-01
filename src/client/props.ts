@@ -123,10 +123,11 @@ export function createProp(
     glass.position.y = 1.9;
     glass.name = "lantern-glass";
     glass.renderOrder = 4;
-    const light = new THREE.PointLight("#ffcc88", object.props.on === false ? 0 : 2.2, 16, 2);
+    const light = new THREE.PointLight("#ffcc88", 0, 16, 2);
     light.position.y = 1.9;
     light.castShadow = false;
     light.name = "lantern-light";
+    group.userData.nightLights = object.props.on === false ? [] : [{ x: 0, y: 1.9, z: 0, nx: 0, nz: 0, flame: true }];
     group.add(post, housing, glass, light);
   } else if (template.lod[0]?.primitive === "door") {
     const door = new THREE.Mesh(

@@ -52,7 +52,7 @@ describe("legacy hydrate data", () => {
         }
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
-      expect(health).toEqual({ ok: true, version: "0.6.38" });
+      expect(health).toEqual({ ok: true, version: "0.6.39" });
       const pose = await fetch(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer hydrate-token" },

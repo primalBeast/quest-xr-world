@@ -136,7 +136,7 @@ describe("bug report tools", () => {
       expect(text.mode).toBe("vr");
       expect(text.weather).toBe("Snow flurry");
       expect(text.hasScreenshot).toBe(true);
-      expect(text.version).toBe("0.6.38");
+      expect(text.version).toBe("0.6.39");
       expect(typeof text.commit).toBe("string");
       expect(captured.result?.content?.[1]).toMatchObject({ type: "image", mimeType: "image/jpeg", data: JPEG });
 

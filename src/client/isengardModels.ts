@@ -554,6 +554,9 @@ export function isengardTier(id:string,lod:number){
     for(const mesh of proto.children)if(mesh instanceof T.Mesh)bakeHeat(mesh.geometry,sources);
     if(sources.length)proto.add(plumes(id==="isengard-pits",k.near));
     proto.position.set(-site.x,0,-site.z);
+    proto.userData.nightLights=sources.map(source=>({
+      x:source.x-site.x,y:source.y,z:source.z-site.z,nx:0,nz:0,flame:true,
+    }));
     cache.set(key,proto);
   }
   const tier=proto.clone();

@@ -132,17 +132,16 @@ it("shares eight flickering lights, places them in root space and culls the fixt
     return count;
   }
   expect(flags()).toBe(2);
-  update(0,1);
+  for(let frame=0;frame<20;frame++)update(frame/60,1);
   expect(lights.pools.count).toBe(0);
   expect(lights.pools.instanceColor?.count).toBe(lights.pools.instanceMatrix.count);
   expect(lights.halos.count).toBe(26);
   expect(lights.lights).toHaveLength(8);
-  const first=lights.lights[0],intensity=first.intensity;
-  expect(Math.abs(first.position.x-36)).toBeCloseTo(3.65);
-  expect(first.position.z).toBeCloseTo(-7.4);
-  update(.12,1);
-  expect(first.intensity).not.toBe(intensity);
-  update(1,0);
+  const first=lights.lights.find(l=>l.intensity>0 && Math.abs(l.position.z+7.4)<.2)??lights.lights.find(l=>l.intensity>0)??lights.lights[0],intensity=first.intensity;
+  expect(lights.lights.some(l=>l.intensity>0 && Math.abs(l.position.z+7.4)<.25)).toBe(true);
+  update(20/60+.12,1);
+  expect(lights.lights.some(l=>l.intensity>0 && l.intensity!==intensity)).toBe(true);
+  for(let frame=0;frame<24;frame++)update(1+frame/60,0);
   expect(roots.flatMap(r=>r.userData.shirePanes).every(p=>!p.visible)).toBe(true);
   expect(lights.lights.every(l=>l.intensity===0)).toBe(true);
   for(const m of models)m.tick(0,0,600,0);

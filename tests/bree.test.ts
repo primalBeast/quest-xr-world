@@ -152,10 +152,14 @@ it("limits dynamic lighting and restores cached detail after an interrupted fade
   const near=root.children[1];
   const lights:T.PointLight[]=[];
   root.traverseVisible(o=>{if(o instanceof T.PointLight)lights.push(o);});
-  expect(lights.length).toBeGreaterThan(0);
-  expect(lights.length).toBeLessThanOrEqual(2);
+  expect(lights.every(l=>l.intensity===0)).toBe(true);
+  const sources=()=>{
+    let count=0;
+    root.traverse(o=>{count+=o.userData.nightLights?.length??0;});
+    return count;
+  };
+  expect(sources()).toBeGreaterThan(0);
   tick(0,1,36,0);
-  expect(lights.every(l=>!l.visible)).toBe(true);
   tick(0,2,breeLod.near+3,0);
   expect(root.children[1]).toBe(near);
   tick(0,3,breeLod.near+15,0);
@@ -164,7 +168,7 @@ it("limits dynamic lighting and restores cached detail after an interrupted fade
   tick(0,4,0,0);
   expect(root.children.length).toBe(2);
   expect(root.children[1]).toBe(near);
-  expect(lights.every(l=>l.visible)).toBe(true);
+  expect(sources()).toBeGreaterThan(0);
 });
 
 it("leaves actual headroom beneath the rendered gate beams, arch and door lintels",()=>{

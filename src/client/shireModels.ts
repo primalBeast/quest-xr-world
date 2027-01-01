@@ -17,6 +17,7 @@ const cloth=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roug
 // keep their own pivot. Cached prototypes share geometry across scene rebuilds.
 export class Kit {
   group=new T.Group();
+  nightLights:{x:number;y:number;z:number;nx:number;nz:number;flame:boolean}[]=[];
   bins=new Map<Finish,T.BufferGeometry[]>();
   get near(){return this.lod===0;}
   get detail(){return this.lod<2;}
@@ -85,6 +86,7 @@ export class Kit {
       mesh.receiveShadow=true;
       this.group.add(mesh);
     }
+    if(this.nightLights.length)this.group.userData.nightLights=this.nightLights;
     return this.group;
   }
 }

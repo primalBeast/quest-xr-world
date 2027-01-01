@@ -45,8 +45,11 @@ class Citadel extends Kit {
     const face=new T.PlaneGeometry(.74,2.74,2,1);
     face.attributes.position.setY(1,1.95);
     this.add(face,"stone",black,u,y+1.37,v,0,0,a);
-    if(noise(i)>.57)this.add(new T.PlaneGeometry(.43,2.23),"lantern",iron,
-      u+.045*sin(a),y+1.3,v+.045*cos(a),0,0,a);
+    if(noise(i)>.57){
+      this.nightLights.push({x:u,y:y+1.3,z:v,nx:sin(a),nz:cos(a),flame:false});
+      this.add(new T.PlaneGeometry(.43,2.23),"lantern",iron,
+        u+.045*sin(a),y+1.3,v+.045*cos(a),0,0,a);
+    }
     if(this.near)this.rib(a,r,r,y-.16,.2,1.1,.57,trim,"slate",x,z);
   }
   turret(x:number,z:number,y:number,r:number,h:number,n=8,foot=r*1.15){
@@ -197,6 +200,12 @@ function fortress(k:Citadel){
     }
   }
   lava(k);
+  for(const {radius,start,end,y} of baradDurLava){
+    for(let i=0;i<6;i++){
+      const a=start+(end-start)*(i+.5)/6;
+      k.nightLights.push({x:radius*sin(a),y:y+.4,z:radius*cos(a),nx:0,nz:0,flame:true});
+    }
+  }
   // Isolated fractured stacks break the foot of the curtain.
   for(const [a,r,h] of [[-.41,72,18],[.69,71,24],[-.94,70,31],
     [1.43,73,27],[-1.62,69,36],[2.63,72,28],[-2.28,73,22]]){
