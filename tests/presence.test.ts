@@ -70,4 +70,27 @@ describe("multiplayer presence", () => {
     const other = await fetch(`http://127.0.0.1:${port}/api/presence?clientId=watcher&deviceId=ipad-device`).then((res) => res.json()) as { peers: Array<{ clientId: string; deviceId: string }> };
     expect(other.peers.map((peer) => peer.clientId)).toEqual(["quest-new"]);
   });
+
+  it("lists live VR players for a read-only watcher", async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/pose`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: await sessionCookie() },
+      body: JSON.stringify({
+        clientId: "quest-watch", deviceId: "quest-watch-device", name: "Quest 3", device: "Quest 3",
+        x: 12, y: 18, z: -4, yaw: 0.2, pitch: 0.35, fx: 0, fy: 0.34, fz: -1, mode: "vr",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const listed = await fetch(`http://127.0.0.1:${port}/api/watch`).then((item) => item.json()) as {
+      players: Array<{ clientId: string; pitch: number; y: number; mode: string }>;
+    };
+    expect(listed.players.some((player) => player.clientId === "client-a")).toBe(false);
+    const quest = listed.players.find((player) => player.clientId === "quest-watch");
+    expect(quest).toMatchObject({ mode: "vr", y: 18 });
+    expect(quest?.pitch).toBeCloseTo(0.35);
+    const one = await fetch(`http://127.0.0.1:${port}/api/watch?session=quest-watch`).then((item) => item.json()) as {
+      player: { clientId: string } | null;
+    };
+    expect(one.player?.clientId).toBe("quest-watch");
+  });
 });

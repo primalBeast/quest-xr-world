@@ -1,3 +1,7 @@
+## v0.6.31 — 2027-01-01
+
+- Added Watch mode. From an iPad, iPhone, or desktop browser, open Watch or `/?watch=1`, pick a player who is in VR, and see their headset view live. The spectator view is read-only and follows the headset pose with smoothing.
+
 ## v0.6.30 — 2027-01-01
 
 - Quest rendering uses a shorter far plane, foveation, a lower framebuffer scale that drops further when frames run long, a 512 px shadow map updated every other frame, and fewer snow points.

@@ -88,6 +88,8 @@ type StoredPose = {
   yaw: number;
   fx: number;
   fz: number;
+  fy?: number;
+  pitch?: number;
   mode: string;
   updatedAt: number;
 };
@@ -105,6 +107,8 @@ type PresencePeer = {
   yaw: number;
   fx: number;
   fz: number;
+  fy: number;
+  pitch: number;
   mode: string;
   updatedAt: number;
 };
@@ -192,10 +196,14 @@ async function ensurePresenceTable(): Promise<void> {
     yaw double precision,
     fx double precision,
     fz double precision,
+    fy double precision not null default 0,
+    pitch double precision not null default 0,
     mode text not null,
     updated_at bigint not null
   )`);
   await sql(`alter table player_presence add column if not exists device_id text not null default ''`);
+  await sql(`alter table player_presence add column if not exists fy double precision not null default 0`);
+  await sql(`alter table player_presence add column if not exists pitch double precision not null default 0`);
 }
 
 function readLocalPresence(): void {
@@ -245,13 +253,13 @@ async function savePresence(peer: PresencePeer): Promise<void> {
   if (usingPostgres()) {
     if (peer.deviceId) await sql("delete from player_presence where device_id = $1 and client_id <> $2", [peer.deviceId, peer.clientId]);
     await sql(
-      `insert into player_presence(client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, mode, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+      `insert into player_presence(client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        on conflict (client_id) do update set
          world_id = excluded.world_id, name = excluded.name, device = excluded.device, device_id = excluded.device_id, accent = excluded.accent,
          x = excluded.x, y = excluded.y, z = excluded.z, yaw = excluded.yaw, fx = excluded.fx, fz = excluded.fz,
-         mode = excluded.mode, updated_at = excluded.updated_at`,
-      [peer.clientId, peer.worldId, peer.name, peer.device, peer.deviceId, peer.accent, peer.x, peer.y, peer.z, peer.yaw, peer.fx, peer.fz, peer.mode, peer.updatedAt],
+         fy = excluded.fy, pitch = excluded.pitch, mode = excluded.mode, updated_at = excluded.updated_at`,
+      [peer.clientId, peer.worldId, peer.name, peer.device, peer.deviceId, peer.accent, peer.x, peer.y, peer.z, peer.yaw, peer.fx, peer.fz, peer.fy, peer.pitch, peer.mode, peer.updatedAt],
     );
     return;
   }
@@ -270,35 +278,57 @@ async function listPresence(clientId: string, deviceId = ""): Promise<PresencePe
   const own = (peer: PresencePeer) => peer.clientId === clientId || sameDevice(peer, deviceId);
   if (usingPostgres()) {
     const rows = await sql<PresencePeer & { client_id: string; world_id: string; device_id: string; updated_at: number }>(
-      "select client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, mode, updated_at from player_presence where world_id = $1 and updated_at >= $2",
+      "select client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at from player_presence where world_id = $1 and updated_at >= $2",
       [worldId, Date.now() - PRESENCE_TTL_MS],
     );
     return rows
-      .map((row) => ({
-        clientId: row.client_id,
-        worldId: row.world_id,
-        name: row.name,
-        device: row.device,
-        deviceId: row.device_id ?? "",
-        accent: row.accent,
-        x: Number(row.x),
-        y: Number(row.y),
-        z: Number(row.z),
-        yaw: Number(row.yaw),
-        fx: Number(row.fx),
-        fz: Number(row.fz),
-        mode: row.mode,
-        updatedAt: Number(row.updated_at),
-      }))
+      .map((row) => presenceFromRow(row))
       .filter((peer) => !own(peer));
   }
   return [...localPresence.values()].filter((peer) => !own(peer) && peer.worldId === worldId);
 }
 
+function presenceFromRow(row: PresencePeer & { client_id?: string; world_id?: string; device_id?: string; updated_at?: number }): PresencePeer {
+  return {
+    clientId: String(row.clientId ?? row.client_id ?? ""),
+    worldId: String(row.worldId ?? row.world_id ?? ""),
+    name: row.name,
+    device: row.device,
+    deviceId: String(row.deviceId ?? row.device_id ?? ""),
+    accent: row.accent,
+    x: Number(row.x),
+    y: Number(row.y),
+    z: Number(row.z),
+    yaw: Number(row.yaw),
+    fx: Number(row.fx),
+    fz: Number(row.fz),
+    fy: Number(row.fy ?? 0),
+    pitch: Number(row.pitch ?? 0),
+    mode: row.mode,
+    updatedAt: Number(row.updatedAt ?? row.updated_at ?? 0),
+  };
+}
+
+async function listWatchPlayers(): Promise<PresencePeer[]> {
+  await prunePresence();
+  const worldId = library.activeId || "active";
+  if (usingPostgres()) {
+    await ensurePresenceTable();
+    const rows = await sql<PresencePeer & { client_id: string; world_id: string; device_id: string; updated_at: number }>(
+      "select client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at from player_presence where updated_at >= $1 and mode = $2",
+      [Date.now() - PRESENCE_TTL_MS, "vr"],
+    );
+    return rows.map((row) => presenceFromRow(row)).filter((peer) => !peer.worldId || peer.worldId === worldId || peer.worldId === "active");
+  }
+  return [...localPresence.values()]
+    .filter((peer) => peer.mode === "vr" && (!peer.worldId || peer.worldId === worldId || peer.worldId === "active"))
+    .map((peer) => ({ ...peer, fy: peer.fy ?? 0, pitch: peer.pitch ?? 0 }));
+}
+
 async function refreshLiveSessionsFromPresence(): Promise<void> {
   await prunePresence();
   const peers = usingPostgres()
-    ? await sql<PresencePeer>("select client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, mode, updated_at from player_presence where updated_at >= $1", [Date.now() - PRESENCE_TTL_MS])
+    ? await sql<PresencePeer>("select client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at from player_presence where updated_at >= $1", [Date.now() - PRESENCE_TTL_MS])
     : [...localPresence.values()];
   for (const peer of peers) {
     const clientId = "clientId" in peer ? String(peer.clientId) : String((peer as PresencePeer & { client_id?: string }).client_id ?? "");
@@ -1092,6 +1122,15 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     json(res, 200, { peers: await listPresence(clientId, deviceId) });
     return true;
   }
+  if (url.pathname === "/api/watch" && req.method === "GET") {
+    const players = await listWatchPlayers();
+    const session = cleanClientId(url.searchParams.get("session") ?? "");
+    json(res, 200, {
+      players,
+      player: session ? players.find((peer) => peer.clientId === session) ?? null : null,
+    });
+    return true;
+  }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
     await refreshWorldIfStale();
     const writer = await requireWriter(req, res, json);
@@ -1114,7 +1153,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const rateKey = session.id || clientId || "pose";
     const now = Date.now();
     const last = poseWrites.get(rateKey) ?? 0;
-    if (now - last < 200) {
+    const minGap = body.mode === "vr" ? 33 : 200;
+    if (now - last < minGap) {
       json(res, 429, { error: "slow down" });
       return true;
     }
@@ -1133,6 +1173,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const forward = body.forward as { x?: number; z?: number } | undefined;
     const fx = Number.isFinite(Number(body.fx)) ? Number(body.fx) : Number.isFinite(forward?.x) ? Number(forward?.x) : -Math.sin(yaw);
     const fz = Number.isFinite(Number(body.fz)) ? Number(body.fz) : Number.isFinite(forward?.z) ? Number(forward?.z) : -Math.cos(yaw);
+    const fy = Number.isFinite(Number(body.fy)) ? Number(body.fy) : 0;
+    const pitch = Number.isFinite(Number(body.pitch)) ? Number(body.pitch) : Math.asin(Math.max(-1, Math.min(1, fy)));
     const length = Math.hypot(fx, fz) || 1;
     const mode = body.mode === "playing" || body.mode === "vr" ? body.mode : "building";
     const updatedAt = Date.now();
@@ -1172,6 +1214,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         yaw,
         fx: fx / length,
         fz: fz / length,
+        fy,
+        pitch,
         mode,
         updatedAt,
       });
@@ -1450,6 +1494,28 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
             mode: info.mode,
             updatedAt: info.updatedAt,
           });
+          if (info.clientId) {
+            const fy = Number.isFinite(Number(message.fy)) ? Number(message.fy) : 0;
+            const pitch = Number.isFinite(Number(message.pitch)) ? Number(message.pitch) : Math.asin(Math.max(-1, Math.min(1, fy)));
+            void savePresence({
+              clientId: info.clientId,
+              worldId: info.worldId || library.activeId || "active",
+              name: info.name,
+              device: info.device,
+              deviceId: cleanClientId(message.deviceId),
+              accent: accentFor(info.clientId, message.accent),
+              x: info.position.x,
+              y: info.position.y,
+              z: info.position.z,
+              yaw: info.yaw,
+              fx: info.forward.x,
+              fz: info.forward.z,
+              fy,
+              pitch,
+              mode: info.mode,
+              updatedAt: info.updatedAt,
+            });
+          }
           broadcast({ type: "presence", presence: presence() }, socket);
         }
         if (message.type === "capture-result" && typeof message.requestId === "string") {

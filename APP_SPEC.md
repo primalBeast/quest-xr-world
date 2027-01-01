@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.30**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.31**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.30`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.31`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.30"
+APP_VERSION = "0.6.31"
 SCHEMA_VERSION = 1
 ```
 
@@ -785,6 +785,8 @@ Third-person local avatar is a realistic clothed person about 1.78 m tall: skin,
 
 Each browser keeps a `clientId` in `sessionStorage` key `qxr-client` and a stable `deviceId` in `localStorage` key `qxr-device`. Pose posts include `clientId`, `deviceId`, device label (`Quest 3`, `iPad`, `iPhone`, or `Desktop`), and accent. Presence rows expire after 4 seconds. A new client id on the same device replaces the previous presence. A live VR pose is not overwritten by a building-mode pose from the same device. Revision responses include peers except the caller's own `clientId` and `deviceId`. Status bar shows how many people are here. The local client never draws its own presence.
 
+Watch mode opens with `?watch=1` or the Watch button. It lists live VR players from `GET /api/watch`, follows the chosen headset pose at 25 Hz with smoothing, and stays read-only: no pose posts, no building, no teleport. `?watch=<clientId>` follows that session directly. VR pose posts may arrive every 33 ms and include pitch and the vertical look component so the spectator camera matches the headset.
+
 The VR menu opens only when the left Y button crosses a firm press, on the rising edge, after the button has been released, and not again until the button has been released for 120 ms. Trigger, squeeze, thumbstick, focus and session events do not open it. While the menu is open it may be placed or snapped back in front of the headset. While it is closed, that placement does not show it. Entering VR, a travel error, or a failed edit leaves the menu closed.
 
 Bug reports and `capture_viewpoint` use a mono camera at the headset world pose, rendered offscreen, so a presenting Quest returns a visible screenshot. The headset pose in the report includes the VR rig transform.
@@ -1064,6 +1066,7 @@ JSON API responses send `Cache-Control: no-store, no-cache, must-revalidate`. PO
 | GET | `/api/world` | public | world state; visitors omit build requests |
 | GET | `/api/world/revision`, `/api/world/sync`, `/api/revision` | public | revision poll payload |
 | GET | `/api/presence` | public | peers |
+| GET | `/api/watch` | public | live VR players and, with `session`, that player's headset pose |
 | GET | `/api/session` | public | sets `qxr_session`; optional `invite` |
 | POST | `/api/pose` | public, including unsigned Quest | live pose and presence; response may include a pending `bugReport` request |
 | POST | `/api/bug-report` | live session | client snapshot for the pending bug-report request |
@@ -1261,4 +1264,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.30`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.31`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

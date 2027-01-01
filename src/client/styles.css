@@ -190,6 +190,31 @@ body.playing #play-hud { display: block; }
 body.third #camera-panel { display: block; }
 body.visitor #build-panel .tool-grid button,
 body.visitor #btn-queue-speak { opacity: 0.45; pointer-events: none; }
+#watch-panel {
+  position: fixed; left: max(12px, env(safe-area-inset-left, 0px));
+  bottom: max(58px, calc(env(safe-area-inset-bottom, 0px) + 52px));
+  z-index: 8; width: min(280px, calc(100vw - 24px));
+  padding: 12px; border-radius: 18px;
+  background: rgba(12, 16, 22, 0.72); border: 1px solid rgba(255,255,255,0.16);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+#watch-panel strong { display: block; margin-bottom: 4px; }
+#watch-status { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+#watch-list { display: flex; flex-direction: column; gap: 6px; }
+#watch-list button {
+  min-height: 40px; border: 0; border-radius: 12px; padding: 8px 10px;
+  text-align: left; cursor: pointer; color: var(--text);
+  background: rgba(255,255,255,0.08); font: inherit;
+}
+#watch-list button.active { background: rgba(143, 224, 194, 0.35); }
+body.watch #build-panel, body.watch #map-card, body.watch #interact-bar,
+body.watch #move-ring, body.watch #camera-panel, body.watch #comfort-panel,
+body.watch #btn-tools, body.watch #btn-teleport, body.watch #mode-toggle,
+body.watch #camera-toggle, body.watch #btn-vr, body.watch #btn-ar,
+body.watch #btn-close-world, body.watch #tool-hint-bar { display: none; }
+@media (max-width: 800px) {
+  body.watch #watch-panel { bottom: max(118px, calc(env(safe-area-inset-bottom, 0px) + 108px)); }
+}
 
 #world-manager {
   width: min(1120px, calc(100vw - 24px));

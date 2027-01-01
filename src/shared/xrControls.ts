@@ -94,6 +94,13 @@ export function headsetWorldForward(camera: Quat, rig: Quat): { x: number; z: nu
   return { x: world.x / length, z: world.z / length };
 }
 
+export function headsetWorldLook(camera: Quat, rig: Quat): { x: number; y: number; z: number } {
+  const local = rotateByQuat(0, 0, -1, camera);
+  const world = rotateByQuat(local.x, local.y, local.z, rig);
+  const length = Math.hypot(world.x, world.y, world.z) || 1;
+  return { x: world.x / length, y: world.y / length, z: world.z / length };
+}
+
 export function menuFaceAngles(dx: number, dy: number, dz: number): { yaw: number; pitch: number } {
   const horiz = Math.hypot(dx, dz) || 1e-4;
   return { yaw: Math.atan2(dx, dz), pitch: -Math.atan2(dy, horiz) };

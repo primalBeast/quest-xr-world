@@ -14,6 +14,8 @@ import { ShireBatches, sceneryRoot } from "./shireScenery.ts";
 import { updateBoundLods } from "./lod.ts";
 import { BRIDGE, SHIRE_X, SHIRE_Z, seatShireBridge, shireArrival, sceneryKind } from "../shared/shire.ts";
 import { headsetSpectatorCamera, spectatorJpeg } from "./spectatorShot.ts";
+import { startWatchMode, tickWatch, watchSession } from "./watch.ts";
+import { headsetWorldLook } from "../shared/xrControls.ts";
 import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { island } from "../shared/heightmap.ts";
 import { islandFogDensity, prepareIsland } from "./islandTerrain.ts";
@@ -1644,6 +1646,13 @@ function updateCamera() {
     avatar.visible = false;
     return;
   }
+  const watched = watchSession().pose;
+  if (watchSession().enabled && watched) {
+    avatar.visible = false;
+    camera.position.set(watched.x - origin.x, watched.y, watched.z - origin.z);
+    camera.rotation.set(watched.pitch, watched.yaw, 0, "YXZ");
+    return;
+  }
   xrRig.position.set(0, 0, 0);
   xrRig.rotation.set(0, 0, 0);
   if (rig.mode === "first") {
@@ -2696,6 +2705,7 @@ async function boot() {
   connectSocket();
   bindMoveRing();
   bindInteractBar();
+  startWatchMode();
   const pollWorld = async () => {
     if (switching) return;
     if (play.active) {
@@ -2838,6 +2848,11 @@ function bindUi() {
       renderer.setClearColor(0x000000, 1);
     });
   };
+  $("btn-watch").onclick = () => {
+    const url = new URL(location.href);
+    url.searchParams.set("watch", "1");
+    location.href = url.toString();
+  };
   $("btn-mute").onclick = async () => {
     await audio.unlock();
     audio.setMuted(!audio.muted);
@@ -2977,6 +2992,7 @@ function bindUi() {
 
   canvas.addEventListener("pointerdown", async (event) => {
     await audio.unlock();
+    if (watchSession().enabled) return;
     if (consumeDoubleTap(event.clientX, event.clientY)) {
       event.preventDefault();
       return;
@@ -3032,6 +3048,20 @@ function bindUi() {
 }
 
 function tickMove(dt: number) {
+  if (watchSession().enabled) {
+    const watched = tickWatch(dt);
+    if (watched) {
+      player.x = watched.x;
+      player.y = watched.y;
+      player.z = watched.z;
+      player.yaw = watched.yaw;
+      player.pitch = watched.pitch;
+      maybeShiftOrigin();
+      const pos = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+      if ($("status-pos").textContent !== pos) $("status-pos").textContent = pos;
+    }
+    return;
+  }
   if (glide) {
     const t = Math.min(1, (performance.now() - glide.start) / 300);
     player.x = glide.fromX + (glide.toX - glide.fromX) * t;
@@ -3669,8 +3699,11 @@ function xrHeadsetWorld() {
 }
 
 function sendPose(force = false) {
-  if (!force && poseTimer < 0.35) return;
+  if (watchSession().enabled) return;
+  const gap = renderer.xr.isPresenting ? 0.04 : 0.35;
+  if (!force && poseTimer < gap) return;
   let fx = -Math.sin(player.yaw);
+  let fy = Math.sin(player.pitch);
   let fz = -Math.cos(player.yaw);
   let x = player.x;
   let y = player.y;
@@ -3678,7 +3711,9 @@ function sendPose(force = false) {
   if (renderer.xr.isPresenting) {
     const xrCam = renderer.xr.getCamera();
     const forward = headsetWorldForward(xrCam.quaternion, xrRig.quaternion);
+    const look = headsetWorldLook(xrCam.quaternion, xrRig.quaternion);
     fx = forward.x;
+    fy = look.y;
     fz = forward.z;
     const head = xrHeadsetWorld();
     if ([head.x, head.y, head.z].every(Number.isFinite) && Math.hypot(head.x - player.x, head.z - player.z) <= 2.5) {
@@ -3696,10 +3731,12 @@ function sendPose(force = false) {
     y,
     z,
     position: { x, y, z },
-    yaw: player.yaw,
+    yaw: renderer.xr.isPresenting ? Math.atan2(-fx, -fz) : player.yaw,
+    pitch: renderer.xr.isPresenting ? Math.asin(Math.max(-1, Math.min(1, fy))) : player.pitch,
     fx: fx / length,
+    fy,
     fz: fz / length,
-    forward: { x: fx / length, z: fz / length },
+    forward: { x: fx / length, y: fy, z: fz / length },
     worldId: state?.worldId ?? "",
     mode: renderer.xr.isPresenting ? "vr" : mode,
     clientId: presenceId,
@@ -3710,7 +3747,7 @@ function sendPose(force = false) {
   };
   if (socket?.readyState === 1) socket.send(JSON.stringify(payload));
   const now = performance.now();
-  if (force || now - lastPosePost >= 350) {
+  if (force || now - lastPosePost >= (renderer.xr.isPresenting ? 40 : 350)) {
     lastPosePost = now;
     const post = () => fetch("/api/pose", {
       method: "POST",
