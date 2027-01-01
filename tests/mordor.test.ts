@@ -63,10 +63,10 @@ describe("Mordor weather",()=>{
   it("draws the branching channel over the cloud base with terrain depth testing",()=>{
     const storm=new MordorStorm();
     const {x,z,time}=mordorStrike(75,0);
-    storm.update(75,time+.335,{x:x-2500,y:400,z},{x,z},-1,new Color(),()=>600,()=>{});
+    storm.update(75,time+.274,{x:x-2500,y:400,z},{x,z},-1,new Color(),()=>600,()=>{});
     const [clouds,bolt]=storm.group.children as Mesh[];
     expect(storm.groundFlash.value.toArray().slice(0,2)).toEqual([x,z]);
-    expect(storm.groundFlash.value.z).toBeCloseTo(.37);
+    expect(storm.groundFlash.value.z).toBeCloseTo(.82);
     expect(bolt.visible).toBe(true);
     expect(clouds.renderOrder).toBeGreaterThan(0);
     expect(clouds.material).toMatchObject({depthWrite:false});
@@ -74,14 +74,15 @@ describe("Mordor weather",()=>{
     expect(bolt.position.y).toBe(1460);
     expect(bolt.renderOrder).toBeGreaterThan(clouds.renderOrder);
     expect(bolt.material).toMatchObject({
-      depthTest:true,depthWrite:false,opacity:1,blending:AdditiveBlending,fog:false,toneMapped:false
+      depthTest:true,depthWrite:false,premultipliedAlpha:true,uniforms:{intensity:{value:expect.closeTo(Math.sqrt(.82))}},blending:AdditiveBlending,fog:false,toneMapped:false
     });
     const positions=bolt.geometry.getAttribute("position");
     expect(bolt.geometry.drawRange.count).toBeGreaterThan(48*12);
-    const end=bolt.geometry.drawRange.count;
-    const tip=(positions.getY(end-3)+positions.getY(end-2))/2;
+    const tip=positions.getY(64*2);
     expect(bolt.position.y+tip*bolt.scale.y).toBeCloseTo(600,2);
-    expect((positions.getX(7)-positions.getX(6))*bolt.scale.x).toBeGreaterThan(10);
+    expect(bolt.scale.x).toBe(1);
+    // The shader expands coincident vertex pairs per eye.
+    expect(positions.getX(7)).toBe(positions.getX(6));
     storm.update(75,time+.6,{x,y:400,z},{x,z},-1,new Color(),()=>600,()=>{});
     expect(storm.groundFlash.value.z).toBe(0);
     expect(bolt.visible).toBe(false);
@@ -137,10 +138,14 @@ describe("Mordor weather",()=>{
     }
   });
 
-  it("flickers twice then fades completely",()=>{
+  it("fires three distinct return strokes and fades within 400 ms",()=>{
     expect(flashEnvelope(-.1)).toBe(0);
     expect(flashEnvelope(0)).toBe(1);
-    expect(flashEnvelope(.16)).toBeGreaterThan(flashEnvelope(.1));
+    const samples=Array.from({length:401},(_,i)=>flashEnvelope(i/1000));
+    const peaks=samples.filter((v,i)=>v>.65 && v>samples[i-1] && v>samples[i+1]);
+    expect(peaks).toHaveLength(3);
+    for(const ms of [60,140,240])expect(samples[ms]).toBeLessThan(.1);
+    expect(samples[400]).toBe(0);
     expect(flashEnvelope(.52)).toBe(0);
   });
 

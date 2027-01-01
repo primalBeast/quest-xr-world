@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.28**
+Current version: **0.6.29**
 
 The VR menu opens only with a deliberate left Y press. It stays closed until that press, and it does not reopen by itself while you walk.
 
@@ -91,7 +91,7 @@ Use the clock and weather controls to see the Sun warm near the horizon, clouds 
 
 Look up on a clear night to see the Milky Way and occasional shooting stars. The first meteor appears after 7–17 seconds of darkness and can cross any part of the sky. Moonlight makes the band fainter. At the shore, look toward the Sun or Moon to see rippling reflections. The water also reflects clouds, sunset colours, lightning and meteors.
 
-Look east from western Rohan or Minas Tirith, or southeast from the Dead Marshes, to see a low, continuous charcoal band across Mordor. From Gorgoroth, look up to see dark grey rolls layered across a flat ceiling, even at noon. Near Mount Doom, a dull red glow catches the folds in the cloud base. The ceiling stays at the same height across Gorgoroth and Nurn to the Sea of Nurnen. Its edges fade in irregular rolls over the Ash Mountains and the Mountains of Shadow while the western approaches stay bright. Daytime flashes light the folds nearest the bolt. At night they spread farther across the clouds, which remain visible between strikes. Beneath it, sunlight and moonlight dim and the air turns smoky. Diffuse light reveals orc armour and rocky ground between flashes, with a cooler, dimmer glow at night. Even in clear weather, branching lightning with white cores and amber edges lights a broad patch of cloud and ground every 3–9 seconds. Look toward the western slopes of Mount Doom for exposed bolts. Nearby strikes bring a delayed rumble after audio unlocks. Mute silences it. Changing the weather leaves this storm in place.
+Look east from western Rohan or Minas Tirith, or southeast from the Dead Marshes, to see a low, continuous charcoal band across Mordor. From Gorgoroth, look up to see dark grey rolls layered across a flat ceiling, even at noon. Near Mount Doom, a dull red glow catches the folds in the cloud base. The ceiling stays at the same height across Gorgoroth and Nurn to the Sea of Nurnen. Its edges fade in irregular rolls over the Ash Mountains and the Mountains of Shadow while the western approaches stay bright. Daytime flashes light the folds nearest the bolt. At night they spread farther across the clouds, which remain visible between strikes. Beneath it, sunlight and moonlight dim and the air turns smoky. Diffuse light reveals orc armour and rocky ground between flashes, with a cooler, dimmer glow at night. Even in clear weather, lightning strikes every 3–9 seconds. Thin blue-white channels glow violet at the edges, split into jagged fading forks and flicker three more times, lighting the clouds, nearby sky and ground in sync. On roughly one strike in three, branches crawl sideways across the clouds. Look toward the western slopes of Mount Doom for exposed bolts. Nearby strikes bring a delayed rumble after audio unlocks. Mute silences it. Changing the weather leaves this storm in place.
 
 The sky, Sun, Moon and global clouds share one draw per view. The Mordor storm adds one draw for its cloud bank and one during nearby lightning. The client generates a small 3D noise texture and a mask of the mountain rim once for the storm. The global sky uses a separate cloud field bundled with the app. To regenerate the cloud field, run `node scripts/bake-clouds.mjs` with ImageMagick `convert` installed. Normal builds use the committed texture.
 
@@ -133,7 +133,7 @@ Destroyed models shed their own parts or surface fragments. They spin, fall and 
 **Place** defaults to Free Move. Click the terrain on desktop or aim the VR reticle at the ground and pull the trigger. The model’s anchor lands at that point. Turn on **Grid Snap** to round horizontal positions to whole metres.
 
 - Click the gold clock or blue cloud above the scene to randomize game time or weather independently. In VR, open **Y** and select either title-bar icon or its value with the right trigger. The menu stays open. These changes affect your current session. The day cycle and natural weather changes continue.
-- Look for occasional branching lightning during rain. Storms produce brighter, more frequent strikes than light showers.
+- Look for occasional blue-white forks that flicker in time with the sky during rain. Storms produce brighter, more frequent strikes than light showers.
 - Desktop: WASD move, drag to look, wheel to change third-person distance
 - Building Mode: jump map click to teleport, tools for place / sculpt / paint / water / point-and-speak
 - Quest 3: Enter VR or MR Passthrough from the top bar

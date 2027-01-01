@@ -70,7 +70,14 @@ export function strikeAt(seed:number,seconds:number){
   return candidate.time<=seconds?candidate:index>0?mordorStrike(seed,index-1):null;
 }
 
+// Keep a faint conducting channel between the three return strokes.
+function pulse(age:number,peak:number){
+  const delta=age-peak;
+  return Math.max(0,1-Math.abs(delta)/(delta<0 ? .023 : .059));
+}
+
 export function flashEnvelope(age:number){
-  if(age<0 || age>=.52)return 0;
-  return Math.max(0,1-age*6,.72-Math.abs(age-.16)*2 - Math.max(0,.16-age)*9);
+  if(age<0 || age>=.37)return 0;
+  return Math.max(Math.min(.065,(.37-age)*1.1),pulse(age,0),
+    .86*pulse(age,.084),.72*pulse(age,.16),.82*pulse(age,.274));
 }

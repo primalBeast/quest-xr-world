@@ -218,9 +218,8 @@ export class MordorStorm {
         const {x,z,time,index,shape}=strike;
         u.strike.value.set(x,z);
         const y=1460;
-        const length=this.lightning.strike({x,y,z},true,strikeRandom(shape,index));
         const drop=Math.max(100,y-ground(x,z));
-        bolt.scale.set(21,drop/length,1);
+        this.lightning.strike(bolt.position.set(x,y,z),true,strikeRandom(shape,index),drop);
         const distance=Math.hypot(x-player.x,z-player.z,y-drop*.5-player.y);
         if(distance<2400 && seconds-time<.52)this.pending.push({time:time+distance/343,distance});
       }
@@ -229,22 +228,24 @@ export class MordorStorm {
       const event=this.pending[i];
       if(seconds<event.time)continue;
       if(seconds-event.time<.5)thunder(event.distance);
-      this.pending.splice(i,1);
+      this.pending[i]=this.pending[this.pending.length-1];
+      this.pending.pop();
     }
     if(!this.current)return 0;
     const {x,z,time}=this.current;
-    // On a slow frame the clock can jump past both peaks. Show the
+    // On a slow frame the clock can jump past all peaks. Show the
     // return stroke once, without replaying old strikes after a pause.
     const missed=!reset && previousSeconds<time && seconds-previousSeconds<1;
-    const age=seconds-time;
-    const flash=u.flash.value=flashEnvelope(missed?Math.min(age,.16):age);
+    const age=missed && seconds-time>=.37 ? .16 : seconds-time;
+    const flash=u.flash.value=flashEnvelope(age);
     if(!flash)return 0;
     const distance=Math.hypot(x-player.x,z-player.z);
     this.groundFlash.value.set(x,z,flash);
-    bolt.visible=distance<7200;
     bolt.renderOrder=player.y>bolt.position.y?0:2;
     bolt.rotation.y=Math.atan2(player.x-x,player.z-z);
-    bolt.material.opacity=Math.min(1,flash*3)*(1-T.MathUtils.smoothstep(distance,4800,7200));
+    // Keep the conducting channel readable between peaks without lifting
+    // the surrounding cloud or changing the distance fade.
+    this.lightning.illuminate(age,Math.sqrt(flash)*(1-T.MathUtils.smoothstep(distance,4800,7200)));
     return flash*(.22+.78/(1+(distance/900)**2));
   }
 }

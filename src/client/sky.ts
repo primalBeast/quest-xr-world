@@ -149,6 +149,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   scene.add(group);
 
   const lightning=new Lightning();
+  group.add(lightning.bolt);
   let cachedHour = Number.NaN;
   let sunAltitude=0;
 

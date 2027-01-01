@@ -37,7 +37,7 @@ it("strikes from active clouds, fades, and cancels immediately when rain ends",(
     expect(sky.bolt.position.toArray()).toEqual([130,96,-60]);
     const geometry=sky.bolt.geometry;
     expect(geometry.drawRange.count).toBeGreaterThan(48*12);
-    expect(geometry.drawRange.count).toBeLessThanOrEqual(geometry.attributes.position.count);
+    expect(geometry.drawRange.count).toBeLessThanOrEqual(geometry.index!.count);
     expect(sky.update(weather,.5,clouds,1)).toBe(0);
     expect(sky.update(weather,20,clouds,1)>0).toBe(weather==="rainstorm");
     expect(sky.update("clear",.01,clouds,1)).toBe(0);
@@ -109,6 +109,11 @@ it("keeps one static sky mesh and shared uniforms while wind and cover change",(
     expect(scene.children.filter(o=>o instanceof T.Mesh)).toEqual([dome]);
     expect(dome.geometry.index!.count/3).toBeLessThan(600);
     expect(group.children.some(o=>o instanceof T.InstancedMesh)).toBe(false);
+    expect(update(sky,14,16,300,10,50).lightning).toBe(1);
+    const bolt=group.children.find(o=>o instanceof T.Mesh);
+    expect(bolt?.visible).toBe(true);
+    update(sky,.01,16.01,300,10,50,true);
+    expect(bolt?.visible).toBe(false);
     expect(dome.material.depthWrite).toBe(false);
     expect(dome.material.transparent).toBe(false);
   } finally {loader.mockRestore();}

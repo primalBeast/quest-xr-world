@@ -1,9 +1,15 @@
-## v0.6.28 — 2026-12-31
+## v0.6.29 — 2026-12-31
+
+- Rebuilt Mordor lightning with bright blue-white cores, soft blue-violet halos and six tapering forks with three smaller branches. The channels keep their screen width near the summit and stay visible between pulses. Roughly one strike in three sends branches crawling across the clouds.
+- Added three quick return strokes synchronized with the clouds, sky and ground. Nearby thunder keeps its distance delay. The full storm stays within two draws and 312 triangles per eye.
+- Restored visible rain bolts in the weather group and gave them the same branching and flicker with a cooler glow.
+
+## v0.6.29 — 2026-12-31
 
 - Reduced Shire geometry for Gandalf, hobbits, weeping willows and hawthorn hedges. Nearby residents keep facial animation and hand props. Distance changes fade between models, and hedges now use a single foliage draw per tier.
 - Restored broad cloth folds and layered beard strands on Gandalf, refined hobbit curls and foot hair, and filled out willow crowns and hawthorn clumps.
 
-## v0.6.28 — 2026-12-31
+## v0.6.29 — 2026-12-31
 
 - The local Quest no longer sees its own "Quest 3" avatar after a reload or a second page. Presence expires after 4 seconds, and a new session on the same headset replaces the old one.
 - Bug-report headset pose is in world space, including the VR rig. Screenshots and `capture_viewpoint` render a mono view from the headset while the Quest is presenting, instead of a black frame.

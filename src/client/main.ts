@@ -785,7 +785,10 @@ function applyEnvironment(lightning = 0) {
     hemi.intensity=THREE.MathUtils.lerp(hemi.intensity,3.2,ash)+ash*stormFlash*3.6;
     fog.density+=.00078*ash;
     fog.color.lerp(smoke.set(0x171418).lerp(smokeDay,snap.daylight),ash);
-    for(const name of ["bottom","horizon","top"])top.uniforms[name].value.lerp(smoke,ash*.93);
+    smoke.lerp(flashTint,.16*stormFlash);
+    top.uniforms.bottom.value.lerp(smoke,ash*.93);
+    top.uniforms.horizon.value.lerp(smoke,ash*.93);
+    top.uniforms.top.value.lerp(smoke,ash*.93);
   }
   if (!renderer.xr.isPresenting) {
     const time=formatClock(atmosphere.timeOfDay), label=weatherLabel(weather);
