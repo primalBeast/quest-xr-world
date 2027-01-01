@@ -1,3 +1,9 @@
+## v0.6.33 — 2027-01-01
+
+- Added **Bree** and **The Prancing Pony** on the East Road between the Shire and Rivendell: West and East timber gates with stone piers, earthen bank, outer ditch and hawthorn hedge, wet cobbled streets with organic puddle sheen, 33 stone-and-timber houses, and Bree-hill with mature oaks and five hobbit-holes.
+- Added the three-storey **Prancing Pony** inn with hanging green painted sign, arched carriage passage, enclosed courtyard with stables and gallery, and an enterable common room with animated soft-flame stone hearth, bar and barrels, trestle tables, hobbit furniture, and staircase.
+- Added Teleport entries **Bree** and **Prancing Pony**, four-tier LODs (near, mid, far, impostor) with instancing, and unified physics/destruction.
+
 ## v0.6.32 — 2027-01-01
 
 - Added Erebor (the Lonely Mountain) Front Gate with giant dwarf guardian statues, stairs, ramparts, and the River Running cascade, plus ruined terraced Dale, Ravenhill lookout, and timber stilt Lake-town over widened Long Lake.

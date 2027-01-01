@@ -1,3 +1,4 @@
+import { breeSite } from "./bree.ts";
 import { ereborSite } from "./erebor.ts";
 import { minasTirithSite } from "./minasTirith.ts";
 import { rivendellSite } from "./rivendell.ts";
@@ -8,5 +9,5 @@ import { isengardSite } from "./isengard.ts";
 
 // Fixed assemblies share damage, targeting and terrain-following rules.
 export function fortressSite(id:string){
-  return helmsSite(id) ?? isengardSite(id) ?? baradDurSite(id) ?? blackGateSite(id) ?? rivendellSite(id) ?? minasTirithSite(id) ?? ereborSite(id);
+  return helmsSite(id) ?? isengardSite(id) ?? baradDurSite(id) ?? blackGateSite(id) ?? rivendellSite(id) ?? minasTirithSite(id) ?? ereborSite(id) ?? breeSite(id);
 }

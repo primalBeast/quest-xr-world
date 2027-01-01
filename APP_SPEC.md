@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.32**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.33**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.32`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.33`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.32"
+APP_VERSION = "0.6.33"
 SCHEMA_VERSION = 1
 ```
 
@@ -284,6 +284,10 @@ Build weathered ivory ashlar walls with battered buttresses, crenellations, arca
 Install the lower three tiers, upper three tiers with prow, and Citadel as separate fixed fortress objects with six, six and four supports respectively. Add the three templates and two landmarks once, respecting removals, portal transfers and saved coordinates. Confirm rotated strikes, individual post visibility across detail changes and independent collapse on the third support loss. Verify dry, clear arrivals 8 cm above the apron at (2389, 30, 3452) facing the gate and court at (2301, 180, 3455) facing (2295, 3451) in XZ. Raycast the passage, paving, stairs and spire sightlines.
 
 Switch cached geometry at 190 and 680 m and cull at 4,200 m. Enforce `MINAS_TIRITH_BUDGET` for all three intact objects per eye, including the fountain and supports. Limit near to 110,000 triangles and 24 calls, mid to 31,000 and 21, far to 3,800 and 10. Check daylight and dusk from the Pelennor, both flanks and the court. Verify Quest frame time separately.
+
+### Bree visual checks (unreleased)
+
+At the West Gate and on Bree-hill, retain readable olive and russet leaf clusters in afternoon shade. Inspect the street and inn forecourt at grazing angles for continuous staggered granite, soft mortar and wet patches spanning atlas repeats. Inside the Prancing Pony, use one instanced batch of soft additive cards with depth writes disabled for swaying flames, coals and sparks over charred logs. Keep the existing 35 m cutoff and two local lights.
 
 ### Erebor, Dale, Ravenhill, Lake-town and Smaug in Middle-earth
 
@@ -1270,4 +1274,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.32`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.33`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

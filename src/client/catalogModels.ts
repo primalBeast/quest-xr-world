@@ -1,3 +1,5 @@
+import { breeSite } from "../shared/bree.ts";
+import { breeModel } from "./breeModels.ts";
 import { ereborSite } from "../shared/erebor.ts";
 import { ereborModel } from "./ereborModels.ts";
 import { smaugModel } from "./smaugModel.ts";
@@ -32,7 +34,7 @@ type Tick = (dt:number, seconds:number, x:number, z:number)=>void;
 export const modelTicks = new WeakMap<T.Object3D,Tick>();
 
 export function catalogModel(id:string) {
-  const fortress=id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
+  const fortress=breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
   if(fortress){
     const {root,tick}=fortress(id);
     modelTicks.set(root,tick);

@@ -1,3 +1,4 @@
+import { breeArrivals } from "./bree.ts";
 import { ereborArrivals } from "./erebor.ts";
 import { minasTirithArrivals, minasTirithWorld } from "./minasTirith.ts";
 import { rivendellArrivals, rivendellWorld } from "./rivendell.ts";
@@ -41,6 +42,7 @@ function near(a: { x: number; z: number }, b: { x: number; z: number }, metres: 
   return Math.hypot(a.x - b.x, a.z - b.z) < metres;
 }
 
+const deckArrivals=[...ereborArrivals,...breeArrivals];
 export function teleportDestinations(world: TeleportWorld): TeleportDestination[] {
   const destinations: TeleportDestination[] = [];
   const add = (destination: TeleportDestination) => {
@@ -56,8 +58,8 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
     const gate = world.biomeRules.preset === "middle-earth" && blackGateArrivals.find(a => a.id === mark.id);
     const valley = world.biomeRules.preset === "middle-earth" && rivendellArrivals.find(a => a.id === mark.id && a.name === mark.name);
     const city = world.biomeRules.preset === "middle-earth" && minasTirithArrivals.find(a => a.id === mark.id && a.name === mark.name);
-    const mountain = world.biomeRules.preset === "middle-earth" && ereborArrivals.find(a => a.id === mark.id && a.name === mark.name);
-    const look = mountain ? mountain.look : city ? minasTirithWorld(city.look) : valley ? rivendellWorld(valley.look) : gate ? blackGateWorld(gate.look) : baradDur ? baradDurWorld(baradDur.look) :
+    const deckArrival = world.biomeRules.preset === "middle-earth" && deckArrivals.find(a => a.id === mark.id && a.name === mark.name);
+    const look = deckArrival ? deckArrival.look : city ? minasTirithWorld(city.look) : valley ? rivendellWorld(valley.look) : gate ? blackGateWorld(gate.look) : baradDur ? baradDurWorld(baradDur.look) :
       isengard ? isengardWorld(isengard.look) : arrival ? helmsWorld(arrival.look) : mark.position;
     add({
       id: mark.id,
@@ -155,22 +157,22 @@ export function resolveTeleport(destination: TeleportDestination, world: Telepor
   const avenue = world.biomeRules.preset === "middle-earth" && isengardArrivals.some(a => a.id === destination.id);
   const approach = world.biomeRules.preset === "middle-earth" && baradDurArrivals.some(a => a.id === destination.id);
   const gate = world.biomeRules.preset === "middle-earth" && blackGateArrivals.some(a => a.id === destination.id);
-  const mountain = world.biomeRules.preset === "middle-earth" && ereborArrivals.find(a => a.id === destination.id && a.name === destination.name);
-  const raised = mountain || world.biomeRules.preset === "middle-earth" && [...rivendellArrivals,...minasTirithArrivals].some(a => a.id === destination.id && a.name === destination.name);
+  const deckArrival = world.biomeRules.preset === "middle-earth" && deckArrivals.find(a => a.id === destination.id && a.name === destination.name);
+  const raised = deckArrival || world.biomeRules.preset === "middle-earth" && [...rivendellArrivals,...minasTirithArrivals].some(a => a.id === destination.id && a.name === destination.name);
   const floor = (x:number,z:number) => {
     const y=height(x,z);
-    return raised ? supportHeight(x,z,mountain ? mountain.at.y : y,y,world.biomeRules.waterLevel,world.objects) : y;
+    return raised ? supportHeight(x,z,deckArrival ? deckArrival.at.y : y,y,world.biomeRules.waterLevel,world.objects) : y;
   };
   const safe = (x: number, z: number) => {
     if (avenue && !onIsengardAvenue(x, z)) return false;
     if (approach && !onBaradDurApproach(x, z)) return false;
     if (gate && !onBlackGateApproach(x, z)) return false;
-    const y = mountain ? floor(x,z) : height(x, z);
+    const y = deckArrival ? floor(x,z) : height(x, z);
     if (!Number.isFinite(y)) return false;
     if (y < waterLevel(x, z, world.biomeRules) + DRY) return false;
     if (raised && blockedAtFortress(x,floor(x,z),z,world.objects)) return false;
     if (blocked(x, z, world.objects)) return false;
-    if (slope(x, z, mountain ? floor : height) > 0.85) return false;
+    if (slope(x, z, deckArrival ? floor : height) > 0.85) return false;
     if (destination.standoff > 0 && Math.hypot(x - destination.x, z - destination.z) < destination.standoff) return false;
     return true;
   };
@@ -221,7 +223,7 @@ export function worldTeleportInput(world: {
 export function dryTeleport(pose: TeleportPose, world: TeleportWorld) {
   const deltas = world.terrain ?? new Map<string, TerrainChunkDelta>();
   const y = sampleHeight(pose.x, pose.z, world.biomeRules, deltas);
-  const deck = world.biomeRules.preset === "middle-earth" && ereborArrivals.some(a=>near(a.at,pose,8))
+  const deck = world.biomeRules.preset === "middle-earth" && deckArrivals.some(a=>near(a.at,pose,8))
     ? supportHeight(pose.x,pose.z,pose.y,y,world.biomeRules.waterLevel,world.objects) : y;
   return deck >= waterLevel(pose.x, pose.z, world.biomeRules) + DRY && !blocked(pose.x, pose.z, world.objects);
 }

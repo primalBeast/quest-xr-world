@@ -1,3 +1,4 @@
+import { nearBree, breeHeight } from "./bree.ts";
 import { adjustEreborHydrology, nearErebor, ereborHeight } from "./erebor.ts";
 import { nearMinasTirith, minasTirithHeight } from "./minasTirith.ts";
 import { nearRivendell, rivendellHeight } from "./rivendell.ts";
@@ -63,6 +64,7 @@ export class HeightGrid {
     const raw=this.min+(a+(b-a)*fy)*((this.max-this.min)/65535);
     if(!this.shire)return raw;
     // Local Middle-earth grading precedes saved terrain edits.
+    if(nearBree(x,z))return breeHeight(x,z,raw);
     if(nearErebor(x,z))return ereborHeight(x,z,raw);
     if(nearHelmsDeep(x,z))return helmsDeepHeight(x,z,raw);
     if(nearIsengard(x,z))return isengardHeight(x,z,raw);
@@ -79,7 +81,7 @@ export class HeightGrid {
     return shireHeight(x,z,raw);
   }
   normal(x:number,z:number,out:Vec3){
-    const e=this.shire && (nearErebor(x,z) || nearHelmsDeep(x,z) || nearIsengard(x,z) || nearBaradDur(x,z) || nearMinasTirith(x,z) || nearRivendell(x,z) || nearBlackGate(x,z) || (Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100)) ? .5 : this.size/(this.width-1);
+    const e=this.shire && (nearBree(x,z) || nearErebor(x,z) || nearHelmsDeep(x,z) || nearIsengard(x,z) || nearBaradDur(x,z) || nearMinasTirith(x,z) || nearRivendell(x,z) || nearBlackGate(x,z) || (Math.abs(x-SHIRE_X)<135 && Math.abs(z-SHIRE_Z)<100)) ? .5 : this.size/(this.width-1);
     const half=this.size/2;
     const loX=Math.max(-half,x-e),hiX=Math.min(half,x+e);
     const loZ=Math.max(-half,z-e),hiZ=Math.min(half,z+e);
