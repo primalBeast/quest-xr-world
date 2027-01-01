@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.31**
+Current version: **0.6.32**
 
 Watch a Quest player from an iPad, iPhone, or desktop browser. Open **Watch**, or `/?watch=1`, then pick the VR player. The view follows their headset and stays read-only. A direct link is `/?watch=<sessionId>`.
 
@@ -21,6 +21,8 @@ Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump
 Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
 
 **Minas Tirith** — Choose **Teleport → Minas Tirith** to arrive on the dry road between Mindolluin and the Anduin. Look up past the Great Gate to the ribbed grey-beige cliff and the White Tower’s slate spire, then walk between the open bronze-bound doors into the first circle. The five intermediate gates are closed. Choose **Teleport → White Tower** to explore the Court of the Fountain, the leafless White Tree and the steps out onto the prow. Look down over the pilastered walls, slate hips, gables and domes. At dusk, look for dark stone mullions against the warm windows of the Hall and White Tower. The lower city, upper city and Citadel can collapse independently. Existing Middle-earth saves receive the city once.
+
+**Erebor** — Use **Teleport → Dale** to look past the broken slate roofs toward the Front Gate, or choose **Erebor Front Gate** for a closer view of the guardians and River Running cascade. At **Lake-town**, follow the amber lanterns to the outer docks and look down into the canals for moored boats. Watch for Smaug circling Erebor Peak.
 
 **Rivendell (Imladris)** — Choose **Teleport → Rivendell** for the arrival court. Climb the lantern-lined stairs between the fountains to Elrond’s balcony. Cross the side streams to explore the domed pavilion and the Council circle, or walk northwest across the high arch over the Bruinen and turn around for the valley view. From the bridge, look for three smaller falls beneath the stone vaults and foam rings where the two main streams meet the river. At dusk the water dims to cool blue and the windows and spire glow through the autumn woods. **Teleport → Council of Elrond** puts you inside the ring of sixteen seats facing the pedestal and gorge.
 

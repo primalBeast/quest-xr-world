@@ -1,3 +1,4 @@
+import { ereborPosts, ereborSite } from "./erebor.ts";
 import { minasTirithSite, minasTirithPosts } from "./minasTirith.ts";
 import { rivendellSite, rivendellPosts } from "./rivendell.ts";
 import { blackGateSite, blackGatePosts } from "./blackGate.ts";
@@ -38,6 +39,7 @@ function frameDistances(o:WorldObject,point:Vec3) {
   const x = u*Math.cos(yaw)-v*Math.sin(yaw);
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   const supports:(Vec3 & {height:number;width?:number;depth?:number})[]=
+    ereborSite(o.templateId) ? ereborPosts(o.templateId) :
     minasTirithSite(o.templateId) ? minasTirithPosts(o.templateId) :
     rivendellSite(o.templateId) ? rivendellPosts(o.templateId) :
     blackGateSite(o.templateId) ? blackGatePosts(o.templateId) :

@@ -1,3 +1,9 @@
+## v0.6.32 — 2027-01-01
+
+- Added Erebor (the Lonely Mountain) Front Gate with giant dwarf guardian statues, stairs, ramparts, and the River Running cascade, plus ruined terraced Dale, Ravenhill lookout, and timber stilt Lake-town over widened Long Lake.
+- Added animated film-style four-limbed Smaug orbiting Erebor Peak with banking wingbeats, glides, glowing throat/chest, and periodic fire breath.
+- Added Teleport entries for **Erebor Front Gate**, **Dale**, and **Lake-town** (preserving **Erebor Peak**), full 4-tier LODs (near, mid, far, impostor) with instancing, and unified physics/destruction.
+
 ## v0.6.31 — 2027-01-01
 
 - Added Watch mode. From an iPad, iPhone, or desktop browser, open Watch or `/?watch=1`, pick a player who is in VR, and see their headset view live. The spectator view is read-only and follows the headset pose with smoothing.
