@@ -76,6 +76,7 @@ export function teleportDestinations(world: TeleportWorld): TeleportDestination[
   }
   if (world.biomeRules.preset === "middle-earth") {
     for (const site of buildings) {
+      if (site.name.startsWith("Bagshot Row")) continue;
       const x = SHIRE_X + site.x + Math.sin(site.yaw) * 7;
       const z = SHIRE_Z + site.z + Math.cos(site.yaw) * 7;
       add({

@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.36**
+Current version: **0.6.37**
 
 Watch a Quest player from an iPad, iPhone, or desktop browser. Open **Watch**, or `/?watch=1`, then pick the VR player. The view follows their headset and stays read-only. A direct link is `/?watch=<sessionId>`.
 

@@ -20,6 +20,9 @@ it("lists a destination for every world and keeps new landmarks", async () => {
   const before = teleportDestinations(worldTeleportInput(starter));
   expect(before.some((place) => place.name === "The Shire")).toBe(true);
   expect(before.some((place) => place.name === "Bag End")).toBe(true);
+  expect(before.some((place) => place.name.startsWith("Bagshot Row"))).toBe(false);
+  expect(before.some((place) => place.name === "Hobbiton Stone Bridge")).toBe(true);
+  expect(before.some((place) => place.name === "Hobbiton Watermill")).toBe(true);
   expect(before.some((place) => place.name === "The Green Dragon")).toBe(true);
   expect(before.some((place) => /Rohan/.test(place.name))).toBe(true);
   starter.addLandmark("New Overlook", { x: -6240, y: 24, z: -2200 });

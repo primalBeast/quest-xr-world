@@ -1,3 +1,7 @@
+## v0.6.37 — 2027-01-01
+
+- Removed the Bagshot Row 1–12 Teleport entries. The hobbit-holes stay in the Shire, and Bag End, Hobbiton Stone Bridge, Hobbiton Watermill and The Green Dragon remain on the Teleport list.
+
 ## v0.6.36 — 2027-01-01
 
 - Added the Straight and Winding Stairs, Shelob’s webbed lair and the pass to the Tower of Cirith Ungol in Middle-earth. Five Teleport stops let players join the climb, face Shelob or approach the gate guarded by the Two Watchers.
