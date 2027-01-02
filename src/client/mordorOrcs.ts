@@ -1,4 +1,5 @@
 import * as T from "three";
+import { isFieldOrcWalkable, orcProfile } from "../shared/fieldOrcs.ts";
 import { isOrcWalkable, MORDOR_ORCS, ORC_TEMPLATE_ID, type OrcProfile } from "../shared/mordorOrcs.ts";
 import { applyPhysicalForce, type ForceInput } from "../shared/physics.ts";
 import type { Vec3, WorldObject } from "../shared/schema.ts";
@@ -23,10 +24,14 @@ const trails=[
 ];
 const dayPosts=[point(4596,4094),point(5160,3294),point(5780,3980)];
 
-function clear(a:Point,b:Point,height:Height){
+function stands(profile:OrcProfile,x:number,z:number,height:Height){
+  return profile.stationed?isFieldOrcWalkable(profile,x,z,height):isOrcWalkable(x,z,height);
+}
+
+function clear(profile:OrcProfile,a:Point,b:Point,height:Height){
   const steps=Math.max(1,Math.ceil(distance(a,b)/.15));
   for(let i=1;i<=steps;i++){
-    if(!isOrcWalkable(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,height))return false;
+    if(!stands(profile,a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,height))return false;
   }
   return true;
 }
@@ -101,10 +106,10 @@ class Orc {
       const next=point(this.pos.x+vx*step,this.pos.z+vz*step);
       if(others.some(o=>o!==this && o.active && distance(next,o.pos)<.95 &&
         distance(next,o.pos)<=distance(this.pos,o.pos)))continue;
-      if(!clear(this.pos,next,height))continue;
+      if(!clear(this.profile,this.pos,next,height))continue;
       if(steer){
         // Stay on the contour until a forward step has room to continue.
-        if(this.side && turn===0 && !isOrcWalkable(next.x+vx*.6,next.z+vz*.6,height))continue;
+        if(this.side && turn===0 && !stands(this.profile,next.x+vx*.6,next.z+vz*.6,height))continue;
         this.side=turn?Math.sign(turn)*side:0;
         this.face(vx,vz,dt);
       }
@@ -118,6 +123,14 @@ class Orc {
   duty(night:boolean,dt:number,height:Height):Point|undefined{
     const {kind,role,band,camp,seed}=this.profile;
     const home=this.object.position;
+    if(this.profile.stationed){
+      if(distance(this.pos,home)>.35){
+        this.clip="walk";
+        return home;
+      }
+      this.clip=role==="guard"?"guard":role==="smith"?"forge":"idle";
+      return;
+    }
     if(night && !this.wasNight)this.wait=Math.min(this.wait,3*(seed%4)+4);
     this.wasNight=night;
     if(this.patrol.length){
@@ -138,7 +151,7 @@ class Orc {
       // the crossing is safe, otherwise turn back at the last outpost.
       if(night && band>0){
         const other=3-band,reverse=[...trails[other]].reverse();
-        if(clear(route[route.length-1],reverse[0],height))
+        if(clear(this.profile,route[route.length-1],reverse[0],height))
           route.push(...reverse,MORDOR_ORCS[other*4].camp);
       }
       this.patrol=[camp,...route,...route.slice(0,-1).reverse(),camp,home];
@@ -186,7 +199,7 @@ class Orc {
     if(!this.partner && this.cooldown<=0){
       const mate=others.find(o=>o!==this && o.active && !o.held && !o.stumble && !o.partner &&
         o.range>=12 && o.cooldown<=0 && o.profile.band===this.profile.band && distance(o.pos,this.pos)<5 &&
-        clear(this.pos,o.pos,height));
+        clear(this.profile,this.pos,o.pos,height));
       if(mate){
         this.partner=mate;mate.partner=this;
         this.quarrel=mate.quarrel=0;
@@ -261,8 +274,8 @@ export class MordorOrcs {
     const live=new Set<string>();
     for(const o of objects){
       if(o.templateId!==ORC_TEMPLATE_ID || o.props.destroyed)continue;
-      const profile=MORDOR_ORCS[Number(o.props.orcIndex)];
-      if(!profile || live.size>=MORDOR_ORCS.length)continue;
+      const profile=orcProfile(Number(o.props.orcIndex));
+      if(!profile)continue;
       live.add(o.id);
       const old=this.roster.get(o.id);
       if(old && world===this.world && profile===old.profile && !distance(old.object.position,o.position)){
@@ -334,12 +347,12 @@ export class MordorOrcs {
       const root=o.root,grabbed=held(o.object.id);
       if(grabbed || o.held){
         const grip=point(root.position.x+origin.x,root.position.z+origin.z);
-        if(distance(o.pos,grip)<8 && clear(o.pos,grip,height) &&
+        if(distance(o.pos,grip)<8 && clear(o.profile,o.pos,grip,height) &&
           !this.list.some(other=>other!==o && distance(other.pos,grip)<.95))o.pos=grip;
         if(grabbed!==o.held)o.impulse({x:o.pos.x-eye.x,y:.2,z:o.pos.z-eye.z});
         o.held=grabbed;
       }
-      if(!isOrcWalkable(o.pos.x,o.pos.z,height)){o.endPair();continue;}
+      if(!stands(o.profile,o.pos.x,o.pos.z,height)){o.endPair();continue;}
       if(grabbed){
         o.clip="stumble";
         o.stumble=Math.max(1.6,o.stumble-dt);
@@ -366,11 +379,13 @@ export class MordorOrcs {
       root.visible=true;
       visible.push(o);
     }
-    // At most 12 bodies, 12 labels and 5 attachments (29 calls).
+    // Draw the nearest bodies only. Posted orcs elsewhere stay out of this eye.
+    const drawn=visible.sort((a,b)=>a.range-b.range).slice(0,12);
+    for(const o of visible)if(!drawn.includes(o))o.root.visible=false;
     // Reserve medium skins for everyone, plus the five work props and labels.
     // Spend the remainder nearest first, even if all three bands converge.
-    let spare=MORDOR_ORC_BUDGET.triangles-visible.length*1200-5*300-2*visible.length;
-    for(const o of visible.sort((a,b)=>a.range-b.range)){
+    let spare=MORDOR_ORC_BUDGET.triangles-drawn.length*1200-5*300-2*drawn.length;
+    for(const o of drawn){
       const tier=o.range<18 && spare>=3800?0:o.range<50?1:2;
       if(!tier)spare-=3800;
       o.render(dt,head,tier,height);

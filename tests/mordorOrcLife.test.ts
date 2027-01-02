@@ -30,8 +30,9 @@ beforeAll(async()=>{
 
 test("migrates a partial roster once, preserving transfers, edits and deletions",()=>{
   const roster=orcs();
-  expect(roster).toHaveLength(12);
-  for(const [i,o] of roster.entries()){
+  expect(roster.filter(o=>o.id.startsWith("mordor-orc-"))).toHaveLength(12);
+  expect(roster.filter(o=>o.id.startsWith("field-orc-"))).toHaveLength(33);
+  for(const [i,o] of roster.filter(o=>o.id.startsWith("mordor-orc-")).entries()){
     expect(o).toMatchObject({id:"mordor-orc-"+i,name:MORDOR_ORCS[i].name,
       props:{starter:true,orcIndex:i,orcSeed:MORDOR_ORCS[i].seed}});
     const {x,y,z}=o.position;

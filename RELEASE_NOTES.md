@@ -1,3 +1,8 @@
+## v0.6.43 — 2027-01-02
+
+- Added the **Orc Camp** Teleport stop at the main Mordor camp. The Teleport list stays alphabetical and still ignores a leading "The".
+- Posted orcs at Isengard, Helm's Deep, the edge of Fangorn, Cirith Ungol, Minas Morgul, the east bank of Osgiliath, the Black Gate, Barad-dûr and the Pelennor outside Minas Tirith. Isengard, Helm's Deep and the Fangorn-edge band are Uruk-hai with pale hand-marks. The eastern posts use Mordor and Morgul kit. The existing Mordor camp roster stays in place. Moria and Amon Hen are not in this world, and Weathertop, the Shire, Rivendell, Bree and Fangorn's interior have no orcs.
+
 ## v0.6.42 — 2027-01-01
 
 - Added Minas Morgul to Middle-earth. Teleport to **Minas Morgul** or **Morgul Bridge**, cross the Morgulduin and follow the switchbacks past the marching column to the west gate.

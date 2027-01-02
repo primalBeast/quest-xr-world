@@ -1,6 +1,6 @@
 # Quest 3 XR World — Rebuild Specification
 
-Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.42**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
+Paste this entire file into a build prompt to recreate **Quest 3 XR World** as it exists at version **0.6.43**. Treat every requirement below as a first-class product feature. Implement the numbers, math, defaults, and acceptance criteria exactly.
 
 This is a product and engineering specification. It describes the finished app: a polished stereoscopic Meta Quest 3 WebXR world plus a desktop and mobile 3D web app, hosted on Grok Build, with a full backend API and a Streamable HTTP MCP server at `/mcp`.
 
@@ -20,7 +20,7 @@ Hard rules for the rebuild:
 - Unsigned Meta Quest 3 browser sessions must be able to report live pose so MCP can spawn objects in front of the headset.
 - Invite use counts increase only after a verified identity receives the invited role.
 - HTML and world-sync APIs send `Cache-Control: no-store, no-cache, must-revalidate`.
-- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.42`.
+- Every shipped build increments the semver and appends a `RELEASE_NOTES.md` section. This specification describes `0.6.43`.
 
 Acceptance of the rebuild is the checklist in section 16.
 
@@ -166,7 +166,7 @@ scripts/
 
 ```ts
 APP_NAME = "Quest 3 XR World"
-APP_VERSION = "0.6.42"
+APP_VERSION = "0.6.43"
 SCHEMA_VERSION = 1
 ```
 
@@ -1309,7 +1309,7 @@ Implement `OrcAnimator` in `src/client/mordorOrcAnim.ts`. Keep root motion with 
 
 Verify finite poses for all 12 clips, planted stance during steady travel, interrupted fades, gaze limits, blinking, tool contact and sample rates. Attach the sharpening stone to the left hand, the pack to the chest and the anvil to the rig root. Share the body material and dispose the job meshes with the animator. For a paired shove face the roots toward each other, pass matching normalized `shoveProgress` and assign `shoveRole` of `push` and `recoil`. Check that the partner steps back and recovers. Drive `stumbleProgress` from 0 to 1 or let recovery run for three seconds.
 
-Run `seedMiddleEarth` for server creation, migration, restore and local loading. Keep the Shire migration independent. Install the `mordor-orc` template and 12 grounded schema 1 objects named by profile with IDs `mordor-orc-0` through `mordor-orc-11` and props `starter`, `orcIndex` and `orcSeed`. Skip existing and transferred IDs. Stage the additions within the 128-template, 4,000-object and 200-landmark caps. Preserve the `mordor-orcs` marker after deletions. Exclude the template from shared designs, generic meshes and placement shelves. Omit the marker and residents from Teleport.
+Run `seedMiddleEarth` for server creation, migration, restore and local loading. Keep the Shire migration independent. Install the `mordor-orc` template and 12 grounded schema 1 objects named by profile with IDs `mordor-orc-0` through `mordor-orc-11` and props `starter`, `orcIndex` and `orcSeed`. Also seed posted orcs `field-orc-0` onward at Isengard, Helm's Deep, the Fangorn edge, Cirith Ungol, Minas Morgul, east Osgiliath, the Black Gate, Barad-dûr and the Pelennor. Skip existing and transferred IDs. Stage the additions within the 128-template, 4,000-object and 200-landmark caps. Preserve the `mordor-orcs` marker after deletions. Exclude the template from shared designs, generic meshes and placement shelves. Omit the marker and residents from Teleport. Add the **Orc Camp** landmark at the main Mordor camp and keep Teleport alphabetical. Draw at most the nearest 12 orc bodies in one eye.
 
 Simulate the three bands locally within 160 m. Use the sun altitude below zero for night marches, with shorter daytime patrols for scouts and Uruks. Keep other daytime residents at their jobs. Check each step and carried segment against edited terrain, water and the Mordor boundary. Follow surveyed waypoints and skirt obstacles. On a night march, wait when an active, unheld bandmate on the same leg is more than 22 m behind in horizontal separation. Return from the southern outposts when the saddle is impassable. Test separation, paired shoves, the marching drum, head tracking inside 12 m, snarling and labels inside 7 m and retreat inside 4 m. Never attack. Use live positions for desktop and XR bumps, grabs and blasts. Verify full health, no burning or debris, gentle knockback and three-second recovery.
 
@@ -1321,4 +1321,4 @@ Measure visible orc geometry with `measureView` and enforce both limits in `MORD
 
 ## 17. Out of scope for this specification file
 
-This file is the rebuild prompt for the product as of `0.6.42`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.
+This file is the rebuild prompt for the product as of `0.6.43`. It does not change the running app by itself. Future product builds still follow the versioning rule in `AGENTS.md`.

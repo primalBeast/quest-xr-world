@@ -1,3 +1,4 @@
+import { FIELD_ORCS } from "./fieldOrcs.ts";
 import { seedMinasMorgul } from "./minasMorgulSeed.ts";
 import { seedOsgiliath } from "./osgiliathSeed.ts";
 import { seedCirithUngol } from "./cirithUngolSeed.ts";
@@ -12,6 +13,7 @@ import { seedBaradDur } from "./baradDurSeed.ts";
 import { seedIsengard } from "./isengardSeed.ts";
 import { seedHelmsDeep } from "./helmsDeepSeed.ts";
 import { island } from "./heightmap.ts";
+import { DOOM_CAMP } from "./mordor.ts";
 import { isOrcWalkable, MORDOR_ORCS, orcTemplate } from "./mordorOrcs.ts";
 import type { WorldState } from "./schema.ts";
 import { seedShire } from "./shireSeed.ts";
@@ -22,6 +24,7 @@ export function seedMiddleEarth(state:WorldState){
   const bridgeSeated=state.biomeRules.preset==="middle-earth" && seatShireBridge(state.objects);
   const shireChanged=seedShire(state);
   const mordorChanged=seedMordorOrcs(state);
+  const fieldChanged=seedFieldOrcs(state);
   const helmsChanged=seedHelmsDeep(state);
   const isengardChanged=seedIsengard(state);
   const baradDurChanged=seedBaradDur(state);
@@ -34,7 +37,37 @@ export function seedMiddleEarth(state:WorldState){
   const forestChanged=seedFangorn(state);
   const cirithChanged=seedCirithUngol(state);
   const osgiliathChanged=seedOsgiliath(state);
-  return seedMinasMorgul(state) || osgiliathChanged || cirithChanged || forestChanged || ruinsChanged || breeChanged || mountainChanged || cityChanged || valleyChanged || gateChanged || baradDurChanged || isengardChanged || helmsChanged || mordorChanged || shireChanged || bridgeSeated;
+  return seedMinasMorgul(state) || osgiliathChanged || cirithChanged || forestChanged || ruinsChanged || breeChanged || mountainChanged || cityChanged || valleyChanged || gateChanged || baradDurChanged || isengardChanged || helmsChanged || fieldChanged || mordorChanged || shireChanged || bridgeSeated;
+}
+
+export function seedFieldOrcs(state:WorldState){
+  if(state.biomeRules.preset!=="middle-earth" || !island)return false;
+  if(!state.templates.some(t=>t.id===orcTemplate.id))return false;
+  const existing=new Set([...state.objects.map(o=>o.id),...state.portalAway??[]]);
+  const missing=FIELD_ORCS.filter((_,index)=>!existing.has("field-orc-"+index));
+  const campMarked=state.landmarks.some(m=>m.id==="orc-camp");
+  if(!missing.length && campMarked)return false;
+  if(state.objects.length+missing.length>4000 || (!campMarked && state.landmarks.length>=200))return false;
+  const edits=new Map(state.terrainChunks.map(c=>[chunkKey(c.chunkX,c.chunkZ),c]));
+  const height=(x:number,z:number)=>sampleHeight(x,z,state.biomeRules,edits);
+  const now=new Date().toISOString();
+  const additions:WorldState["objects"]=[];
+  for(const profile of missing){
+    const index=FIELD_ORCS.indexOf(profile);
+    const {x,z}=profile.camp;
+    const y=height(x,z);
+    if(!(y>state.biomeRules.waterLevel+.25))return false;
+    additions.push({id:"field-orc-"+index,name:profile.name,templateId:orcTemplate.id,
+      position:{x,y,z},rotation:{x:0,y:0,z:0,w:1},scale:{x:1,y:1,z:1},
+      props:{starter:true,orcIndex:MORDOR_ORCS.length+index,orcSeed:profile.seed,orcPlace:profile.place},
+      createdAt:now,updatedAt:now});
+  }
+  state.objects.push(...additions);
+  if(!campMarked){
+    const {x,z}=DOOM_CAMP;
+    state.landmarks.push({id:"orc-camp",name:"Orc Camp",position:{x,y:height(x,z),z}});
+  }
+  return additions.length>0 || !campMarked;
 }
 
 export function seedMordorOrcs(state:WorldState){

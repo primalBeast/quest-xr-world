@@ -153,14 +153,15 @@ test("existing saves gain one persistent roster",()=>{
   library.open(starter.worldId!);
   library.open("middle-earth");
   expect(world.getState().objects.filter(o=>o.templateId===orcTemplate.id)).toEqual(firstLoad);
-  expect(migrated.objects.filter(o=>o.templateId===orcTemplate.id).map(o=>o.id)).toEqual(MORDOR_ORCS.map(p=>"mordor-"+p.id));
+  expect(migrated.objects.filter(o=>o.id.startsWith("mordor-orc-")).map(o=>o.id)).toEqual(MORDOR_ORCS.map(p=>"mordor-"+p.id));
+  expect(migrated.objects.filter(o=>o.id.startsWith("field-orc-"))).toHaveLength(33);
   expect(migrated.landmarks.filter(m=>m.id==="mordor-orcs")).toHaveLength(1);
   expect(migrated.templates.filter(t=>t.id===orcTemplate.id)).toHaveLength(1);
 });
 
 function bandScene(band:number){
   const sim=new MordorOrcs(),origin=MORDOR_ORCS[band*4].camp;
-  const members=roster().filter(o=>MORDOR_ORCS[Number(o.props.orcIndex)].band===band);
+  const members=roster().filter(o=>MORDOR_ORCS[Number(o.props.orcIndex)]?.band===band);
   expect(members).toHaveLength(4);
   sim.sync(members);
   const positions=members.map(o=>sim.root(o.id)!.position);

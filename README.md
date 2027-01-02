@@ -4,7 +4,7 @@ Stereoscopic WebXR infinite world for Meta Quest 3, co-built and controlled live
 
 **Every build must increment the version number and append a release-notes entry to `RELEASE_NOTES.md`.**
 
-Current version: **0.6.42**
+Current version: **0.6.43**
 
 Watch a Quest player from an iPad, iPhone, or desktop browser. Open **Watch**, or `/?watch=1`, then pick the VR player. The view follows their headset and stays read-only. A direct link is `/?watch=<sessionId>`.
 
@@ -28,7 +28,7 @@ In the development build, follow the wet cobbled street from Bree’s hawthorn-l
 
 On wide plains far from the Shire, the ground keeps its texture and small detail so walking still reads as motion. Distant haze stays light. Snow flurries outside Christmas Island use the same fine flakes as Christmas Island. The Y menu stays open anywhere in the world.
 
-Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. The list is alphabetical, and a leading "The" is ignored. Deep in Shelob's Lair the cave stays dark at every hour, and the headlamp or a torch lights the walls. The entrance still follows the outdoor day and night light. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Council of Elrond, Rohan, Minas Tirith, White Tower, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
+Choose **Teleport** on desktop or phone, or **Y → Teleport** on Quest, to jump to a named place in the current world. **Orc Camp** goes to the main Mordor camp. The list is alphabetical, and a leading "The" is ignored. Deep in Shelob's Lair the cave stays dark at every hour, and the headlamp or a torch lights the walls. The entrance still follows the outdoor day and night light. Middle-earth lists the Shire, Bag End, the Green Dragon, Rivendell, Council of Elrond, Rohan, Minas Tirith, White Tower, Mount Doom and the other landmarks. A new significant area appears in Teleport after it is registered as a landmark.
 
 Choose **Worlds → Visit Middle-earth** on desktop or phone, or **Y → Worlds → Middle-earth** on Quest. The 24.576 km square world opens on Shire Lane at (−6249, 20.0821, −2241), facing uphill toward Bag End and the Party Tree. Desktop and phone start here in first person with the map closed. Tap Map to open it or 1st Person to switch cameras. On Quest, the rig faces uphill and you control the view with your head. Fog density scales down to a quarter of the 6.144 km island setting so distant ridges remain visible. The Shire sits on the grassy slope above a millpond. Open the Street map for named viewpoints. Use the existing terrain tools, Save and Load. Choose **Starter Island** in the same menu to return.
 

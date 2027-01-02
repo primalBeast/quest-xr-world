@@ -56,6 +56,7 @@ export interface OrcAppearance {
 export interface OrcProfile {
   id:string; name:string; seed:number; kind:OrcKind; role:OrcRole;
   band:number; camp:{x:number;z:number}; appearance:OrcAppearance;
+  stationed?:boolean; place?:string;
 }
 const camps=[DOOM_CAMP,{x:5250,z:3270},{x:5880,z:3930}];
 // Index is persistent. Assign kit deliberately so each band reads differently.
