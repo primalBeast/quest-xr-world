@@ -1,0 +1,10 @@
+{
+  "name": "Quest 3 XR World",
+  "short_name": "Quest XR",
+  "description": "Stereoscopic WebXR world for Meta Quest 3.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c1016",
+  "theme_color": "#0c1016",
+  "version": "0.6.43"
+}

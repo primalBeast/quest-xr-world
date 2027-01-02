@@ -145,11 +145,19 @@ export function makeSurfaceMaps() {
   return { grass, grassBump, sand, rock, snow, snowBump, bark, wood, roof, water };
 }
 
-export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>, powder:Powder,cafePowder:Powder=powder): THREE.MeshStandardMaterial {
+let gneiss: THREE.Texture | undefined;
+export function cliffTexture() {
+  if (gneiss) return gneiss;
   const cliff = new THREE.TextureLoader().load("/gneiss.webp");
   cliff.wrapS = cliff.wrapT = THREE.RepeatWrapping;
   cliff.colorSpace = THREE.SRGBColorSpace;
   cliff.anisotropy = 4;
+  gneiss = cliff;
+  return cliff;
+}
+
+export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>, powder:Powder,cafePowder:Powder=powder): THREE.MeshStandardMaterial {
+  const cliff = cliffTexture();
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: maps.grass,
@@ -159,6 +167,7 @@ export function makeTerrainMaterial(maps: ReturnType<typeof makeSurfaceMaps>, po
     metalness: 0.02,
     envMapIntensity: 0.35,
   });
+  material.userData.cliff=cliff;
   material.userData.laneEnabled={value:false};
   material.onBeforeCompile = (shader) => {
     shader.uniforms.laneEnabled=material.userData.laneEnabled;

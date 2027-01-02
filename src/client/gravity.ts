@@ -26,6 +26,7 @@ export function targetId(hit: THREE.Intersection) {
   return id ?? null;
 }
 
+const previewMatrix=new THREE.Matrix4(),previewRotation=new THREE.Matrix4();
 // Instanced trees share an index between the trunk and every foliage batch.
 export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector3, rotation?: THREE.Quaternion) {
   for (const root of roots) {
@@ -48,14 +49,14 @@ export function preview(roots: THREE.Object3D[], id: string, point: THREE.Vector
     if (!(mesh instanceof THREE.InstancedMesh)) continue;
     const index = mesh.userData.ids?.indexOf(id) ?? -1;
     if (index < 0) continue;
-    const matrix = new THREE.Matrix4();
+    const matrix = previewMatrix;
     mesh.getMatrixAt(index,matrix);
     const offset = mesh.userData.offsets[index] as THREE.Vector3;
     // Reuse the original instance transform instead of accumulating rotations.
     const initial = mesh.userData.initialMatrices ??= new Map<number,THREE.Matrix4>();
     if (!initial.has(index)) initial.set(index, matrix.clone().setPosition(offset));
     matrix.copy(initial.get(index));
-    if (rotation) matrix.premultiply(new THREE.Matrix4().makeRotationFromQuaternion(rotation));
+    if (rotation) matrix.premultiply(previewRotation.makeRotationFromQuaternion(rotation));
     matrix.elements[12]+=point.x;
     matrix.elements[13]+=point.y;
     matrix.elements[14]+=point.z;
@@ -97,7 +98,7 @@ export function bodyBounds(roots:THREE.Object3D[],id:string,position:THREE.Vecto
     if (root.userData.objectId===id) {
       root.updateWorldMatrix(true,true);
       root.traverseVisible(o=>{
-        if (!(o instanceof THREE.Mesh) || o.material?.transparent && !o.material.depthWrite) return;
+        if (!(o instanceof THREE.Mesh) || o.material?.isShaderMaterial || o.material?.blending===THREE.AdditiveBlending) return;
         const shape=o instanceof THREE.InstancedMesh ? o : o.geometry;
         if (!shape.boundingBox) shape.computeBoundingBox();
         box.union(temp.copy(shape.boundingBox!).applyMatrix4(matrix.multiplyMatrices(local,o.matrixWorld)));
@@ -114,6 +115,7 @@ export function bodyBounds(roots:THREE.Object3D[],id:string,position:THREE.Vecto
 }
 
 const up=new THREE.Vector3(0,1,0);
+const east=new THREE.Vector3(1,0,0),south=new THREE.Vector3(0,0,1);
 type Floor=(x:number,z:number)=>number;
 
 export class Flight {
@@ -158,25 +160,79 @@ export class Flight {
     this.velocity.addScaledVector(n,speed*restitution);
   }
 
-  step(dt:number,ground:Floor) {
+  get sweepRadius(){return this.half.length();}
+  supported=false;
+  supportId="";
+  private readonly before=new THREE.Vector3();
+  readonly candidates:Solid[]=[];
+  readonly pool:Solid[]=[];
+  private readonly span=new THREE.Vector3();
+
+  step(dt:number,ground:Floor,solids:Solid[]=[],impact?:(id:string,speed:number)=>void) {
     const {center:c,velocity:v,position:p,rotation:r,spin}=this;
+    const old=this.before.copy(c);
     ballisticStep(c,v,dt);
     if (spin.lengthSq()>0) r.premultiply(this.q.setFromAxisAngle(this.axis.copy(spin).normalize(),spin.length()*dt)).normalize();
+    const span=this.span.set(this.extent(east),this.extent(up),this.extent(south));
+    let support=-Infinity, supportId="";
+    // Sweep the centre against each box expanded by the moving half-extents.
+    // Test crossed faces even if the final centre is beyond a thin panel.
+    for(const {id,box} of solids){
+      const {min,max}=box;
+      if(c.x+span.x<=min.x && old.x+span.x<=min.x || c.x-span.x>=max.x && old.x-span.x>=max.x ||
+         c.z+span.z<=min.z && old.z+span.z<=min.z || c.z-span.z>=max.z && old.z-span.z>=max.z ||
+         c.y+span.y<=min.y && old.y+span.y<=min.y)continue;
+      if(this.thrown && old.y-span.y<max.y-.001){
+        let entry=0,exit=1,face:"x"|"y"|"z"|undefined;
+        for(const axis of ["x","y","z"] as const){
+          const d=c[axis]-old[axis],lo=min[axis]-span[axis],hi=max[axis]+span[axis];
+          if(Math.abs(d)<1e-9){
+            if(old[axis]<lo || old[axis]>hi)exit=-1;
+            continue;
+          }
+          const a=(lo-old[axis])/d,b=(hi-old[axis])/d;
+          if(Math.min(a,b)>=entry){entry=Math.min(a,b);face=axis;}
+          exit=Math.min(exit,Math.max(a,b));
+        }
+        if(entry>exit)continue;
+        if(face && (face!=="y" || v.y>0)){
+          const sign=v[face]>0?-1:1;
+          const n=this.normal.set(0,0,0);
+          n[face]=sign;
+          c[face]=sign<0?min[face]-span[face]-.001:max[face]+span[face]+.001;
+          if(Math.abs(v[face])>2)impact?.(id,Math.abs(v[face]));
+          this.bounce(n,.24);
+          continue;
+        }
+      }
+      if(c.x+span.x<=min.x || c.x-span.x>=max.x || c.z+span.z<=min.z || c.z-span.z>=max.z)continue;
+      // A release already inside a solid is lifted onto its upper surface.
+      if(max.y>support && (c.y+span.y>min.y || old.y-span.y>=max.y)){support=max.y;supportId=id;}
+    }
     p.copy(c).sub(this.relative.copy(this.offset).applyQuaternion(r));
     if (!this.thrown) {
-      const floor=ground(p.x,p.z);
-      const bottom=c.y-this.extent(up);
-      if (bottom>floor) return false;
+      const terrain=ground(p.x,p.z);
+      const floor=Math.max(terrain,support);
+      const bottom=c.y-span.y;
+      if(bottom>floor)return false;
+      this.supported=support>terrain;
+      this.supportId=this.supported ? supportId : "";
+      c.y+=floor-bottom;
       p.y+=floor-bottom;
+      if(this.supported)impact?.(supportId,Math.max(2,-v.y));
       return true;
     }
-    const y=ground(c.x,c.z);
-    if (c.y>y+this.half.length()+.05) return false;
-    const n=this.normal.set(ground(c.x-.1,c.z)-ground(c.x+.1,c.z),.2,
-      ground(c.x,c.z-.1)-ground(c.x,c.z+.1)).normalize();
+    const terrain=ground(c.x,c.z);
+    const y=Math.max(terrain,support);
+    if(c.y>y+this.half.length()+.05)return false;
+    const n=support>terrain ? this.normal.copy(up) : this.normal.set(
+      ground(c.x-.1,c.z)-ground(c.x+.1,c.z),.2,ground(c.x,c.z-.1)-ground(c.x,c.z+.1)).normalize();
     const floor=y+this.extent(n)/n.y;
     if (c.y>floor) return false;
+    this.supported=support>terrain;
+    this.supportId=this.supported ? supportId : "";
     c.y=floor;
+    if(support>terrain && v.y<-2)impact?.(supportId,-v.y);
     this.bounce(n,v.dot(n)<-1.8 ? .22 : 0);
     spin.multiplyScalar(Math.exp(-dt*4));
     const slow=v.lengthSq()<.04 && spin.lengthSq()<1;
@@ -192,6 +248,52 @@ export class Flight {
       spin.setScalar(0);
     }
     p.copy(c).sub(this.relative.copy(this.offset).applyQuaternion(r));
-    return slow && this.axis.copy(n).applyQuaternion(this.q.copy(r).invert()).toArray().some(x=>Math.abs(x)>.99999);
+    if(!slow)return false;
+    const axis=this.axis.copy(n).applyQuaternion(this.q.copy(r).invert());
+    return Math.max(Math.abs(axis.x),Math.abs(axis.y),Math.abs(axis.z))>.99999;
   }
+}
+
+export type Solid={id:string;box:THREE.Box3};
+
+const shift=new THREE.Vector3(),box=new THREE.Box3(),matrix=new THREE.Matrix4();
+// Collect nearby solid parts once per flight frame, including individual
+// plants in a batch. World coordinates keep contacts stable across rebases.
+export function nearbySolids(roots:THREE.Object3D[],exclude:string,origin:{x:number;z:number},flight:Flight,dt:number){
+  const solids=flight.candidates;
+  solids.length=0;
+  const radius=flight.sweepRadius+flight.velocity.length()*dt+.2;
+  shift.set(origin.x,0,origin.z);
+  function add(id:string,geometry:THREE.BufferGeometry,transform:THREE.Matrix4){
+    if(!id || id===exclude)return;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    box.copy(geometry.boundingBox!).applyMatrix4(transform).translate(shift);
+    if(box.distanceToPoint(flight.center)>radius)return;
+    const entry=flight.pool[solids.length]??={id,box:new THREE.Box3()};
+    entry.id=id;
+    entry.box.copy(box);
+    solids.push(entry);
+  }
+  for(const group of roots)for(const root of group.children){
+    if(!root.visible || root.userData.objectId===exclude)continue;
+    if(root instanceof THREE.InstancedMesh && root.userData.ids){
+      for(let i=0;i<root.count;i++){
+        root.getMatrixAt(i,matrix);
+        add(root.userData.ids[i],root.geometry,matrix.premultiply(root.matrixWorld));
+      }
+      continue;
+    }
+    const id=root.userData.objectId;
+    if(!id)continue;
+    root.traverseVisible(o=>{
+      if(!(o instanceof THREE.Mesh) || o.material?.isShaderMaterial || o.material?.blending===THREE.AdditiveBlending)return;
+      if(o instanceof THREE.InstancedMesh){
+        for(let i=0;i<o.count;i++){
+          o.getMatrixAt(i,matrix);
+          add(id,o.geometry,matrix.premultiply(o.matrixWorld));
+        }
+      }else add(id,o.geometry,o.matrixWorld);
+    });
+  }
+  return solids;
 }

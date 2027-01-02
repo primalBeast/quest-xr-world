@@ -1,0 +1,22 @@
+import { ereborArrivals, ereborSites, ereborTemplates, smaugAnchor } from "./erebor.ts";
+import { island } from "./heightmap.ts";
+import type { WorldState } from "./schema.ts";
+
+export function seedErebor(state:WorldState){
+  if(state.biomeRules.preset!=="middle-earth" || !island?.grid.shire)return false;
+  const templates=ereborTemplates.filter(t=>!state.templates.some(old=>old.id===t.id));
+  if(!templates.length)return false;
+  const existing=new Set([...state.objects.map(o=>o.id),...state.portalAway??[]]);
+  const sites=[...ereborSites,smaugAnchor].filter(s=>!existing.has(s.id));
+  const marks=ereborArrivals.filter(a=>!state.landmarks.some(m=>m.id===a.id || m.name===a.name));
+  if(state.templates.length+templates.length>128 || state.objects.length+sites.length>4000 ||
+    state.landmarks.length+marks.length>200)return false;
+  const now=new Date().toISOString();
+  state.templates.push(...structuredClone(templates));
+  for(const {id,name,x,y,z} of sites){
+    state.objects.push({id,templateId:id,name,position:{x,y,z},rotation:{x:0,y:0,z:0,w:1},scale:{x:1,y:1,z:1},
+      props:{starter:true,grabbable:false},createdAt:now,updatedAt:now});
+  }
+  for(const {id,name,at} of marks)state.landmarks.push({id,name,position:{...at}});
+  return true;
+}

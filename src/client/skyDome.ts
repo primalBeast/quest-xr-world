@@ -1,8 +1,9 @@
+import { cloudLight } from "./baradDurLighting.ts";
 import * as T from "three";
 import { bodyDirection, LONDON_ONTARIO, type CelestialFrame } from "../shared/ephemeris.ts";
 
 // Apparent radii in radians. Keep the Moon a little larger for headset legibility.
-const sunRadius=.005,moonRadius=.007;
+const sunRadius=.010,moonRadius=.014;
 const cloudCoordinates=`
   uniform sampler2D field;
   uniform float cover,loaded;
@@ -21,6 +22,7 @@ const atInfinity=`
   gl_Position=clip.xyww;
 `;
 export const skyRadiance=`
+  uniform vec4 cloudLight;
   uniform vec3 meteorHead,meteorAxis;
   uniform float meteorPower;
   uniform vec3 top,bottom,horizon,sunDir,moonDir,moonRight,moonUp,moonLight;
@@ -66,7 +68,7 @@ export const skyRadiance=`
     }
     float solar=sd/${sunRadius};
     float moonDist=md/${moonRadius};
-    float nearSun=1./(1.+44.*sd*sd);
+    float nearSun=1./(1.+.0011*solar*solar);
     // Broad forward scattering, tight aureole and a limb-darkened photosphere.
     float glow=nearSun*.23+.49/(1.+.082*solar*solar)+.19*exp2(-.18*solar);
     sky*=1.-.32*sunset*(1.-nearSun);
@@ -114,6 +116,14 @@ export const skyRadiance=`
       vec3 cloud=mix(shade,bright,relief)*(1.-.67*storm);
       cloud=mix(cloud,sunlight,min(.9,(silver*.95+.19*nearSun*day)*(1.-storm)));
       cloud+=vec3(.85,.37,.13)*sunset*(.12+.64*nearSun)*relief;
+      // Project a broad scattering patch onto the existing cloud density.
+      if(cloudLight.w>0.){
+        vec3 delta=cloudLight.xyz-cameraPosition;
+        float alongRay=max(0.,dot(delta,d));
+        vec3 miss=delta-d*alongRay;
+        float spill=1.-smoothstep(0.,22500.,dot(miss,miss));
+        cloud+=vec3(.52,.115,.018)*spill*cloudLight.w*smoothstep(0.,100.,alongRay);
+      }
       cloud+=vec3(.55,.71,1.)*flash;
       cloud=mix(horizon,cloud,.26+.74*haze);
       sky=mix(sky,bright,veil*haze);
@@ -122,8 +132,8 @@ export const skyRadiance=`
       sky=mix(sky,core,above*disc*bank*(1.-smoothstep(.52,.98,bank)));
       #ifdef OCEAN
         // Broaden tiny reflected discs into highlights on unresolved waves.
-        float solarGlint=exp2(-1600.*sd*sd)*smoothstep(-.01,.014,sunDir.y);
-        float lunarGlint=exp2(-2300.*md*md)*phase*moonRise*(1.-day);
+        float solarGlint=exp2(-.04*solar*solar)*smoothstep(-.01,.014,sunDir.y);
+        float lunarGlint=exp2(-.1127*moonDist*moonDist)*phase*moonRise*(1.-day);
         sky+=(1.-bank)*(sunlight*solarGlint*1.9+tint*lunarGlint*.48);
       #endif
     }
@@ -141,6 +151,7 @@ export const domeFragment=`
 
 export function createDome(){
   const uniforms={
+    cloudLight,
     meteorHead:{value:new T.Vector3()},meteorAxis:{value:new T.Vector3()},meteorPower:{value:0},
     top:{value:new T.Color("#6ea8d8")},bottom:{value:new T.Color("#d7e6f2")},
     horizon:{value:new T.Color("#e7f1f8")},horizonStrength:{value:.28},
@@ -196,7 +207,7 @@ export function createDome(){
         ${atInfinity}
         vec3 d=normalize(position);
         float cloud=opacityAt(texture2D(field,cloudUv(d)).r);
-        tint=color*brightness*(1.-cloud)*smoothstep(.025,.22,d.y)*step(.008,length(d-moonDir));
+        tint=color*brightness*(1.-cloud)*smoothstep(.025,.22,d.y)*step(${moonRadius}+.002,length(d-moonDir));
         gl_PointSize=1.2+1.8*color.r;
       }`,
     fragmentShader:`varying vec3 tint;void main(){

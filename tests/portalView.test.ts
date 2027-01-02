@@ -55,7 +55,7 @@ it("repairs the original Christmas village once with the mall active and keeps l
   const home=library.travel("starter-island",library.activeId);
   const restored=home.objects.find(o=>o.id===house.id)!;
   expect(restored.position).toEqual(house.position);
-  expect(restored.props).toMatchObject({hp:444,destroyed:false,lean:0,burning:false});
+  expect(restored.props).toMatchObject({hp:5,destroyed:false,lean:0,burning:false});
   expect(restored.props.brokenPosts).toBeUndefined();
   expect(restored.props.torchUntil).toBeUndefined();
   expect(home.destroyedVeg).toEqual(["veg:pine:0.0,55.0"]);
@@ -94,7 +94,7 @@ it("builds and updates both destination scenes without changing the active libra
   const render=vi.fn(), trees=vi.fn(), model=vi.fn(()=>new T.Group());
   const renderer={xr:{enabled:true,isPresenting:true},getRenderTarget:()=>null,
     setRenderTarget:vi.fn(),render} as unknown as T.WebGLRenderer;
-  const assets={sky:new T.Mesh(),sun:new T.DirectionalLight(),hemi:new T.HemisphereLight(),
+  const assets={sky:new T.Mesh(),keyLight:new T.DirectionalLight(),fillLight:new T.DirectionalLight(),hemi:new T.HemisphereLight(),
     terrain:new T.MeshBasicMaterial(),water:new T.MeshBasicMaterial(),model,trees};
   vi.stubGlobal("document",{createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})});
   try {

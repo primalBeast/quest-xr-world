@@ -28,7 +28,7 @@ export const catalog = [
 const departments = [
   ["Plants","pine-tree","oak-tree","festival-fir","tuft","flower"],
   ["Animals","starlight-stag","dragon"],
-  ["Intelligent Beings","starlight-lantern","starlight-gift","starlight-rowan","santa_claus","village-grey", ...market.map((_,i)=>"worker-"+i)],
+  ["Intelligent Beings","starlight-lantern","starlight-gift","starlight-rowan","starlight-rowan-v2","starlight-rowan-v3","starlight-rowan-v4","santa_claus","village-grey", ...market.map((_,i)=>"worker-"+i)],
   ["Tools & Lights","display-0","display-1","lantern","village-lamp","campfire","switch"],
   ["Weapons","display-2","display-3","display-4"],
   ["Buildings","cabin",...houses.map((_,i)=>"lodge-"+i),"dock","door"],
@@ -41,6 +41,8 @@ const departments = [
 export function shelves(templates: AssetTemplate[]) {
   const remaining = new Map(templates.map(t=>[t.id,t]));
   remaining.delete("custom_composite");
+  remaining.delete("mordor-orc");
+  remaining.delete("shire-gandalf");
   return departments.map(([name,...ids])=>{
     const items: AssetTemplate[] = [];
     for (const id of ids) {

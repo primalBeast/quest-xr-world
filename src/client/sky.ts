@@ -1,12 +1,39 @@
 import { Lightning } from "./lightning.ts";
 import * as THREE from "three";
 import {
+  type atmosphereSnapshot,
   blendedCover,
   skyFrame,
   type AtmosphereState,
   type WeatherState,
 } from "../shared/atmosphere.ts";
 import { createDome } from "./skyDome.ts";
+import { bodyDirection } from "../shared/ephemeris.ts";
+
+const middaySun = new THREE.Color(0xfff2dc);
+type Lighting = Pick<ReturnType<typeof atmosphereSnapshot>,
+  "sunAltitude" | "sunAzimuth" | "moonAltitude" | "moonAzimuth" | "sunlight" | "moonlight">;
+
+export function applyCelestialLights(key: THREE.DirectionalLight, fill: THREE.DirectionalLight, sky: Lighting, lightning = 0) {
+  // Swap roles without moving the shadow map between Three.js lights.
+  const solar = sky.sunlight >= sky.moonlight ? key : fill;
+  const lunar = solar === key ? fill : key;
+  solar.intensity = sky.sunlight;
+  lunar.intensity = sky.moonlight;
+  solar.color.set(0xff924c).lerp(middaySun, THREE.MathUtils.smoothstep(sky.sunAltitude, 1, 22));
+  lunar.color.set(0xb8cef7);
+  key.intensity += lightning * 1.4;
+  key.castShadow = key.intensity > 0;
+  fill.castShadow = false;
+  aimLight(solar, sky.sunAltitude, sky.sunAzimuth);
+  aimLight(lunar, sky.moonAltitude, sky.moonAzimuth);
+}
+
+function aimLight(light: THREE.DirectionalLight, altitude: number, azimuth: number) {
+  // Limit grazing shadows to roughly 9.5 times the caster height.
+  const toward = bodyDirection(light.castShadow ? Math.max(6, altitude) : altitude, azimuth);
+  light.position.copy(light.target.position).addScaledVector(toward, 140);
+}
 
 export interface SkyRig {
   dome: ReturnType<typeof createDome>["dome"];
@@ -104,6 +131,7 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
   const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: "#c5d7e6", transparent: true, opacity: 0, depthWrite: false }));
+  rain.renderOrder=4;
   group.add(rain);
 
   const snowCount = 500;
@@ -116,10 +144,12 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
   const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: "#ffffff", size: 0.16, transparent: true, opacity: 0, depthWrite: false }));
+  snow.renderOrder=4;
   group.add(snow);
   scene.add(group);
 
   const lightning=new Lightning();
+  group.add(lightning.bolt);
   let cachedHour = Number.NaN;
   let sunAltitude=0;
 
@@ -149,11 +179,10 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
       drift.y=(drift.y+dt*wind*.00094)%20;
 
       const raining = !localSnow && (weather === "light_rain" || weather === "rainstorm");
-      const snowing = !localSnow && weather === "snow_flurry";
       rain.visible = raining;
-      snow.visible = snowing;
+      snow.visible = false;
       (rain.material as THREE.LineBasicMaterial).opacity = raining ? (weather === "rainstorm" ? 0.38 : 0.22) * Math.max(state.blend, 0.35) : 0;
-      (snow.material as THREE.PointsMaterial).opacity = snowing ? 0.8 : 0;
+      (snow.material as THREE.PointsMaterial).opacity = 0;
       if (raining) {
         const rainAttr = rain.geometry.attributes.position;
         for (let i = 0; i < rainCount; i++) {
@@ -165,17 +194,6 @@ export function createSkyRig(scene: THREE.Scene): SkyRig {
         }
         rainAttr.needsUpdate = true;
       }
-      if (snowing) {
-        const snowAttr = snow.geometry.attributes.position;
-        for (let i = 0; i < snowCount; i++) {
-          let y = snowAttr.getY(i) - dt * 2.2;
-          if (y < 0) y = 20;
-          snowAttr.setY(i, y);
-          snowAttr.setX(i, snowAttr.getX(i) + Math.sin(time + i) * dt * 0.6);
-        }
-        snowAttr.needsUpdate = true;
-      }
-
       if(raining && heights && time>=checkBanks) {
         checkBanks=time+1;
         banks.length=0;

@@ -144,24 +144,28 @@ export function bodyDirection(altitude: number, azimuth: number): { x: number; y
 }
 
 export function shadowDirection(altitude: number, azimuth: number): { x: number; z: number } {
-  const raised = Math.max(8, altitude);
-  const toward = bodyDirection(raised, azimuth);
+  const toward = bodyDirection(altitude, azimuth);
   const length = Math.hypot(toward.x, toward.z) || 1;
   return { x: -toward.x / length, z: -toward.z / length };
 }
 
-export function sceneLuminance(sunAltitude: number, moonAltitude: number, moonIllumination: number, cover: number): {
-  day: number;
-  moon: number;
-  ambient: number;
-  exposure: number;
-  directional: number;
-} {
-  const day = Math.max(0, Math.min(1, (sunAltitude + 4) / 14));
-  const moonHeight = Math.max(0, Math.sin(Math.max(moonAltitude, 0) * DEG));
-  const moon = (1 - day) * moonHeight * moonIllumination * (1 - cover * 0.65);
-  const ambient = 0.035 + day * 0.9 + moon * 0.14;
-  const exposure = 0.62 + day * 0.42 + moon * 0.08;
-  const directional = day * (1 - cover * 0.72) * 2.5 + moon * 0.42;
-  return { day, moon, ambient, exposure, directional };
+function fade(low:number,high:number,value:number){
+  const t=Math.max(0,Math.min(1,(value-low)/(high-low)));
+  return t*t*(3-2*t);
+}
+
+export function sceneLuminance(sunAltitude:number,moonAltitude:number,moonIllumination:number,cover:number){
+  // Scattered skylight persists through twilight. The environment map is a
+  // daytime capture, so fade its indirect contribution alongside the sky.
+  const day=fade(-10,12,sunAltitude);
+  const lunar=Math.max(0,sinD(moonAltitude))*moonIllumination*(1-.75*cover);
+  const moon=fade(0,7,-sunAltitude)*lunar;
+  const ambient=.055+day*(.405+.075*cover)+moon*.085;
+  const environment=.012+day*(.168-.055*cover)+moon*.016;
+  const exposure=.64+day*.36+moon*.045;
+  // Diffuse overcast light softens contrast while the direct key recedes.
+  const solar=fade(0,6,sunAltitude)*(.52+1.96*Math.max(0,sinD(sunAltitude)));
+  const sunlight=solar*(1-.82*cover);
+  const moonlight=(.22-.10*fade(1,6,sunAltitude))*lunar*fade(0,6,moonAltitude);
+  return {day,moon,ambient,environment,exposure,sunlight,moonlight,directional:sunlight+moonlight};
 }

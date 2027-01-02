@@ -4,12 +4,31 @@ const snow=0xe9eeff, ivory=0xffefd1, trim=0x234037, brass=0xc68b45, red=0xb41927
 const bare=0x49302a, slate=0x302934, fir=0x143727, gold=0xffc466;
 const V=T.Vector3;
 const cube=new T.BoxGeometry(), orb=new T.SphereGeometry(1,6,4);
-const rod=new T.CylinderGeometry(1,1,1,6,1,true), spike=new T.CylinderGeometry(.05,1,1,6);
+const rod=new T.CylinderGeometry(1,1,1,6,1,false), spike=new T.CylinderGeometry(.05,1,1,6);
+// Match duplicated UV seams and pole vertices exactly, including cap rims.
+for(const shape of [rod,spike,orb]){
+  const xyz=shape.attributes.position.array;
+  for(let i=0;i<xyz.length;i++)if(Math.abs(xyz[i])<1e-10)xyz[i]=0;
+}
+const eye={value:new T.Vector2()};
+const nearEnd=28, midEnd=72;
 const up=new V(0,1,0);
 const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.83,envMapIntensity:.28});
+// Both eyes and the directional shadow pass use the same player-relative
+// distance as the CPU, including after a floating-origin shift.
+const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+const morph: T.Material["onBeforeCompile"]=shader=>{
+  shader.uniforms.laneEye=eye;
+  shader.vertexShader="attribute vec4 collapseTo; uniform vec2 laneEye;\n"+shader.vertexShader.replace(
+    "#include <begin_vertex>",`#include <begin_vertex>
+      float laneDistance=distance(laneEye,modelMatrix[3].xz);
+      if(collapseTo.w>0.) transformed=mix(position,collapseTo.xyz,smoothstep(collapseTo.w*.64,collapseTo.w,laneDistance));`);
+};
+depth.onBeforeCompile=morph;
 // Warm reflected light is baked per vertex so the street needs no bank of
 // real-time point lights. The mesh and its glow move together when grabbed.
-material.onBeforeCompile=shader=>{
+material.onBeforeCompile=(shader,renderer)=>{
+  morph(shader,renderer);
   const varying="varying float amber; varying vec3 lanePosition;\n";
   shader.vertexShader=varying+"attribute float warmth;\n"+shader.vertexShader.replace(
     "#include <begin_vertex>","#include <begin_vertex>\n amber=warmth; lanePosition=position;");
@@ -25,14 +44,13 @@ material.onBeforeCompile=shader=>{
       diffuseColor.rgb*=1.+detail*mix(.12*finish,.035*grain*plank,frost);
       totalEmissiveRadiance+=amber*vec3(1.,.42,.105)*(diffuseColor.rgb+.055);`);
 };
-const distant=new WeakMap<T.BufferGeometry,T.BufferGeometry>();
-const detailed=new WeakMap<T.BufferGeometry,T.BufferGeometry>();
+const levels=new WeakMap<T.BufferGeometry,T.BufferGeometry[]>();
 const luminous=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:T.DoubleSide});
 const twinkle={value:0};
 const lights=new T.ShaderMaterial({
-  transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{clock:twinkle},
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{clock:twinkle,laneEye:eye},
   vertexShader:`
-    uniform float clock;
+    uniform float clock; uniform vec2 laneEye;
     attribute float size;
     varying float power;
     void main(){
@@ -40,6 +58,7 @@ const lights=new T.ShaderMaterial({
       gl_Position=projectionMatrix*eye;
       gl_PointSize=clamp(size*185./max(.3,-eye.z),3.,100.);
       power=.84+.16*sin(clock*1.7+dot(position,vec3(27.,48.,32.)));
+      power*=1.-smoothstep(28.,54.,distance(laneEye,modelMatrix[3].xz));
     }`,
   fragmentShader:`
     varying float power;
@@ -53,20 +72,33 @@ const lights=new T.ShaderMaterial({
 });
 const spill=new T.ShaderMaterial({
   transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
-  vertexShader:`varying vec2 p;void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec2 p;void main(){float a=max(0.,1.-length(p)*2.);gl_FragColor=vec4(1.,.39,.09,.65*a*a);}`
+  uniforms:{laneEye:eye},
+  vertexShader:`uniform vec2 laneEye; varying float intensity; varying vec2 p;void main(){
+    intensity=1.-smoothstep(16.,24.,distance(laneEye,modelMatrix[3].xz));p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying float intensity; varying vec2 p;void main(){float a=max(0.,1.-length(p)*2.);gl_FragColor=vec4(1.,.39,.09,.65*a*a*intensity);}`
 });
 const plane=new T.PlaneGeometry();
 
 // Bake the small pieces into indexed vertex-colour buffers. Each reusable
 // model shares its buffers with all its copies, including the mall displays.
 class Batch {
-  coarse:number[]=[];
+  coarse:number[]=[]; skyline:number[]=[]; targets:number[]=[];
   positions:number[]=[]; normals:number[]=[]; colors:number[]=[]; indices:number[]=[];
   add(geo:T.BufferGeometry,p:T.Vector3,s:T.Vector3,q:T.Quaternion,color:number) {
     const base=this.positions.length/3,v=new V(),c=new T.Color(color);
     const {position,normal}=geo.attributes;
+    // Only reduce decoration. Long thin pieces contract onto their own
+    // centreline so twigs and trim stay attached throughout the transition.
+    const longest=Math.max(s.x,s.y,s.z);
+    const keep=geo===cube ? longest>.45 : geo===orb ? s.x>.21 : s.x>.094 || s.y>2;
+    const landmark=geo===cube ? longest>2 || (longest>1 && Math.min(s.x,s.y,s.z)>.12)
+      : geo===orb ? s.x>.4 : (s.x>=.145 && s.y>.35) || s.y>2;
+    const limit=landmark ? 0 : keep ? midEnd : nearEnd;
+    const axis=geo===orb ? new V() : geo===cube && s.x===longest ? new V(s.x,0,0)
+      : geo===cube && s.z===longest ? new V(0,0,s.z) : new V(0,s.y,0);
     for(let i=0;i<position.count;i++){
+      v.fromBufferAttribute(position,i).multiply(axis).applyQuaternion(q).add(p);
+      this.targets.push(v.x,v.y,v.z,limit);
       v.fromBufferAttribute(position,i).multiply(s).applyQuaternion(q).add(p);
       this.positions.push(v.x,v.y,v.z);
       v.fromBufferAttribute(normal,i).divide(s).applyQuaternion(q).normalize();
@@ -74,9 +106,10 @@ class Batch {
       this.colors.push(c.r,c.g,c.b);
     }
     const index=geo.index!;
-    const keep=geo===cube ? Math.max(s.x,s.y,s.z)>.45 : geo===orb ? s.x>.21 : s.x>.094;
+
     for(let i=0;i<index.count;i++){
       this.indices.push(base+index.getX(i));
+      if(landmark)this.skyline.push(base+index.getX(i));
       if(keep)this.coarse.push(base+index.getX(i));
     }
   }
@@ -90,11 +123,13 @@ class Batch {
       const warmth=[];
       for(let i=0;i<this.positions.length;i+=3){
         const x=this.positions[i],y=this.positions[i+1],z=this.positions[i+2];
-        let light=.035;
-        if(kind==="shop" && Math.abs(z)<3.65 && y<3.14)light+=.93;
-        if(kind==="maple" || kind==="elm")light+=(kind==="maple"?.69:.21)*(.65+.35*Math.sin(x*8+y*6+z*3));
+        let light=.006;
+        // Confine the café glow to the shopfront and interior furniture.
+        if(kind==="shop" && y<3.14 && Math.abs(x)<3.45 && z<3.35)
+          light+=.68/(1+.12*(z+2.6)**2);
+        if(kind==="maple" || kind==="elm")light+=(kind==="maple"?.36:.12)*(.65+.35*Math.sin(x*8+y*6+z*3));
         if(kind==="fence") light+=.84/(1+6*(y*y+(Math.abs(z)-1)**2));
-        if(kind==="spruce")light+=.42;
+        if(kind==="spruce")light+=.24;
         if(kind==="lamp")light+=.54/(1+(y-3)**2);
         if(["shop","porch","inn","chapel"].includes(kind)) {
           light+=.69/(1+2*((y-2.7)**2+(z+3.7)**2));
@@ -103,12 +138,15 @@ class Batch {
         warmth.push(light);
       }
       g.setAttribute("warmth",new T.Float32BufferAttribute(warmth,1));
-      if(this.coarse.length){
-        const far=new T.BufferGeometry();
-        for(const [key,attr] of Object.entries(g.attributes))far.setAttribute(key,attr);
-        far.setIndex(this.coarse);
-        distant.set(g,far);detailed.set(far,g);
-      }
+      g.setAttribute("collapseTo",new T.Float32BufferAttribute(this.targets,4));
+      // Switch index buffers only after every omitted triangle has zero area.
+      const variants=[g,...[this.coarse,this.skyline].map(indices=>{
+        const reduced=new T.BufferGeometry();
+        for(const [key,attr] of Object.entries(g.attributes))reduced.setAttribute(key,attr);
+        reduced.setIndex(indices);
+        return reduced;
+      })];
+      for(const variant of variants)levels.set(variant,variants);
     }
     const mesh=new T.Mesh(g,mat);
     mesh.castShadow=mesh.receiveShadow=mat===material;
@@ -171,6 +209,9 @@ function maple(b:Workshop,lit:boolean) {
   b.seed=lit?471:37;
   const trunk=[new V(0,-.25,0),new V(.17,1.7,.1),new V(.03,3.42,0)];
   for(let i=0;i<2;i++)b.branch(trunk[i],trunk[i+1],.43-i*.06,bare);
+  // Overlap the changing trunk axes at the elbow and the crown.
+  b.ball(.17,1.7,.1,.414,.414,.414,bare);
+  b.ball(.03,3.42,0,.368,.368,.368,bare);
   for(let i=0;i<7;i++){
     const a=i*Math.PI*2/7;
     b.branch(new V(Math.cos(a)*.81,.05,Math.sin(a)*.81),new V(.19,1.27,0),.17,bare,true);
@@ -478,7 +519,7 @@ function spruce(b:Workshop){
 }
 
 const prototypes=new Map<string,T.Group>();
-export function tickLane(time:number){twinkle.value=time;}
+export function tickLane(time:number,x:number,z:number){twinkle.value=time;eye.value.set(x,z);}
 export function laneModel(id:string){
   const existing=prototypes.get(id);
   if(existing)return copyModel(existing);
@@ -503,15 +544,20 @@ export function laneModel(id:string){
 
 function copyModel(root:T.Group) {
   const copy=root.clone();
-  for(const child of copy.children)if(child instanceof T.Points || (child instanceof T.Mesh && child.material===spill))child.raycast=()=>{};
+  for(const child of copy.children){
+    if(child instanceof T.Points || (child instanceof T.Mesh && child.material===spill))child.raycast=()=>{};
+    if(child instanceof T.Mesh && child.material===material)child.customDepthMaterial=depth;
+  }
   return copy;
 }
 
 export function laneDetail(root:T.Object3D,distance:number) {
   for(const mesh of root.children){
+    if(mesh instanceof T.Points)mesh.visible=distance<55;
     if(!(mesh instanceof T.Mesh))continue;
-    if(mesh.material===spill)mesh.visible=distance<24;
-    if(distance>23)mesh.geometry=distant.get(mesh.geometry)??mesh.geometry;
-    else if(distance<21)mesh.geometry=detailed.get(mesh.geometry)??mesh.geometry;
+    // Pools may be offset from the model origin by several metres.
+    if(mesh.material===spill)mesh.visible=distance<34;
+    const variants=levels.get(mesh.geometry);
+    if(variants)mesh.geometry=variants[distance>midEnd+1 ? 2 : distance>nearEnd+1 ? 1 : 0];
   }
 }

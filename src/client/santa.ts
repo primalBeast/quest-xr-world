@@ -198,7 +198,7 @@ function materials() {
     white: pbr("#fffaf2", furMap(), 0.7),
     ink: pbr("#1a1210", null, 0.35),
     iris: pbr("#4d7ea8", null, 0.22),
-    glass: new T.MeshStandardMaterial({ color: "#d7ecff", roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.28 }),
+    glass: new T.MeshStandardMaterial({ color: "#d7ecff", roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.28, depthWrite: false }),
     giftA: pbr("#1f7a4d", null, 0.55),
     giftB: pbr("#c9a227", null, 0.4, 0.2),
   };

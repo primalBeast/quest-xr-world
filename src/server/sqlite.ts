@@ -58,6 +58,11 @@ create table if not exists user_prefs (
   user_key text primary key,
   payload text not null
 );
+create table if not exists bug_reports (
+  id text primary key,
+  payload text not null,
+  created_at text not null
+);
 create table if not exists saved_worlds (
   id text primary key,
   name text not null,

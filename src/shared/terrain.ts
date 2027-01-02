@@ -1,3 +1,5 @@
+import { island } from "./heightmap.ts";
+import { mordorCoverage } from "./mordor.ts";
 import { cafe, cafeName } from "./cafe.ts";
 import { CHUNK_RES, CHUNK_SIZE, type BiomeRules, type PaintKind, type TerrainChunkDelta } from "./schema.ts";
 
@@ -131,6 +133,7 @@ function localIsland(x: number, z: number, cx: number, cz: number, radius: numbe
 
 export function baseHeight(x: number, z: number, rules: BiomeRules): number {
   const preset = rules.preset ?? "starter-island";
+  if (preset === "middle-earth") return island?.grid.elevation(x,z) ?? rules.waterLevel;
   if (preset === "object-mall") return 5;
   if (preset === "archipelago") {
     return Math.max(
@@ -165,8 +168,20 @@ export function worldToChunk(x: number, z: number): { chunkX: number; chunkZ: nu
   };
 }
 
-export function vertexIndex(ix: number, iz: number): number {
-  return iz * (CHUNK_RES + 1) + ix;
+// Existing saves use a 33-square height grid. Only fine cuts promote a
+// touched chunk to 65-square. Paint always stays on the original grid.
+const fineRes=CHUNK_RES*2;
+export function heightResolution(delta?:TerrainChunkDelta){
+  return delta?.heights?.length===(fineRes+1)**2 ? fineRes : CHUNK_RES;
+}
+
+export function carveRadius(level=1){
+  const step=Number.isFinite(level)?Math.min(10,Math.max(1,Math.round(level))):1;
+  return 6 * 2 ** ((1-step)/3);
+}
+
+export function vertexIndex(ix: number, iz: number,res=CHUNK_RES): number {
+  return iz * (res + 1) + ix;
 }
 
 export function emptyHeights(): number[] {
@@ -179,16 +194,17 @@ export function emptyPaint(): number[] {
 
 function sampleChunkDelta(delta: TerrainChunkDelta | undefined, localX: number, localZ: number): number {
   if (!delta?.heights) return 0;
-  const gx = (localX / CHUNK_SIZE) * CHUNK_RES;
-  const gz = (localZ / CHUNK_SIZE) * CHUNK_RES;
-  const x0 = Math.max(0, Math.min(CHUNK_RES - 1, Math.floor(gx)));
-  const z0 = Math.max(0, Math.min(CHUNK_RES - 1, Math.floor(gz)));
+  const res=heightResolution(delta);
+  const gx = (localX / CHUNK_SIZE) * res;
+  const gz = (localZ / CHUNK_SIZE) * res;
+  const x0 = Math.max(0, Math.min(res - 1, Math.floor(gx)));
+  const z0 = Math.max(0, Math.min(res - 1, Math.floor(gz)));
   const tx = gx - x0;
   const tz = gz - z0;
-  const h00 = delta.heights[vertexIndex(x0, z0)] ?? 0;
-  const h10 = delta.heights[vertexIndex(x0 + 1, z0)] ?? 0;
-  const h01 = delta.heights[vertexIndex(x0, z0 + 1)] ?? 0;
-  const h11 = delta.heights[vertexIndex(x0 + 1, z0 + 1)] ?? 0;
+  const h00 = delta.heights[vertexIndex(x0, z0,res)] ?? 0;
+  const h10 = delta.heights[vertexIndex(x0 + 1, z0,res)] ?? 0;
+  const h01 = delta.heights[vertexIndex(x0, z0 + 1,res)] ?? 0;
+  const h11 = delta.heights[vertexIndex(x0 + 1, z0 + 1,res)] ?? 0;
   const a = h00 + (h10 - h00) * tx;
   const b = h01 + (h11 - h01) * tx;
   return a + (b - a) * tz;
@@ -206,17 +222,17 @@ export function sampleDeltaHeight(
   const onWest = Math.abs(localX) < 1e-6;
   const onSouth = Math.abs(localZ) < 1e-6;
   if (!onWest && !onSouth) return primary;
-  const samples = [primary];
+  let sum=primary;
   if (onWest) {
-    samples.push(sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ)), CHUNK_SIZE, localZ));
+    sum+=sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ)), CHUNK_SIZE, localZ);
   }
   if (onSouth) {
-    samples.push(sampleChunkDelta(deltas.get(chunkKey(chunkX, chunkZ - 1)), localX, CHUNK_SIZE));
+    sum+=sampleChunkDelta(deltas.get(chunkKey(chunkX, chunkZ - 1)), localX, CHUNK_SIZE);
   }
   if (onWest && onSouth) {
-    samples.push(sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ - 1)), CHUNK_SIZE, CHUNK_SIZE));
+    sum+=sampleChunkDelta(deltas.get(chunkKey(chunkX - 1, chunkZ - 1)), CHUNK_SIZE, CHUNK_SIZE);
   }
-  return samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  return sum/(onWest && onSouth ? 4 : 2);
 }
 
 export function stitchChunkEdges(deltas: Map<string, TerrainChunkDelta>): void {
@@ -224,22 +240,23 @@ export function stitchChunkEdges(deltas: Map<string, TerrainChunkDelta>): void {
     if (!delta.heights) continue;
     const east = deltas.get(chunkKey(delta.chunkX + 1, delta.chunkZ));
     const north = deltas.get(chunkKey(delta.chunkX, delta.chunkZ + 1));
-    if (east?.heights) {
-      for (let iz = 0; iz <= CHUNK_RES; iz++) {
-        const a = vertexIndex(CHUNK_RES, iz);
-        const b = vertexIndex(0, iz);
-        const shared = (delta.heights[a] + east.heights[b]) * 0.5;
-        delta.heights[a] = shared;
-        east.heights[b] = shared;
+    const res=heightResolution(delta);
+    for(const neighbor of [east,north]){
+      if(!neighbor?.heights)continue;
+      const other=heightResolution(neighbor),steps=Math.min(res,other);
+      for(let i=0;i<=steps;i++){
+        const u=i*res/steps,v=i*other/steps;
+        const a=neighbor===east?vertexIndex(res,u,res):vertexIndex(u,res,res);
+        const b=neighbor===east?vertexIndex(0,v,other):vertexIndex(v,0,other);
+        const shared=(delta.heights[a]+neighbor.heights[b])*.5;
+        delta.heights[a]=neighbor.heights[b]=shared;
       }
-    }
-    if (north?.heights) {
-      for (let ix = 0; ix <= CHUNK_RES; ix++) {
-        const a = vertexIndex(ix, CHUNK_RES);
-        const b = vertexIndex(ix, 0);
-        const shared = (delta.heights[a] + north.heights[b]) * 0.5;
-        delta.heights[a] = shared;
-        north.heights[b] = shared;
+      if(res!==other){
+        // Match the straight edge of the coarser neighbour on mixed grids.
+        const high=res>other?delta.heights:neighbor.heights;
+        const side=res>other?fineRes:0;
+        const at=(i:number)=>neighbor===east?vertexIndex(side,i,fineRes):vertexIndex(i,side,fineRes);
+        for(let i=1;i<fineRes;i+=2)high[at(i)]=(high[at(i-1)]+high[at(i+1)])*.5;
       }
     }
   }
@@ -251,7 +268,7 @@ export function sampleHeight(
   rules: BiomeRules,
   deltas: Map<string, TerrainChunkDelta>,
 ): number {
-  return baseHeight(x, z, rules) + sampleDeltaHeight(deltas, x, z);
+  return baseHeight(x, z, rules) + (deltas.size ? sampleDeltaHeight(deltas, x, z) : 0);
 }
 
 export function samplePaint(
@@ -291,6 +308,7 @@ export function biomeAt(
     if (height < rules.waterLevel + 1.7) return { height, biome: "sand", paint };
     return { height, biome: "snow", paint };
   }
+  if (mordorCoverage(rules.preset, x, z) > 0.45) return { height, biome: "rock", paint };
   if (height < rules.waterLevel + 2.1) return { height, biome: "sand", paint };
   if (height >= rules.snowLine) return { height, biome: "snow", paint };
   if (height >= rules.treeLine) return { height, biome: "alpine", paint };
@@ -345,15 +363,22 @@ export function sculptAt(
   for (let cz = minCZ; cz <= maxCZ; cz++) {
     for (let cx = minCX; cx <= maxCX; cx++) {
       const delta = ensureChunkDelta(deltas, cx, cz);
+      if(radius<2.5 && heightResolution(delta)!==fineRes){
+        const values=new Array<number>((fineRes+1)**2);
+        for(let j=0;j<=fineRes;j++)for(let i=0;i<=fineRes;i++)
+          values[vertexIndex(i,j,fineRes)]=sampleChunkDelta(delta,i*CHUNK_SIZE/fineRes,j*CHUNK_SIZE/fineRes);
+        delta.heights=values;
+      }
+      const res=heightResolution(delta);
       const heights = delta.heights!;
-      for (let iz = 0; iz <= CHUNK_RES; iz++) {
-        for (let ix = 0; ix <= CHUNK_RES; ix++) {
-          const wx = cx * CHUNK_SIZE + (ix / CHUNK_RES) * CHUNK_SIZE;
-          const wz = cz * CHUNK_SIZE + (iz / CHUNK_RES) * CHUNK_SIZE;
+      for (let iz = 0; iz <= res; iz++) {
+        for (let ix = 0; ix <= res; ix++) {
+          const wx = cx * CHUNK_SIZE + (ix / res) * CHUNK_SIZE;
+          const wz = cz * CHUNK_SIZE + (iz / res) * CHUNK_SIZE;
           const dist = Math.hypot(wx - x, wz - z);
           if (dist > radius) continue;
           const falloff = 1 - dist / radius;
-          const idx = vertexIndex(ix, iz);
+          const idx = vertexIndex(ix, iz,res);
           if (mode === "smooth") {
             const current = sampleHeight(wx, wz, rules, deltas);
             const avg =
@@ -433,6 +458,7 @@ export function biomeColor(biome: BiomeName, height: number, rules: BiomeRules):
 
 // Use the same coastline as the rendered terrain, even while flying.
 export function locationName(x:number,z:number,rules:BiomeRules,height:number) {
+  if (rules.preset==="middle-earth") return "Middle-earth";
   if (rules.preset==="object-mall") return "Object Mall";
   if (rules.preset==="calm-ocean") return "Calm Ocean";
   if (height<=rules.waterLevel) return "Open Water";

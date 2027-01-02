@@ -122,10 +122,12 @@ export function createProp(
     );
     glass.position.y = 1.9;
     glass.name = "lantern-glass";
-    const light = new THREE.PointLight("#ffcc88", object.props.on === false ? 0 : 2.2, 16, 2);
+    glass.renderOrder = 4;
+    const light = new THREE.PointLight("#ffcc88", 0, 16, 2);
     light.position.y = 1.9;
     light.castShadow = false;
     light.name = "lantern-light";
+    group.userData.nightLights = object.props.on === false ? [] : [{ x: 0, y: 1.9, z: 0, nx: 0, nz: 0, flame: true }];
     group.add(post, housing, glass, light);
   } else if (template.lod[0]?.primitive === "door") {
     const door = new THREE.Mesh(
@@ -149,20 +151,27 @@ export function createProp(
     toggle.position.set(0, 1.2, 0.05);
     toggle.name = "switch-toggle";
     group.add(plate, toggle);
-  } else if (template.id === "dock" || template.id === "rowboat") {
+  } else if (template.id === "rowboat") {
+    const wood = new THREE.MeshStandardMaterial({ map: maps.wood, color: "#6d4a2c", roughness: 0.72, metalness: 0.04 });
+    const hull = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 10), wood);
+    hull.scale.set(1.85, 0.38, 0.72);
+    hull.position.y = 0.16;
+    hull.name = "rowboat";
+    hull.castShadow = true;
+    const gunwale = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 6, 18), wood);
+    gunwale.rotation.x = Math.PI / 2;
+    gunwale.scale.set(1.7, 0.72, 1);
+    gunwale.position.y = 0.34;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.22), wood);
+    seat.position.set(0, 0.28, 0);
+    const thwart = seat.clone();
+    thwart.position.z = 0.42;
+    const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.5, 6), wood);
+    oar.rotation.z = Math.PI / 2;
+    oar.position.set(0.15, 0.38, 0.18);
+    group.add(hull, gunwale, seat, thwart, oar);
+  } else if (template.id === "dock") {
     const plankMat = new THREE.MeshStandardMaterial({ map: maps.wood, color: "#8a6238", roughness: 0.84, metalness: 0.03 });
-    const boat = new THREE.Mesh(
-      new THREE.SphereGeometry(0.7, 12, 8),
-      new THREE.MeshStandardMaterial({ map: maps.wood, color: "#6d4a2c", roughness: 0.7, metalness: 0.04 }),
-    );
-    boat.scale.set(1.6, 0.35, 0.7);
-    boat.position.set(2.2, 0.15, 0.4);
-    boat.name = "rowboat";
-    group.add(boat);
-    if (template.id === "rowboat") {
-      boat.position.set(0,.15,0);
-      return group;
-    }
     for (let i = 0; i < 7; i++) {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.42), plankMat);
       plank.position.set(0, 0.55, i * 0.48 - 1.4);
@@ -170,6 +179,11 @@ export function createProp(
       plank.receiveShadow = true;
       group.add(plank);
     }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 3.2), plankMat);
+    rail.position.set(-1.15, 0.95, 0);
+    const railR = rail.clone();
+    railR.position.x = 1.15;
+    group.add(rail, railR);
     frame(group,true);
   } else if (template.movable || template.lod[0]?.primitive === "crate") {
     const crate = new THREE.Mesh(

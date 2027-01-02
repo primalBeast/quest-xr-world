@@ -23,7 +23,7 @@ async function runViewport(browser, name, viewport) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1800);
   const version = await page.locator("#version-badge").textContent();
-  if (!version?.includes("0.5.65")) errors.push(`version badge was ${version}`);
+  if (!version?.includes("0.6.29")) errors.push(`version badge was ${version}`);
   const beforeTime = await page.locator("#sky-time").innerText();
   const beforeWeather = await page.locator("#sky-weather").innerText();
   await page.locator("#random-time svg").click();
@@ -169,15 +169,15 @@ async function runViewport(browser, name, viewport) {
     mapOpen: document.body.classList.contains("map-open"),
     collapsed: document.querySelector("#map-card")?.classList.contains("collapsed") ?? true,
   }));
-  if (!startup.third.includes("3rd")) errors.push(`${name} did not start in third person`);
-  if (!startup.mapOpen || startup.collapsed) errors.push(`${name} jump map was not expanded at startup`);
+  if (!startup.third.includes("1st")) errors.push(`${name} did not start facing The Shire in first person`);
+  if (!startup.mapOpen || startup.collapsed) errors.push(`${name} jump map did not expand`);
   const pose = await page.evaluate(async () => {
     const [x, y, z] = document.querySelector("#status-pos").textContent.split(",").map(Number);
     const world = await fetch("/api/world").then((res) => res.json());
     return { x, y, z, water: world.biomeRules.waterLevel, preset: world.biomeRules.preset };
   });
   if (!(pose.y > pose.water + 1)) errors.push(`${name} player is not standing above water: ${JSON.stringify(pose)}`);
-  if (pose.preset !== "starter-island") errors.push(`${name} active world preset is ${pose.preset}`);
+  if (pose.preset !== "middle-earth" || pose.x !== -6249 || pose.z !== -2241) errors.push(`${name} active world preset is ${pose.preset}`);
   await page.screenshot({ path: `/opt/cursor/artifacts/${name}_jump_map.png` });
   if (name === "desktop") {
     await page.click('button[data-map="terrain"]');

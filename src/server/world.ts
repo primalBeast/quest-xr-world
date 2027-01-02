@@ -1,10 +1,15 @@
+import { fortressSite } from "../shared/fortress.ts";
+import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
 import { cafe, cafeLayout, cafeName } from "../shared/cafe.ts";
 import { clearApproach, destinations, portalId, portalTarget, type PortalGrip } from "../shared/portal.ts";
+import { island } from "../shared/heightmap.ts";
 import { createHash } from "node:crypto";
 import { catalog, design, layout } from "../shared/catalog.ts";
 import { home, livePosition, runnerId } from "../shared/runner.ts";
+import { followTerrain } from "../shared/followTerrain.ts";
+import { groundCrushability, impactDent } from "../shared/groundCrush.ts";
 import {market} from "../shared/market.ts";
-import { BLAST_RADIUS } from "../shared/structure.ts";
+import { blastDistance, BLAST_RADIUS } from "../shared/structure.ts";
 import {
   CHUNK_SIZE,
   PAINT_INDEX,
@@ -39,7 +44,7 @@ import {
   chunkKey,
   paintAt,
   sampleHeight,
-  sculptAt,
+  carveRadius, sculptAt,
   worldToChunk,
 } from "../shared/terrain.ts";
 import { computeAllFlows, downhillFlow } from "../shared/water.ts";
@@ -67,6 +72,7 @@ const STARTER_NAMES = new Set([
   "Camp Rock",
   "Shore Rock",
   "Shore Dock",
+  "Cove Rowboat",
   "Pine",
   "Oak",
 ]);
@@ -121,7 +127,7 @@ export class WorldEngine {
     if (metaMap.get("biomeRules")) this.biomeRules = JSON.parse(metaMap.get("biomeRules")!);
     this.portalAway = new Set(JSON.parse(metaMap.get("portalAway") ?? "[]"));
     this.destroyedVeg = new Set(metaMap.get("destroyedVeg") ? JSON.parse(metaMap.get("destroyedVeg")!) as string[] : []);
-    this.tunnels = [];
+    this.tunnels = JSON.parse(metaMap.get("tunnels") ?? "[]") as Tunnel[];
 
     this.templates.clear();
     for (const row of this.db.prepare("select payload from asset_templates").all() as Array<{ payload: string }>) {
@@ -131,6 +137,7 @@ export class WorldEngine {
     this.objects.clear();
     for (const row of this.db.prepare("select payload from world_objects").all() as Array<{ payload: string }>) {
       const object = JSON.parse(row.payload) as WorldObject;
+      writePhysics(object,readPhysics(object));
       this.objects.set(object.id, object);
     }
     this.landmarks.clear();
@@ -165,8 +172,8 @@ export class WorldEngine {
     const addedFigures = this.ensureFestiveFigures();
     const addedActors = this.ensureVillageActors();
     const addedSanta = this.ensureSanta();
-    const leftoverTunnels = (metaMap.get("tunnels") ?? "[]") !== "[]";
-    if (this.installDesigns() || addedActors || addedFigures || addedSanta || leftoverTunnels) this.persistAll();
+    const separated = this.separateShoreCraft();
+    if (this.installDesigns() || addedActors || addedFigures || addedSanta || separated) this.persistAll();
     this.loadAccess();
   }
 
@@ -187,6 +194,15 @@ export class WorldEngine {
       if (!this.templates.has(t.id) && this.templates.size < MAX_TEMPLATES) this.templates.set(t.id, structuredClone(t));
     }
     for (const object of this.objects.values()) this.rememberRecipe(object);
+    if(this.biomeRules.preset==="middle-earth"){
+      const state=this.getState();
+      if(seedMiddleEarth(state)){
+        for(const t of state.templates)this.templates.set(t.id,t);
+        for(const o of state.objects)this.objects.set(o.id,o);
+        for(const m of state.landmarks)this.landmarks.set(m.id,m);
+        return true;
+      }
+    }
     const installed=this.installCafe();
     return installed || before !== this.templates.size;
   }
@@ -212,6 +228,7 @@ export class WorldEngine {
     this.installDesigns();
     for (const state of states) {
       for (const t of state.templates ?? []) {
+        if (t.id.startsWith("shire-") || t.id==="mordor-orc") continue;
         if (this.templates.size >= MAX_TEMPLATES || this.templates.has(t.id)) continue;
         this.templates.set(t.id, structuredClone(t));
       }
@@ -266,6 +283,12 @@ export class WorldEngine {
     this.biomeRules = { ...defaultBiomeRules(), preset, seed: preset === "starter-island" ? 1337 : 2000 + preset.length * 17 };
     this.environment = defaultEnvironment();
     for (const template of DEFAULT_TEMPLATES) this.templates.set(template.id, structuredClone(template));
+    if (preset==="middle-earth" && island) {
+      Object.assign(this.biomeRules,{waterLevel:island.grid.sea,treeLine:360,snowLine:570});
+      for(const mark of island.landmarks)this.landmarks.set(mark.id,structuredClone(mark));
+      this.persistAll();
+      return;
+    }
     if (preset !== "starter-island") {
       const spawnY = sampleHeight(0, 8, this.biomeRules, this.terrain);
       this.landmarks.set("spawn", { id: "spawn", name: "Start", position: { x: 0, y: spawnY, z: 8 } });
@@ -285,7 +308,7 @@ export class WorldEngine {
     this.putObject(this.makeObject("crate", "Supply Crate", { x: 2.2, y: spawn.y + 0.4, z: 54 }));
     this.putObject(this.makeObject("granite-rock", "Shore Rock", { x: 8, y: sampleHeight(8, 74, this.biomeRules, this.terrain), z: 74 }));
     this.putObject(this.makeObject("dock", "Shore Dock", { x: 0, y: dockY, z: 84 }));
-    this.putObject(this.makeObject("crate", "Cove Rowboat", { x: 4, y: this.biomeRules.waterLevel + 0.15, z: 92 }));
+    this.putObject(this.makeObject("rowboat", "Cove Rowboat", { x: 3.4, y: this.biomeRules.waterLevel - 0.18, z: 86 }));
     this.scatterStarterTrees();
     this.landmarks.set("spawn", { id: "spawn", name: "Island Overlook", position: spawn });
     this.landmarks.set("cabin", { id: "cabin", name: "Shore Cabin", position: { x: -2, y: cabinY, z: 46 } });
@@ -391,7 +414,7 @@ export class WorldEngine {
       landmarks: [...this.landmarks.values()],
       waterSources: [...this.waterSources.values()],
       terrainChunks: [...this.terrain.values()],
-      tunnels: [],
+      tunnels: this.tunnels,
       buildRequests: [...this.buildRequests.values()],
       destroyedVeg: [...this.destroyedVeg],
       portalAway: [...this.portalAway],
@@ -403,11 +426,12 @@ export class WorldEngine {
   }
 
   resetToPreset(preset: WorldPresetId): void {
+    if(preset==="middle-earth" && !island)throw Error("Middle-earth assets unavailable");
     this.biomeRules = { ...defaultBiomeRules(), preset };
     this.terrain.clear();
     this.tunnels = [];
     this.seed();
-    this.installDesigns();
+    if(this.installDesigns() && preset==="middle-earth")this.persistAll();
   }
 
   restoreFromState(state: WorldState): void {
@@ -484,7 +508,39 @@ export class WorldEngine {
       if (!object.props) object.props = {};
       if (object.props.hp == null) writePhysics(object, readPhysics(object));
     }
+    this.separateShoreCraft();
     this.persistAll();
+  }
+
+  separateShoreCraft(): boolean {
+    let changed = false;
+    if (!this.templates.has("rowboat")) {
+      const boat = catalog.find((item) => item.id === "rowboat");
+      if (boat) this.templates.set("rowboat", structuredClone(boat));
+    }
+    for (const object of this.objects.values()) {
+      if (object.name === "Cove Rowboat" && object.templateId !== "rowboat") {
+        object.templateId = "rowboat";
+        object.position.y = this.biomeRules.waterLevel - 0.18;
+        writePhysics(object, defaultPhysics("rowboat", object.name));
+        changed = true;
+      }
+    }
+    const boats = [...this.objects.values()].filter((object) => object.templateId === "rowboat" && object.props.destroyed !== true);
+    for (const dock of this.objects.values()) {
+      if (dock.templateId !== "dock" || dock.props.destroyed === true) continue;
+      const beside = boats.some((boat) => Math.hypot(boat.position.x - dock.position.x, boat.position.z - dock.position.z) < 8);
+      if (beside || this.objects.size >= MAX_OBJECTS) continue;
+      const boat = this.makeObject("rowboat", "Cove Rowboat", {
+        x: dock.position.x + 3.4,
+        y: this.biomeRules.waterLevel - 0.18,
+        z: dock.position.z + 2,
+      });
+      this.putObject(boat);
+      boats.push(boat);
+      changed = true;
+    }
+    return changed;
   }
 
   private ensureFestiveFigures(): boolean {
@@ -586,6 +642,7 @@ export class WorldEngine {
   }
 
   private migrateToIsland(): void {
+    if(this.biomeRules.preset==="middle-earth")return;
     const custom = [...this.objects.values()].filter((object) => object.props?.starter !== true && !STARTER_NAMES.has(object.name));
     this.biomeRules = defaultBiomeRules();
     this.seed(false);
@@ -608,16 +665,18 @@ export class WorldEngine {
 
   private restorePayload(payload: string): void {
     const state = JSON.parse(payload) as WorldState;
+    seedMiddleEarth(state);
     this.portalAway = new Set(state.portalAway ?? []);
     this.destroyedVeg = new Set(state.destroyedVeg ?? []);
     this.environment = state.environment ?? defaultEnvironment();
     this.biomeRules = state.biomeRules ?? defaultBiomeRules();
     this.templates = new Map((state.templates ?? []).map((item) => [item.id, item]));
     this.objects = new Map((state.objects ?? []).map((item) => [item.id, item]));
+    for(const o of this.objects.values()) writePhysics(o,readPhysics(o));
     this.landmarks = new Map((state.landmarks ?? []).map((item) => [item.id, item]));
     this.waterSources = new Map((state.waterSources ?? []).map((item) => [item.id, item]));
     this.terrain = new Map((state.terrainChunks ?? []).map((item) => [chunkKey(item.chunkX, item.chunkZ), item]));
-    this.tunnels = [];
+    this.tunnels = state.tunnels ?? [];
     this.buildRequests = new Map((state.buildRequests ?? []).map((item) => [item.id, item]));
     this.persistAll();
   }
@@ -681,7 +740,7 @@ export class WorldEngine {
       );
       this.db.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(
         "tunnels",
-        "[]",
+        JSON.stringify(this.tunnels),
       );
     });
     tx();
@@ -734,6 +793,7 @@ export class WorldEngine {
       object.props = input.templateId === "custom_composite"
         ? { parts: validateCompositeParts(input.props?.parts), pop: true, ...defaultPhysics(input.templateId, object.name) }
         : { ...defaultPhysics(input.templateId, object.name), ...(input.props ?? {}) };
+      writePhysics(object,readPhysics(object));
       this.rememberRecipe(object);
       if (input.anchor) object.anchor = input.anchor;
       if (input.id) object.id = input.id;
@@ -759,6 +819,7 @@ export class WorldEngine {
         updatedAt: nowIso(),
       };
       if (patch.props?.parts) this.rememberRecipe(next);
+      writePhysics(next,readPhysics(next));
       this.objects.set(id, next);
       return next;
     });
@@ -832,11 +893,13 @@ export class WorldEngine {
     }
     if (id.startsWith("veg:") && !this.objects.has(id) && input.kind!=="burnout" && input.kind!=="torch") {
       return this.mutate(() => {
-        this.destroyedVeg.add(id);
-        const body = defaultPhysics("pine-tree", "Forest Tree");
-        const fake = this.makeObject("pine-tree", "Forest Tree", input.point ?? { x: 0, y: 0, z: 0 });
+        const kind=instance?.[1]??"pine";
+        const template=kind==="oak" || kind==="pine" ? kind+"-tree" : kind==="rock"?"granite-rock":kind;
+        const fake = this.makeObject(template,kind, input.point ?? { x: 0, y: 0, z: 0 });
         fake.id = id;
-        const result = applyPhysicalForce(fake, { ...input, force: Math.max(input.force, body.maxHp * 3) });
+        fake.props.hp=fake.props.maxHp=1;
+        const result = applyPhysicalForce(fake,input);
+        if(result.destroyed)this.destroyedVeg.add(id);
         return { ...result, objectId: id, chained: [] };
       });
     }
@@ -888,8 +951,11 @@ export class WorldEngine {
         if (o.props.destroyed) continue;
         const position=this.livePosition(o);
         const x=position.x-point.x, y=position.y-point.y, z=position.z-point.z;
-        const distance = Math.hypot(x,y,z);
-        if (distance >= BLAST_RADIUS && !(o.id===direct && distance<14)) continue;
+        const distance = blastDistance(o,point,Math.hypot(x,y,z));
+        // A roaming alien's saved anchor can be on the far side of the island.
+        const site=fortressSite(o.templateId,o.id);
+        const reach=site ? site.radius*Math.max(o.scale.x,o.scale.y,o.scale.z) : 14;
+        if (distance >= BLAST_RADIUS && !(o.id===direct && (distance<reach || o.templateId==="village-grey"))) continue;
         const force = 82*(1-(o.id===direct ? 0 : distance)/BLAST_RADIUS);
         applyPhysicalForce(o,{kind:"blast",force,point,area:true,direction:{x,y,z}});
         hit.push(o.id);
@@ -899,7 +965,7 @@ export class WorldEngine {
         const match = /^veg:(pine|oak|rock|tuft|flower):(-?\d+\.\d),(-?\d+\.\d)$/.exec(id);
         if (!match) continue;
         const x=Number(match[2]), z=Number(match[3]);
-        if (Math.hypot(x-point.x,z-point.z)>BLAST_RADIUS) continue;
+        if (Math.hypot(x-point.x,z-point.z)>(id===direct ? 14 : BLAST_RADIUS)) continue;
         const y=sampleHeight(x,z,this.biomeRules,this.terrain);
         if (Math.hypot(x-point.x,y-point.y,z-point.z)<BLAST_RADIUS || id===direct) {
           this.destroyedVeg.add(id);
@@ -971,15 +1037,26 @@ export class WorldEngine {
     });
   }
 
-  carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
+  carveTerrain(input: { x: number; y?: number; z: number; dx?: number; dy?: number; dz?: number; amount?: number; fill?: boolean; precision?:number }): { chunks: TerrainChunkDelta[]; tunnels: Tunnel[] } {
     const point = validateVec3({ x: input.x, y: input.y ?? 0, z: input.z }, "carve");
     const amount = Math.min(2.4, Math.max(0.08, Number.isFinite(input.amount) ? Number(input.amount) : 1.1));
     return this.mutate(() => {
       this.tunnels = [];
-      const chunks = sculptAt(this.terrain, point.x, point.z, 6, amount, input.fill ? "raise" : "lower", this.biomeRules);
+      const prior = new Map([...this.objects.values()].map((object) => [`${object.position.x}:${object.position.z}`, sampleHeight(object.position.x, object.position.z, this.biomeRules, this.terrain)]));
+      const chunks = sculptAt(this.terrain, point.x, point.z, carveRadius(input.precision), amount, input.fill ? "raise" : "lower", this.biomeRules);
+      followTerrain([...this.objects.values()], (x, z) => prior.get(`${x}:${z}`) ?? sampleHeight(x, z, this.biomeRules, this.terrain), (x, z) => sampleHeight(x, z, this.biomeRules, this.terrain));
       this.compactTerrain();
       return { chunks, tunnels: [] };
     });
+  }
+
+  deformGround(x: number, z: number, mass: number, speed: number, footprint: number) {
+    const crushability = groundCrushability(x, z, this.biomeRules, this.terrain);
+    const dent = impactDent(mass, speed, footprint, crushability);
+    if (!dent) return null;
+    this.sculptTerrain(x, z, dent.radius, dent.depth, "lower");
+    if (dent.rim > 0.01) this.sculptTerrain(x, z, dent.radius + 0.12, dent.rim, "raise");
+    return dent;
   }
 
   sculptTerrain(x: number, z: number, radius: number, amount: number, mode: "raise" | "lower" | "smooth"): TerrainChunkDelta[] {
@@ -988,7 +1065,9 @@ export class WorldEngine {
     const safeAmount = Math.min(8, Math.max(0.05, Number.isFinite(amount) ? amount : 1.4));
     this.assertTerrainBudget(point.x, point.z, safeRadius);
     return this.mutate(() => {
+      const prior = new Map([...this.objects.values()].map((object) => [`${object.position.x}:${object.position.z}`, sampleHeight(object.position.x, object.position.z, this.biomeRules, this.terrain)]));
       const chunks = sculptAt(this.terrain, point.x, point.z, safeRadius, safeAmount, mode, this.biomeRules);
+      followTerrain([...this.objects.values()], (x, z) => prior.get(`${x}:${z}`) ?? sampleHeight(x, z, this.biomeRules, this.terrain), (x, z) => sampleHeight(x, z, this.biomeRules, this.terrain));
       this.compactTerrain();
       return chunks;
     });

@@ -27,6 +27,7 @@ export function festivePlacements(
   const result = [];
   for (const village of [false, true]) {
     for (const [i, template] of FESTIVE_TEMPLATES.entries()) {
+      if (template.id === "starlight-rowan-v2" || template.id === "starlight-rowan-v3" || template.id === "starlight-rowan-v4") continue;
       if (!village && template.id === "starlight-rowan") continue;
       const id = template.id + (village ? "-village" : "-shore");
       if (objects.has(id)) continue;

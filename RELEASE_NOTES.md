@@ -1,4 +1,381 @@
+## v0.6.43 — 2027-01-02
+
+- Added the **Orc Camp** Teleport stop at the main Mordor camp. The Teleport list stays alphabetical and still ignores a leading "The".
+- Posted orcs at Isengard, Helm's Deep, the edge of Fangorn, Cirith Ungol, Minas Morgul, the east bank of Osgiliath, the Black Gate, Barad-dûr and the Pelennor outside Minas Tirith. Isengard, Helm's Deep and the Fangorn-edge band are Uruk-hai with pale hand-marks. The eastern posts use Mordor and Morgul kit. The existing Mordor camp roster stays in place. Moria and Amon Hen are not in this world, and Weathertop, the Shire, Rivendell, Bree and Fangorn's interior have no orcs.
+
+## v0.6.42 — 2027-01-01
+
+- Added Minas Morgul to Middle-earth. Teleport to **Minas Morgul** or **Morgul Bridge**, cross the Morgulduin and follow the switchbacks past the marching column to the west gate.
+- Open the gate in desktop or VR Play and climb the terraces to the turning tower. Green lamps light the way, and the crown sends a signal into the clouds every 78 seconds.
+- The bridge, ascent, gate and tower share the existing damage and restoration system. Collapsed sections lose their lights, collision and walking surfaces.
+
+## v0.6.41 — 2027-01-01
+
+- Added Osgiliath on both banks of the Anduin in Middle-earth. Teleport to **Osgiliath** for the western ruins or **Osgiliath Bridge** for the east square. Explore the surviving bridge approaches, quays and arcades, then climb into the Tower of the Stone beneath its shattered dome. Cool river haze separates the pale arcades and broken bridge houses from the mountains beyond.
+- Opened the western approach, scattered fallen columns along the street and weathered the limestone with cracks, runoff and moss. Two arches survive on each bank. The west road climbs over the vaults between ruined watch turrets. Broken parapets frame the worn paving, and sections of fallen arches and cornices rise from the water below the breach. The jagged gap in the roadway is about 49 m wide.
+- Added braziers to both banks, the bridge and the Tower of the Stone. They fade with daylight and share the eight nearest lights. Weapons and explosions can break supports. Collapsed sections lose their lights, walking surfaces and collision until restored.
+
+## v0.6.40 — 2027-01-01
+
+- Deep inside Shelob's Lair the cave stays at a fixed low ambient. Sun and sky light fade out past the entrance, so the headlamp or a torch is needed. The mouth still follows the outdoor day and night light and blends into that darkness over the first stretch of tunnel.
+- The Teleport list is alphabetical on desktop and in VR. A leading "The" is ignored, so The Green Dragon sorts under G.
+
+## v0.6.39 — 2027-01-01
+
+- Night lamps, windows, torches, hearths, campfires and lava now light the ground and walls around them, using the Shire pool of the nearest eight real lights. Distant sources stay emissive, flames flicker, and the lights fade out in daylight without popping as the nearest set changes.
+- The app name, package version, and web manifest now follow the current release version automatically.
+
+## v0.6.38 — 2027-01-01
+
+- Fixed first-person drag-look in Shelob's Lair. A click there was selecting the fixed tunnel, so the drag moved the cave instead of turning the view. Drag-look now works in the lair and in other enclosed places.
+- Desktop left and right arrows now turn the view. Up and down arrows still walk, and WASD and VR controls are unchanged.
+- A pending bug-report request is delivered only to the player session that was asked for it.
+
+## v0.6.37 — 2027-01-01
+
+- Removed the Bagshot Row 1–12 Teleport entries. The hobbit-holes stay in the Shire, and Bag End, Hobbiton Stone Bridge, Hobbiton Watermill and The Green Dragon remain on the Teleport list.
+
+## v0.6.36 — 2027-01-01
+
+- Added the Straight and Winding Stairs, Shelob’s webbed lair and the pass to the Tower of Cirith Ungol in Middle-earth. Five Teleport stops let players join the climb, face Shelob or approach the gate guarded by the Two Watchers.
+- Opened the view from the saddle to the gate, rebuilt the cliff ledges and tower masonry, and added cool highlights, hanging silk and bone-strewn banks around Shelob.
+- Cut the switchbacks into grey scree with supported landings and kerbs. Sharpened the tower’s three tiers and carved the Watchers in dark stone. Added wrinkles, armour and bristles to Shelob, with ragged grey silk and rubble along the cave walls.
+
+## v0.6.35 — 2027-01-01
+
+- Added **Fangorn Forest** and **Treebeard** to Middle-earth Teleport. Winding trails lead from the Entwash and the western edge through ancient trees, hanging lichen and moss-covered roots to a clearing and the animated Ent.
+- Gave Treebeard a larger, deeply furrowed face, uneven moss and lichen tufts and knotted bark ridges. Curled brown and olive leaves gather in drifts along the trail. Low leaf clusters frame the darker brown-green Entwash alongside shrubs and softer shafts of light.
+
+## v0.6.34 — 2027-01-01
+
+- Added **Weathertop (Amon Sûl)** to Middle-earth with a pale winding ascent through olive grass and fractured rock, worn stairs, an open southern entrance flanked by broken ashlar walls and fallen blocks, destructible piers, partly buried flagstones, a scorched hearth and a north-facing Teleport arrival.
+
+## v0.6.33 — 2027-01-01
+
+- Added **Bree** and **The Prancing Pony** on the East Road between the Shire and Rivendell: West and East timber gates with stone piers, earthen bank, outer ditch and hawthorn hedge, wet cobbled streets with organic puddle sheen, 33 stone-and-timber houses, and Bree-hill with mature oaks and five hobbit-holes.
+- Added the three-storey **Prancing Pony** inn with hanging green painted sign, arched carriage passage, enclosed courtyard with stables and gallery, and an enterable common room with animated soft-flame stone hearth, bar and barrels, trestle tables, hobbit furniture, and staircase.
+- Added Teleport entries **Bree** and **Prancing Pony**, four-tier LODs (near, mid, far, impostor) with instancing, and unified physics/destruction.
+
+## v0.6.32 — 2027-01-01
+
+- Added Erebor (the Lonely Mountain) Front Gate with giant dwarf guardian statues, stairs, ramparts, and the River Running cascade, plus ruined terraced Dale, Ravenhill lookout, and timber stilt Lake-town over widened Long Lake.
+- Added animated film-style four-limbed Smaug orbiting Erebor Peak with banking wingbeats, glides, glowing throat/chest, and periodic fire breath.
+- Added Teleport entries for **Erebor Front Gate**, **Dale**, and **Lake-town** (preserving **Erebor Peak**), full 4-tier LODs (near, mid, far, impostor) with instancing, and unified physics/destruction.
+
+## v0.6.31 — 2027-01-01
+
+- Added Watch mode. From an iPad, iPhone, or desktop browser, open Watch or `/?watch=1`, pick a player who is in VR, and see their headset view live. The spectator view is read-only and follows the headset pose with smoothing.
+
+## v0.6.30 — 2027-01-01
+
+- Quest rendering uses a shorter far plane, foveation, a lower framebuffer scale that drops further when frames run long, a 512 px shadow map updated every other frame, and fewer snow points.
+- Landmark models keep their previous detail level across a short hysteresis band and crossfade when the tier changes.
+- Bug reports include frame time, draw calls, triangles, framebuffer scale, foveation and shadow size.
+- Gorgoroth around Barad-dûr is barren ash and basalt. Grass, flowers and trees no longer spawn inside the Mordor ground mask, and a few stones remain.
+- The Mordor storm now covers Barad-dûr and the northern plateau. Near the tower the canopy drops so the horns enter a dark underside lit by the Eye. The near-camera fade is unchanged, and a camera on the summit stays below the cloud.
+
+## v0.6.29 — 2026-12-31
+
+- Rebuilt Mordor lightning with bright blue-white cores, soft blue-violet halos and six tapering forks with three smaller branches. The channels keep their screen width near the summit and stay visible between pulses. Roughly one strike in three sends branches crawling across the clouds.
+- Added three quick return strokes synchronized with the clouds, sky and ground. Nearby thunder keeps its distance delay. The full storm stays within two draws and 312 triangles per eye.
+- Restored visible rain bolts in the weather group and gave them the same branching and flicker with a cooler glow.
+
+## v0.6.28 — 2026-12-31
+
+- Reduced Shire geometry for Gandalf, hobbits, weeping willows and hawthorn hedges. Nearby residents keep facial animation and hand props. Distance changes fade between models, and hedges now use a single foliage draw per tier.
+- Restored broad cloth folds and layered beard strands on Gandalf, refined hobbit curls and foot hair, and filled out willow crowns and hawthorn clumps.
+
+## v0.6.27 — 2026-12-31
+
+
+- The local Quest no longer sees its own "Quest 3" avatar after a reload or a second page. Presence expires after 4 seconds, and a new session on the same headset replaces the old one.
+- Bug-report headset pose is in world space, including the VR rig. Screenshots and `capture_viewpoint` render a mono view from the headset while the Quest is presenting, instead of a black frame.
+- The Hobbiton bridge stays on the banks at the waterline. A visitor overlay or stale client height cannot lift it.
+- Hobbits and Gandalf sit on the bench seat. Thighs rest on the seat, and the lower legs hang in front instead of passing through the planks.
+- Interaction sounds reload if the first fetch fails, and a short fallback tone plays if a clip still cannot be decoded.
+- The VR menu opens only from a firm left Y press, on the rising edge, with a short debounce. Snap-back only moves the menu while it is already open. Session start, travel errors and failed edits leave it closed.
+
+## v0.6.26 — 2026-12-31
+
+- VR pose now follows the headset world position through walking, short jumps, menu teleports and world changes. The local player no longer sees their own "Quest 3" presence avatar. A visitor world switch keeps reporting pose instead of leaving a stale Middle-earth spawn.
+- `report_bug` finds any session that is still streaming pose, including across server instances, and waits up to 20 seconds. `get_player_pose` includes `lastUpdated`.
+- Rebasing the floating origin after a long walk or teleport keeps the VR rig, terrain and menu together. Huge or non-finite steps are rejected and the player is snapped back to the terrain.
+- The Hobbiton bridge deck, collision and NPC path sit on the banks just above the water.
+- Wandering hobbits and Gandalf steer around benches, walls, trees and each other. Bench smokers still sit.
+- Fire, smoke, sparks, snow and glass draw after the ocean so flames stay whole against the water.
+- The Christmas Island grey alien stays visible where the Gravity Gun leaves it, including on cottage roofs. Roofs hold the alien and other dropped objects instead of dropping them through the house.
+- The grey alien roams the whole Christmas Island, including the interior and the ground between the houses, while staying on land and clear of houses, trees, fires and other obstacles.
+
+## v0.6.25 — 2026-12-30
+
+- Added `report_bug`, `list_bug_reports`, and `get_bug_report`. A live session, including an unsigned Quest browser, returns a screenshot plus pose, weather, device, performance, UI, nearby objects, and recent console errors.
+- Saved each report on the server. If no session is connected, `report_bug` says so. Several sessions use the newest one, or a given session id.
+
+## v0.6.24 — 2026-12-30
+
+- Kept Middle-earth ground texture and motion cues visible on distant plains. The island maps now filter cleanly at a low angle, and nearby ground keeps fine detail instead of smearing into one flat colour.
+- Snow flurries outside Christmas Island use the same fine flakes as the Christmas Island snowfall. Christmas Island itself is unchanged.
+- The VR menu stays in front of the player and ignores fog, so it remains open far from the Shire.
+
+## v0.6.23 — 2026-12-30
+
+- Built Minas Tirith into Mindolluin with seven stepped limestone walls, 175 townhouses, a fractured rock prow and an open Great Gate facing the Anduin.
+- Sculpted the prow with grey-beige rock ribs, ledges and a broken crest. Added tapered pilasters, varied slate roofs, a sharper tower spire with corner pinnacles and mullioned Citadel windows.
+- Added Minas Tirith and White Tower teleports, the Court of the Fountain with animated water and a bare White Tree, the Hall of the Kings, a 72 m tower and warm dusk lighting.
+- Graded the terraces and dry approach without changing baked water or saved placements. Existing Middle-earth saves gain three independently destructible assemblies once.
+- Added tests for both arrivals, river clearance, solid walls, rendered steps, tower sightlines, rotated support damage, save upgrades, culling and per-eye budgets.
+
+## v0.6.22 — 2026-12-30
+
+- Built Rivendell around landmark 18 with Elrond’s house, two wings, a lit spire, a domed pavilion and a new Council of Elrond teleport.
+- Added autumn groves and conifers along the rim, ridges and riverbanks, two staggered cliff cascades with foaming river plunge pools, three secondary terrace cascades, fountains and animated mist with softer moonlit whitewater after sunset. Kept the baked Bruinen river and its gorge crossing intact.
+- Added the 176 m arched stone bridge, footbridges, walkable balconies and stairs, vaulted retaining walls, mossy outcrops, solid walls and independent support damage for three assemblies.
+- Added one-time upgrades for existing Middle-earth saves and tests for safe arrivals, river clearance, mesh and collision alignment, collapse, culling and per-eye budgets.
+
+## v0.6.21 — 2026-12-30
+
+- Added the Black Gate and Towers of the Teeth arrivals on the graded approach from the Dead Marshes.
+- Clad both faces of the curved wall and closed double doors in black iron with ash streaks, worn straps, rivets, bosses and downward spikes.
+- Added tapering towers with heavy buttresses and flared, spiked crowns on rocky spurs. Cool edge lighting and narrow ember slits reveal the forms at night.
+- Extended the cracked ash and gravel approach toward the marshes without changing marsh elevations. Softened the permanent Mordor storm edge with rolling cloud cover.
+- Added three levels of detail, fortress support damage, movement collision and tests for arrival safety, terrain, destruction and rendering budgets.
+
+## v0.6.20 — 2026-12-30
+
+- Added Barad-dûr and Eye of Sauron teleport destinations on the southwest approach in Middle-earth.
+- Built a 280 m horned tower above a three-tier fortress with jagged basalt, buttresses, cool iron highlights and ember windows. The open spiked doors flank a paved route between two lava channels.
+- Added a two-sided fiery Eye with a 32-second scan. Its soft searchlight sweeps the ground and tints clouds at dusk and night.
+- Added three detail levels, persistent breakable supports and walking checks for desktop and Quest. Added tests for arrival safety, terrain grades, scan alignment, damage and rendering budgets.
+
+## v0.6.19 — 2026-12-30
+
+- Added Isengard and Orthanc to Teleport for new and upgraded Middle-earth saves. Both arrivals face the tower from the south avenue. Existing placements and subsequent deletions survive upgrades.
+- Built Orthanc with four shaded piers, flared horns, a balcony and 20 steps to the closed door. A graded road passes through the ring’s vaulted south gate between stone buttresses.
+- Added six timber-shored pits, cranes and three forges across a patchy ash plain. Smoke rises from six chimneys and three mine mouths, with larger puffs at medium range. Embers light nearby ground and structures at night.
+- Added three levels of detail, walkable stairs and decks, and breakable supports. Tested arrival safety, terrain blending, riverbanks, save upgrades and rendering budgets.
+
+## v0.6.18 — 2026-12-30
+
+- Added Helm’s Deep and Hornburg to Teleport in new and upgraded Middle-earth saves, grading along the Deeping Stream and five persistent structures.
+- Added the Deeping Wall and culvert, Hornburg, arched causeway, Helm’s Dike and Glittering Caves entrance with three levels of detail and existing CC0 textures.
+- Added walkable stairs and decks, breakable stone supports and blast detection across large structures.
+- Raised the straight-sided Hornburg tower to 67 m with stepped buttresses and a crenellated crown. Extended the rampart and trench across the Coomb, leaving road and stream passages. Framed the cave mouth with fractured rock and crystal glints.
+- Adjusted daylight terrain shading and steep stream reflections in the gorge. Added narrow hanging forest-green standards with silver horses, torch spill on the battlements and 26 flames sharing the Shire light pool. Fixed the night shader when elevated lights leave the terrain pool batch empty.
+- Broadened Helm’s Dike with walkable slopes, eroded crossings, embedded rubble and a shallow north ditch. Tied the western parapet into the cliff, softened the cave rocks and shaded the exposed roof. Lightened the silver horse motif. Added darker rippled water and culvert foam, reduced upstream sky glare behind the caves, a wider cave arch with faceted crystals, stained masonry and irregular flagstones.
+
+## v0.6.17 — 2026-12-30
+
+- Added Gandalf the Grey to the Shire with a skinned model, procedural fabrics, three levels of detail, staff-assisted walking, facial expressions, pipe smoke and staff sparks.
+- Added weathered skin, detailed irises and blinking lashes, layered grey-white hair and beard fibres, grey felt and woven mid-grey wool.
+- He tours dry lanes by day, chats with hobbits, sits at the Green Dragon at dusk and returns to Bag End’s door at night. He stands nearby if the bench is missing.
+- A hat tip or nod lasts about 2.3 seconds even at low frame rates. A new approach can trigger another greeting after 45 seconds. He sidesteps players and braces after bumps, grabs and blasts without taking damage or dropping debris.
+- New and upgraded Middle-earth saves seed him once. His route runs locally and preserves saved coordinates, deletions and portal transfers. Starter Island and schema version 1 are unchanged.
+- The near model and label use 18,772 triangles and 2 draw calls per eye. With all smoke rings and sparks visible, the total is 18,794 triangles and 13 calls.
+
+## v0.6.16 — 2026-12-29
+
+- Raised ambient light and ground bounce under the Mordor storm so orcs and terrain stay visible between lightning flashes. Night remains darker than day.
+- Reworked the Mordor orcs with heavy brows, uneven tusks, weathered skin, clawed hands, layered armour and more pronounced hunched silhouettes.
+- Moved the first camp for new rosters to (4656, 4092) on the southeast apron of Mount Doom. Graded the 342 m site and routed both patrols west. Existing marked saves retain their placements.
+- Adjusted planted boots to follow slopes during work, patrols and changes of gait. The smith’s anvil follows the same ground plane.
+- The camp view uses 17,772 triangles and 6 calls. The patrol view uses 4,580 triangles and 5 calls.
+
+## v0.6.15 — 2026-12-29
+
+- Middle-earth gains 12 named orcs in three bands. Uruks, Mordor orcs, Snaga and trackers vary in build, facial features, scars, hair, armour and weapons. Existing saves gain the roster once, preserving Shire residents, Starter Island and subsequent deletions.
+- Twelve animations bring the camps to life with planted steps, blinking, smithing, sharpening, hauling and occasional squabbles. Scouts and Uruks patrol by day. At night the bands march farther, wait for stragglers and follow dry routes away from steep slopes and Mount Doom’s caldera. Krimpaz beats a marching drum.
+- Orcs turn, snarl and back away without attacking. Desktop and Quest bumps, grabs, throws and blasts trigger a three-second stumble and recovery without injury, fire or debris.
+- Three levels of detail keep the measured orc views within 45,000 triangles and 30 draw calls. The camp near Mount Doom used 17,360 triangles and 6 calls. A night patrol used 4,580 triangles and 5 calls.
+
+## v0.6.14 — 2026-12-30
+
+- Added Teleport to the desktop, phone and Quest menus. It lists the current world’s landmarks and named places, then moves you onto dry ground facing the place. New landmarks appear in the list automatically.
+
+## v0.6.13 — 2026-12-29
+
+- Extended the charcoal storm over the Ash and Shadow ranges. The cloud base and top stay level across Mordor, with shallow horizontal folds and a stronger dull red glow over Mount Doom.
+- Preserved texture during lightning flashes and removed diagonal streaks from the cloud detail. Bolts start inside the deck at 1,460 m. The storm keeps its two-draw, 312-triangle limit per eye.
+
+## v0.6.12 — 2026-12-29
+
+- A permanent storm now covers Gorgoroth, Nurn and the Sea of Nurnen. Dense charcoal clouds extend to both mountain ranges, including the northwest pass. Daytime flashes stay concentrated around the strike while night flashes light a wider area. A dull red glow lights its underside near Mount Doom. Dim light and smoky fog fade across the mountain walls.
+- Seeded lightning with bright branching channels and amber halos favours the exposed slopes of Mount Doom and illuminates the clouds and ground every 3–9 seconds, even in clear weather. Slow frames recover missed flashes. Nearby strikes have quiet, distance-delayed thunder that follows Mute.
+- Added coverage, strike timing, thunder and per-eye rendering budget tests. The storm uses one draw plus one for visible bolts. Saved world coordinates and schema 1 are unchanged.
+
+## v0.6.11 — 2026-12-29
+
+- Moved the Green Dragon gathering to the stone porch and dry approach, clear of the millpond, bench, posts and cargo. Daytime regulars and night owls use the same dry meeting places.
+- Residents check the shoreline along routes and after sidesteps, grabs and impacts. They use the bridge when intact and can walk around the west bank when it is gone. Wet saved anchors recover locally without changing the world data.
+- Added full-cycle simulations for all 26 residents in fresh and existing worlds, including submerged anchors and a separate missing-bridge crossing.
+
+## v0.6.10 — 2026-12-29
+
+- Gardeners work on the lane side of vegetable beds and at the open ends of flower borders. They turn before pushing a wheelbarrow and keep clear of the crops while kneeling. Existing saved anchors stay intact.
+- Refined close-up cheeks, eyes, brows, noses, curls and foot hair. Added pocket welts, richer fabric and leather grain, shaded skirt folds and polished buttons using the shared material.
+- Daytime spawn uses 9,378 resident triangles and 15 calls. Sampled resident peaks were 12,410 triangles and 18 calls by day and 16,336 triangles and 16 calls at night.
+
+## v0.6.9 — 2026-12-29
+
+- Meet 26 named Shire Hobbits with distinct seeded appearances. Existing Middle-earth saves gain them once, preserving edits and deletions.
+- Ten blended animations bring garden work, pipe smoking, lane walks and conversations to life. Seventeen residents gather at the Green Dragon at dusk. Four stay by the lanterns overnight.
+- Residents look up, wave and step aside. Bumps, grabs and blasts cause a brief stumble and recovery without damage or debris.
+- Quest 3 uses three detail levels, switching at 15 and 45 m and culling beyond 120 m. In the single-eye spawn test, residents peaked at 12,190 triangles and 18 calls by day, 16,058 and 16 at night. Village and combined limits rise to 132 and 241 calls with unchanged triangle limits.
+
+## v0.6.8 — 2026-12-28
+
+- Eleven photographic CC0 material sets bring out the grain of painted doors, weathered timber, thatch, slate and bridge masonry. Wheel tracks follow the winding lanes and the mill wheel throws spray.
+- Wind stirs leafy tree crowns, hedges and washing lines. Look for wildflowers along the verges, terraced kitchen gardens at Bag End and hand-built fences, barrels and mailboxes.
+- Windows and lanterns brighten at dusk. Flickering lamps cast warm light over paths, doors and stonework, with soft halos visible across the millpond. Eight nearby lights share the work with instanced glow effects.
+- Stronger moonlight and cool starlight improve visibility in every world, including Starter Island. Saved placements, damage and world choices carry forward.
+
+## v0.6.7 — 2026-12-28
+
+- Start on Shire Lane facing Bag End and the Party Tree on desktop, phone and Quest. The first upgrade opens Middle-earth and preserves Starter Island and user builds.
+- Follow five winding lanes and twelve paths past round doors, kitchen gardens, flowerbeds, hedgerows and washing lines. Look for the Party Business sign, evening lanterns and orchard blossoms.
+- Cross the double-arch bridge to the Green Dragon. The millpond supports wading and buoyancy, and the watermill has a turning wheel and dry loading yard.
+- Added 390 persistent village objects with shared physics, damage and debris. Trees, garden beds and props use instancing, three detail levels and distance culling. Automated tests enforce triangle and draw-call limits at spawn.
+
+## v0.6.6 — 2026-12-28
+
+- Doubled the apparent diameters of the Sun and Moon and scaled their halos and reflections across all worlds on desktop, mobile and VR.
+- Sunlight and cool, phase-dependent moonlight now shine together when both bodies are up. Each fades at its own horizon and dims under clouds. The brighter body casts shadows that follow the player’s elevation using one shadow map.
+
+## v0.6.5 — 2026-12-28
+
+- Loaded the Middle-earth heightmap even when the production server cannot read the published map files from disk, then opened Middle-earth on startup. Starter Island stays in the world library.
+
+## v0.6.4 — 2026-12-28
+
+- Served Middle-earth from the app itself. The lossless 16-bit heightmap stays a PNG. Albedo and the normal map ship as high-fidelity WebP so the server can read the maps from disk and open Middle-earth on startup.
+
+## v0.6.3 — 2026-12-28
+
+- Fresh sessions, visitors, and default startup open Middle-earth. Starter Island stays in the world library.
+
+## v0.6.2 — 2026-12-28
+
+- Reduced Middle-earth fog density in proportion to world width above 6,144 m. The 24,576 m world now uses one quarter of the original density across weather conditions. Other presets are unchanged.
+
+## v0.6.1 — 2026-12-28
+
+- Enabled normal Git tracking of the seven Middle-earth files and verified that the production build serves them unchanged.
+- Rechecked ground and water as bodies move, kept falls active across the simulation boundary and refreshed stacked contacts after movement or crushing at any distance.
+- Isolated live server tests with OS-assigned ports, confirmed shutdowns and a fresh production bundle for the static asset check.
+- Checked meteor visibility at fixed short, typical and long durations to cover the full documented range.
+
+## v0.6.0 — 2026-12-28
+
+- Added optional Middle-earth travel on desktop, mobile and VR, using the same world library, visitor scenes, terrain edits and save slots. The 6,144 m island starts with only terrain and water.
+- Added lossless height sampling, pooled and stitched terrain rings, baked lighting detail, reflective river and lake surfaces and altitude-aware shadows.
+- Scoped physics to nearby bodies, reused collision scratch buffers and switched controller ground aiming to sampled terrain.
+
+## v0.5.84 — 2026-12-28
+
+- A thrown alien stays where it lands instead of teleporting home.
+- Removed the cave cylinder meshes and restored heightmap carving.
+- Boulder dents follow the visible contact footprint, and stacked objects seat on real mesh surfaces.
+
+## v0.5.83 — 2026-12-28
+
+- Heavy impacts dent crushable ground and leave light drops unchanged.
+- Horizontal carving cuts a real cave or pass-through tunnel with a walkable floor and an intact roof.
+
+## v0.5.82 — 2026-12-28
+
+- Lowered ground now brings hovering props, village objects, and trees down with it.
+- Stacked drops rest on the real mesh surface, fallen aliens bounce and right themselves, and a heavy crush flattens an elf instead of shattering it.
+
+## v0.5.81 — 2026-12-28
+
+- Walkers stand on the dock and fall under gravity when they step off, including in water that is no longer a walking surface.
+- Water now has a wading floor, sinking for dense objects, and buoyancy for boats and other floating props.
+- The shore dock and cove rowboat are separate objects.
+
+## v0.5.80 — 2026-12-28
+
+- Quieted the HUD toggle on desktop, mobile, and in VR, and kept it clear on hover, focus, and aim.
+- Made the HUD time and weather readouts clickable so each tap picks a different time or weather and syncs the shared world.
+
+## v0.5.79 — 2026-12-28
+
+- Grounded objects and anything stacked on them now rise and fall with terrain sculpting, carving, smoothing, undo, and redo.
+- Grabbed and airborne objects stay put when the ground drops, and rising ground still lifts an object it reaches.
+
 # Release Notes
+
+## v0.5.78 — 2026-12-27
+
+- Objects now have realistic mass and crushability. A boulder is far heavier and harder than an elf, crate, or gift, and mass scales with object size.
+- A heavy drop crushes a softer object underneath. The crushed object compresses and the falling object descends with it instead of stopping in the air.
+- When a support is crushed away or removed, anything resting on it wakes and falls to the ground or the next solid surface. A light object dropped on a boulder does not crush the boulder.
+
+## v0.5.77 — 2026-12-27
+
+- Closed the tears on the starter-island mountain. Where a finer terrain chunk met a coarser neighbour, the shared edge now follows the coarser edge so the slope stays watertight.
+
+## v0.5.76 — 2026-12-27
+
+- Added `starlight-rowan-v4`, Rowan v4 (Lite). It keeps the same textures, head animation and physics, with 3,320 near triangles and 2,296 far triangles. Earlier Rowans are unchanged.
+- Rowan v4 is in the Place catalogue and can be spawned with MCP `add_object`. It is not auto-placed in the village.
+
+## v0.5.75 — 2026-12-27
+
+- Added `starlight-rowan-v3`, Rowan v3 (Ultra-Low-Tri). It keeps the same textures, head animation and physics, with 4,944 near triangles and 3,704 far triangles. Original Rowan and Rowan v2 are unchanged.
+- Rowan v3 is in the Place catalogue and can be spawned with MCP `add_object`. It is not auto-placed in the village.
+
+## v0.5.74 — 2026-12-27
+
+- Added `starlight-rowan-v2`, Rowan v2 (Low-Tri). It uses the same profiles, textures, head animation and physics as the original Rowan, with 7,856 near triangles instead of 13,248. The original `starlight-rowan` is unchanged.
+- Rowan v2 is in the Place catalogue and can be spawned with MCP `add_object`. It is not auto-placed in the village.
+
+## v0.5.73 — 2026-12-26
+
+- Centred the VR HUD between both eyes, brought the cards inward and lowered time and weather. Added high-contrast navy panels, larger text and a permanent eye toggle.
+- Added equipment selection directly from either hand card. Aim with either controller to change the targeted hand’s weapon or tool independently.
+- Changed Place to move six designs per stick push. Added page numbers and kept partial final pages aligned.
+
+## v0.5.72 — 2026-12-26
+
+- Made debris hittable again. Follow-up shots scatter and split the original fragments without extending their lifetime. Reduced the Rocket Launcher blast radius from 7 m to 4 m.
+- Added an optional VR corner HUD for game time, weather, equipment and carried objects. Toggle it from the Y menu.
+- Added a scrollable Place catalogue and a ten-stop Carve slider. Both respond to either controller independently of the HUD.
+- Kept the original 6 m brush at Smooth and added finer terrain triangles for narrow strokes down to a 0.75 m radius at Precise. Saved terrain retains these edits.
+
+## v0.5.71 — 2026-12-26
+
+- Kept Christmas Café Island and its shoreline visible across the water. The distant village uses about 54,000 triangles for all 56 objects and follows edits to the actual models.
+- Added gradual transitions for trim, branches, shadows, lights and ground glow on approach and departure.
+- Closed tree segment ends, overlapped trunk joints and aligned seam vertices. Added regression checks for shoreline coverage, geometry transitions, distant triangle count and open tree edges.
+
+## v0.5.70 — 2026-12-26
+
+- Capped world-object health at 5 HP and converted legacy health proportionally. Fixed visitor damage on newly placed objects and direct rocket hits on roaming aliens.
+- Replaced generic cube debris with model parts and surface fragments that tumble, bounce, settle and fade away by eight seconds.
+- Added object support for drops and swept collision checks for throws. A release inside a solid resolves upward. The carried object keeps its health.
+- Doubled Gravity pickup and carrying range to 28 m on both controllers. Other weapon ranges are unchanged.
+
+## v0.5.69 — 2026-12-26
+
+- Reduced daytime fill and ground bounce. The sky reflection now dims at dusk and follows cloud cover and moonlight in the world and portal views.
+- Smoothed transitions between warm low sunlight and softer moonlight. Overcast weather reduces direct light more than fill.
+- Removed Christmas Café Island’s bright night fill override, softened the baked glow and blended fog at the village edge. No additional lights or rendering passes are required.
+
+## v0.5.68 — 2026-12-26
+
+- The Christmas Island runner and newly placed aliens explore from their current positions. They remember recent destinations, vary their heading and pace and choose fresh routes when blocked.
+- Runners follow curves in open areas, adjust their stride to distance travelled, slow on slopes and check for water along planned legs and detours.
+- Added simulations for village, mountain and café exploration, varied routes from the same placement and channel avoidance.
+
+## v0.5.67 — 2026-12-26
+
+- Loading a save slot restores the world to the moment of that save. Destroyed built-in objects such as the Christmas tree come back intact, later spawned objects are removed, moved objects return, and terrain edits roll back.
+- Unsigned Quest sessions no longer reapply destruction, moves, or terrain edits that happened after the save. Those on-device changes are cleared on load so Slot 1 matches what was saved.
+
+## v0.5.66 — 2026-12-26
+
+- Fixed grey aliens getting blocked in open lanes between houses. The planner uses the running model’s width and ground-level building features. Roof overhangs no longer close off the lane.
+- Refined the path grid and diagonal checks for angled gaps. The planner checks a direct path and a small corridor before searching for a wider detour.
+- Added regression tests for open, angled and impassable lanes between chalets.
 
 ## v0.5.65 — 2026-12-26
 

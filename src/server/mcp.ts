@@ -5,6 +5,8 @@ import type { WorldLibrary } from "./library.ts";
 import type { ForceKind as ForceInputKind } from "../shared/physics.ts";
 import { atmosphereSnapshot, normalizeWeather, sunElevation } from "../shared/atmosphere.ts";
 import type { Weather } from "../shared/schema.ts";
+import { resolveTeleport, teleportDestinations, teleportPoseFor, worldTeleportInput } from "../shared/teleport.ts";
+import { publicBugReport, type StoredBugReport } from "../shared/bugReport.ts";
 
 export interface McpTool {
   name: string;
@@ -146,6 +148,8 @@ export const MCP_TOOLS: McpTool[] = [
   { name: "undo", description: "Undo the last world mutation.", inputSchema: { type: "object", properties: {} } },
   { name: "redo", description: "Redo the last undone mutation.", inputSchema: { type: "object", properties: {} } },
   { name: "list_landmarks", description: "List named landmarks.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_teleport_destinations", description: "List safe teleport destinations for the active world.", inputSchema: { type: "object", properties: {} } },
+  { name: "teleport_player", description: "Teleport connected players to a named destination on safe ground.", inputSchema: { type: "object", properties: { destinationId: { type: "string" } }, required: ["destinationId"] } },
   { name: "add_landmark", description: "Add a named landmark at world coordinates.", inputSchema: { type: "object", properties: { name: { type: "string" }, position: vec3 }, required: ["name", "position"] } },
   {
     name: "teleport_user",
@@ -228,10 +232,35 @@ export const MCP_TOOLS: McpTool[] = [
       required: ["position"],
     },
   },
+  {
+    name: "report_bug",
+    description: "Capture a live session bug report, including an unsigned Quest browser. Optional description and sessionId. Fails if no live session is connected.",
+    inputSchema: {
+      type: "object",
+      properties: { description: { type: "string" }, sessionId: { type: "string" } },
+    },
+  },
+  {
+    name: "list_bug_reports",
+    description: "List saved bug report summaries, newest first.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_bug_report",
+    description: "Return one saved bug report, including its screenshot when one was captured.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
 ];
 
 function textResult(data: unknown) {
   return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data };
+}
+
+function bugResult(report: StoredBugReport) {
+  const data = publicBugReport(report);
+  const content: Array<Record<string, string>> = [{ type: "text", text: JSON.stringify(data, null, 2) }];
+  if (report.screenshotJpeg) content.push({ type: "image", data: report.screenshotJpeg, mimeType: "image/jpeg" });
+  return { content, structuredContent: data };
 }
 
 function asVec3(value: unknown, label: string): Vec3 {
@@ -247,7 +276,7 @@ export async function callTool(
   name: string,
   args: Record<string, unknown>,
   hooks?: {
-    teleport?: (position: Vec3) => void;
+    teleport?: (position: Vec3 & { yaw?: number }) => void;
     capture?: (payload: unknown) => Promise<string | undefined>;
     library?: WorldLibrary;
     getPose?: () => { worldId: string; x: number; y: number; z: number; yaw: number; fx: number; fz: number; connected: boolean } | null;
@@ -258,6 +287,9 @@ export async function callTool(
     setVrBinding?: (hand: unknown, input: unknown, action: unknown) => Promise<unknown> | unknown;
     updateVrConfig?: (patch: Record<string, unknown>) => Promise<unknown> | unknown;
     resetVrConfig?: () => Promise<unknown> | unknown;
+    reportBug?: (args: { description?: string; sessionId?: string }) => Promise<StoredBugReport>;
+    listBugReports?: () => unknown;
+    getBugReport?: (id: string) => StoredBugReport;
   },
 ) {
   if (typeof args.worldId === "string" && hooks?.library && args.worldId !== hooks.library.activeId && name !== "open_world" && name !== "delete_world") {
@@ -357,13 +389,27 @@ export async function callTool(
     case "list_snapshots":
       return textResult({ snapshots: world.listSnapshots() });
     case "restore_snapshot":
-      return textResult(world.restoreSnapshot(String(args.id)));
+      return textResult((hooks?.library??world).restoreSnapshot(String(args.id)));
     case "undo":
       return textResult(world.undo());
     case "redo":
       return textResult(world.redo());
     case "list_landmarks":
       return textResult({ landmarks: [...world.landmarks.values()] });
+    case "list_teleport_destinations": {
+      const input = worldTeleportInput(world);
+      return textResult({
+        destinations: teleportDestinations(input).map((destination) => ({
+          ...destination,
+          arrival: resolveTeleport(destination, input),
+        })),
+      });
+    }
+    case "teleport_player": {
+      const pose = teleportPoseFor(worldTeleportInput(world), String(args.destinationId ?? ""));
+      hooks?.teleport?.(pose);
+      return textResult({ teleported: true, destinationId: pose.id, name: pose.name, position: { x: pose.x, y: pose.y, z: pose.z }, yaw: pose.yaw });
+    }
     case "add_landmark":
       return textResult(world.addLandmark(String(args.name), asVec3(args.position, "position")));
     case "teleport_user": {
@@ -412,6 +458,20 @@ export async function callTool(
         imageDataUrl = await hooks.capture(summary.camera);
       }
       return textResult({ ...summary, imageDataUrl: imageDataUrl ?? null, rendered: Boolean(imageDataUrl) });
+    }
+    case "report_bug": {
+      if (!hooks?.reportBug) throw new Error("No live session is connected");
+      const report = await hooks.reportBug({
+        description: typeof args.description === "string" ? args.description : undefined,
+        sessionId: typeof args.sessionId === "string" ? args.sessionId : undefined,
+      });
+      return bugResult(report);
+    }
+    case "list_bug_reports":
+      return textResult(hooks?.listBugReports?.() ?? { count: 0, reports: [] });
+    case "get_bug_report": {
+      if (!hooks?.getBugReport) throw new Error("Bug report not found");
+      return bugResult(hooks.getBugReport(String(args.id ?? "")));
     }
     default:
       throw new Error(`Unknown tool ${name}`);

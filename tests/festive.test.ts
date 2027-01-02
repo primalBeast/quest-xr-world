@@ -27,7 +27,7 @@ describe("Starlight figures", () => {
     world.restoreFromState(saved);
     expect([...world.objects.values()].filter((o) => o.templateId.startsWith("starlight-"))).toHaveLength(7);
     for (const [i, t] of FESTIVE_TEMPLATES.entries()) {
-      if (t.id === "starlight-rowan") continue;
+      if (t.id === "starlight-rowan" || t.id === "starlight-rowan-v2" || t.id === "starlight-rowan-v3" || t.id === "starlight-rowan-v4") continue;
       const old = originals[i];
       expect(world.objects.get(old.id)?.position).toEqual(old.position);
       const p = world.objects.get(t.id + "-shore")!.position;
@@ -84,13 +84,44 @@ describe("Starlight figures", () => {
       expect(Math.abs(box.min.y)).toBeLessThan(0.025);
       expect(box.getSize(new Vector3()).y).toBeGreaterThan(1.3);
       const near = triangles();
+      if (id === "starlight-rowan") expect(near).toBe(13248);
+      if (id === "starlight-rowan-v2") expect(near).toBe(7856);
+      if (id === "starlight-rowan-v3") expect(near).toBe(4944);
+      if (id === "starlight-rowan-v4") expect(near).toBe(3320);
       expect((a.children[0] as Mesh).geometry).toBe((b.children[0] as Mesh).geometry);
       animateFigure(a, 1, 38);
-      expect(triangles()).toBeLessThan(near * 0.45);
+      if (id === "starlight-rowan" || id === "starlight-rowan-v2") expect(triangles()).toBe(3816);
+      else if (id === "starlight-rowan-v3") expect(triangles()).toBe(3704);
+      else if (id === "starlight-rowan-v4") expect(triangles()).toBe(2296);
+      else expect(triangles()).toBeLessThan(near * 0.45);
       expect((a.children[0] as Mesh).geometry).not.toBe((b.children[0] as Mesh).geometry);
       animateFigure(a, 2, 2);
       expect(triangles()).toEqual(near);
     });
+});
+
+it("keeps original Rowan unchanged and builds the low-tri Rowan from the same parts", () => {
+  const original = festiveFigure("starlight-rowan");
+  const low = festiveFigure("starlight-rowan-v2");
+  const triangles = (group: typeof original) => group.children.reduce((n, c) => n + (c as Mesh).geometry.index!.count / 3, 0);
+  expect(original.children.map((child) => child.name)).toEqual(low.children.map((child) => child.name));
+  expect(low.children.some((child) => child.name === "rowan-head")).toBe(true);
+  expect(triangles(original)).toBe(13248);
+  expect(triangles(low)).toBe(7856);
+  animateFigure(original, 1, 38);
+  animateFigure(low, 1, 38);
+  expect(triangles(original)).toBe(3816);
+  expect(triangles(low)).toBe(3816);
+  const ultra = festiveFigure("starlight-rowan-v3");
+  expect(ultra.children.map((child) => child.name)).toEqual(original.children.map((child) => child.name));
+  expect(triangles(ultra)).toBe(4944);
+  animateFigure(ultra, 1, 38);
+  expect(triangles(ultra)).toBe(3704);
+  const lite = festiveFigure("starlight-rowan-v4");
+  expect(lite.children.map((child) => child.name)).toEqual(original.children.map((child) => child.name));
+  expect(triangles(lite)).toBe(3320);
+  animateFigure(lite, 1, 38);
+  expect(triangles(lite)).toBe(2296);
 });
 
 it("adds only Rowan to an existing v0.5.28 village and preserves earlier deletions", () => {

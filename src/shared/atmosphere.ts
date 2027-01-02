@@ -128,8 +128,9 @@ export function blendedCover(state: AtmosphereState): number {
   return from + (to - from) * state.blend;
 }
 
-export function stepAtmosphere(state: AtmosphereState, dt: number, random = Math.random): AtmosphereState {
-  const next = { ...state, timeOfDay: advanceTime(state.timeOfDay, dt) };
+export function stepAtmosphere(state: AtmosphereState, dt: number, random = Math.random, out?:AtmosphereState): AtmosphereState {
+  const next = out===state ? state : {...state};
+  next.timeOfDay=advanceTime(state.timeOfDay,dt);
   if (next.blend < 1) {
     next.blend = Math.min(1, next.blend + dt / Math.max(45, next.blendSeconds));
     if (next.blend >= 1) next.weather = next.targetWeather;
@@ -179,8 +180,12 @@ function buildAtmosphereSnapshot(state: AtmosphereState, date: Date) {
     moonWaxing: frame.moon.waxing,
     starVisibility: starVisibility(quantizeHour(state.timeOfDay), cover, date),
     cloudCover: cover,
+    daylight: light.day,
+    environment: light.environment,
     ambient: light.ambient,
     exposure: light.exposure,
+    sunlight: light.sunlight,
+    moonlight: light.moonlight,
     directional: light.directional,
     daySeconds: DAY_SECONDS,
     observer: "London, Ontario",

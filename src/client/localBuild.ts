@@ -1,4 +1,5 @@
-import { paintAt, sculptAt } from "../shared/terrain.ts";
+import {defaultPhysics} from "../shared/physics.ts";
+import { carveRadius, paintAt, sculptAt } from "../shared/terrain.ts";
 import { PAINT_INDEX, type BiomeRules, type PaintKind, type TerrainChunkDelta, type Vec3, type WaterSource, type WorldObject, type WorldState } from "../shared/schema.ts";
 import { chunkKey } from "../shared/terrain.ts";
 
@@ -19,6 +20,30 @@ export class LocalBuild {
   private objects: WorldObject[] = [];
   private removed = new Set<string>();
   private water: WaterSource[] = [];
+
+  adopt(saved: WorldState, shared: WorldState) {
+    this.terrain.clear();
+    this.objects = [];
+    this.removed.clear();
+    this.water = [];
+    const sharedChunks = new Map(shared.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, chunk]));
+    for (const chunk of saved.terrainChunks) {
+      const prior = sharedChunks.get(`${chunk.chunkX},${chunk.chunkZ}`);
+      if (prior && JSON.stringify(prior.heights) === JSON.stringify(chunk.heights) && JSON.stringify(prior.paint) === JSON.stringify(chunk.paint)) continue;
+      this.terrain.set(`${chunk.chunkX},${chunk.chunkZ}`, {
+        chunkX: chunk.chunkX,
+        chunkZ: chunk.chunkZ,
+        heights: chunk.heights ? [...chunk.heights] : null,
+        paint: chunk.paint ? [...chunk.paint] : null,
+      });
+    }
+    const savedIds = new Set(saved.objects.map((object) => object.id));
+    for (const object of shared.objects) if (!savedIds.has(object.id)) this.removed.add(object.id);
+    const sharedIds = new Set(shared.objects.map((object) => object.id));
+    for (const object of saved.objects) if (!sharedIds.has(object.id)) this.objects.push(structuredClone(object));
+    const sharedWater = new Set(shared.waterSources.map((source) => source.id));
+    for (const source of saved.waterSources) if (!sharedWater.has(source.id)) this.water.push({ ...source });
+  }
 
   merge(world: WorldState): WorldState {
     const chunks = new Map(world.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, {
@@ -45,7 +70,7 @@ export class LocalBuild {
     };
   }
 
-  sculpt(world: WorldState, x: number, z: number, mode: "raise" | "lower" | "smooth", rules: BiomeRules, amount = 1.3) {
+  sculpt(world: WorldState, x: number, z: number, mode: "raise" | "lower" | "smooth", rules: BiomeRules, amount = 1.3, radius = 6) {
     const deltas = new Map(world.terrainChunks.map((chunk) => [`${chunk.chunkX},${chunk.chunkZ}`, {
       chunkX: chunk.chunkX,
       chunkZ: chunk.chunkZ,
@@ -53,11 +78,11 @@ export class LocalBuild {
       paint: chunk.paint ? [...chunk.paint] : null,
     }]));
     for (const [key, delta] of this.terrain) deltas.set(key, delta);
-    sculptAt(deltas, x, z, 6, amount, mode, rules);
+    sculptAt(deltas, x, z, radius, amount, mode, rules);
     this.terrain = deltas;
   }
 
-  carve(world: WorldState, hit: Vec3, _direction: Vec3, amount: number, fill: boolean) {
+  carve(world: WorldState, hit: Vec3, _direction: Vec3, amount: number, fill: boolean, precision=1) {
     const deltas = new Map(world.terrainChunks.map((chunk) => [chunkKey(chunk.chunkX, chunk.chunkZ), {
       chunkX: chunk.chunkX,
       chunkZ: chunk.chunkZ,
@@ -65,7 +90,7 @@ export class LocalBuild {
       paint: chunk.paint ? [...chunk.paint] : null,
     }]));
     for (const [key, delta] of this.terrain) deltas.set(key, delta);
-    sculptAt(deltas, hit.x, hit.z, 6, amount, fill ? "raise" : "lower", world.biomeRules);
+    sculptAt(deltas, hit.x, hit.z, carveRadius(precision), amount, fill ? "raise" : "lower", world.biomeRules);
     this.terrain = deltas;
   }
 
@@ -108,7 +133,7 @@ export function localObject(templateId: string, name: string, position: Vec3): W
     position,
     rotation: { x: 0, y: 0, z: 0, w: 1 },
     scale: { x: 1, y: 1, z: 1 },
-    props: {},
+    props: {...defaultPhysics(templateId,name)},
     createdAt: now,
     updatedAt: now,
   };

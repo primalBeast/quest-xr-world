@@ -11,6 +11,8 @@ Also update:
 - `src/shared/version.ts` `APP_VERSION`
 - the in-app version badge (reads `/api/version`)
 
+`src/shared/version.ts` is the source of truth. `npm run build` runs `scripts/sync-version.mjs`, which copies `APP_VERSION` into `package.json`, `package-lock.json`, the HTML version badge, `README.md`, `APP_SPEC.md`, and `public/manifest.webmanifest`. Do not leave those files on an older version.
+
 Do not ship a change without a new semver and a matching `RELEASE_NOTES.md` section.
 
 ## Documentation rule (mandatory)

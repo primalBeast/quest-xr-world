@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { APP_VERSION } from "../shared/version.ts";
-import { ensureRuntime, handleAppRequest, attachSockets } from "./runtime.ts";
+import { ensureRuntime, handleAppRequest, attachSockets, activateIslandWorld } from "./runtime.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -15,6 +15,7 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".mp3": "audio/mpeg",
   ".woff2": "font/woff2",
 };
@@ -73,7 +74,9 @@ async function main(): Promise<void> {
   const { WebSocketServer } = await import("ws");
   attachSockets(server, WebSocketServer);
   server.listen(PORT, HOST, () => {
-    console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${PORT}`);
+    const address = server.address();
+    console.log(`Quest 3 XR World ${APP_VERSION} listening on http://${HOST}:${address && typeof address === "object" ? address.port : PORT}`);
+    void activateIslandWorld().catch((error) => console.warn("Middle-earth startup failed", error));
   });
 }
 

@@ -3,6 +3,7 @@ import * as T from "three";
 import { greyAlien,runGrey,restGrey } from "../src/client/greyAlien.ts";
 import { SpatialAudio } from "../src/client/audio.ts";
 import { TorchModel } from "../src/client/torch.ts";
+import { sampleHeight } from "../src/shared/terrain.ts";
 import { openWorld } from "../src/server/world.ts";
 import { openSqlite } from "../src/server/sqlite.ts";
 import {collectObstacles,dropAlienBody,overlapsObstacle} from "../src/shared/alienAvoidance.ts";
@@ -108,7 +109,7 @@ it("burns every material after contact and cancels pending damage on repair",()=
     for (const id of ids) {
       const hit=world.applyForce(id,{kind:"torch",force:24,point:{x:2,y:4,z:3}});
       expect(hit.body.burning).toBe(true);
-      expect(hit.body.hp).toBeCloseTo(hit.body.maxHp*.75);
+      expect(hit.body.hp).toBe(Math.max(1,hit.body.maxHp-1));
       expect(world.applyForce(id,{kind:"burnout",force:20}).destroyed).toBe(false);
     }
     clock.mockReturnValue(14001);
@@ -146,23 +147,60 @@ it("keeps a visitor's torch damage local through reload and burnout",async()=>{
   } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); db.close(); }
 });
 
-it("crosses all four sides of the seeded village without clipping or bouncing",()=>{
+function seeded(seed:number){
+  return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+}
+
+it.each([
+  [runnerId,6,166.4],
+  ["copy",6,166.4],
+  ["mountain",0,0],
+  ["cafe",112,138],
+] as const)("lets %s explore dry terrain without clipping or bouncing",(id,x,z)=>{
   const db=openSqlite(":memory:");
   try {
-    const objects=openWorld(db).getState().objects;
-    const runner=objects.find(o=>o.id===runnerId)!;
-    const obstacles=collectObstacles(objects.filter(o=>o!==runner));
-    const sides=new Set<string>();
-    let collisions=0;
+    const {objects,biomeRules}=openWorld(db).getState();
+    const terrain=new Map();
+    const height=(x:number,z:number)=>sampleHeight(x,z,biomeRules,terrain)-biomeRules.waterLevel;
+    const runner={id,position:{x,y:height(x,z)+biomeRules.waterLevel,z}};
+    const obstacles=collectObstacles(objects.filter(o=>o.id!==runnerId));
+    const sides=new Set<string>(),visited=new Set<string>();
+    const random=seeded(1);
+    let collisions=0,furthest=0,lowest=Infinity;
     for(let frame=0;frame<3600;frame++){
-      const body=patrolAlien(runner,1/60,obstacles);
+      const body=patrolAlien(runner,1/60,obstacles,height,random);
       if(body.bounce || overlapsObstacle(body.x,body.z,obstacles))collisions++;
+      lowest=Math.min(lowest,height(body.x,body.z));
+      furthest=Math.max(furthest,Math.hypot(body.x-x,body.z-z));
+      visited.add(Math.round(body.x/5)+","+Math.round(body.z/5));
       if(body.x<-5)sides.add("west");
       if(body.x>17)sides.add("east");
       if(body.z<147)sides.add("north");
       if(body.z>166)sides.add("south");
     }
     expect(collisions).toBe(0);
-    expect(sides.size).toBe(4);
-  } finally {dropAlienBody(runnerId);db.close();}
+    expect(lowest).toBeGreaterThan(0);
+    expect(furthest).toBeGreaterThan(20);
+    expect(visited.size).toBeGreaterThan(15);
+    if(id===runnerId)expect(sides.size).toBe(4);
+    expect(runner.position).toMatchObject({x,z});
+  } finally {dropAlienBody(id);db.close();}
+});
+
+it("varies the route from the same placement without crossing a channel",()=>{
+  const runner={id:"channel",position:{x:0,y:2,z:0}};
+  const height=(x:number,z:number)=>x>4 && x<6 || Math.hypot(x,z)>20 ? -1 : 2;
+  function trace(seed:number){
+    const random=seeded(seed),points=[];
+    let furthestX=-Infinity;
+    for(let i=0;i<1200;i++){
+      const body=patrolAlien(runner,1/30,[],height,random);
+      furthestX=Math.max(furthestX,body.x);
+      if(i%90===0)points.push([body.x,body.z]);
+    }
+    dropAlienBody(runner.id);
+    expect(furthestX).toBeLessThanOrEqual(4);
+    return points;
+  }
+  expect(trace(1)).not.toEqual(trace(54321));
 });

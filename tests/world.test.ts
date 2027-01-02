@@ -330,6 +330,29 @@ describe("save and load", () => {
     expect(restored.objects.some((object) => object.id === crate.id && object.position.x === 8)).toBe(true);
   });
 
+  it("restores the Christmas tree and terrain after Slot 1 is loaded", () => {
+    const { world } = tempWorld();
+    const tree = world.objects.get("xmas-tree");
+    expect(tree).toBeTruthy();
+    expect(tree?.props.destroyed).not.toBe(true);
+    const crate = world.addObject({ templateId: "crate", name: "Slot Crate", position: { x: 2, y: 4, z: 8 } });
+    world.sculptTerrain(4, 10, 4, 1.2, "raise");
+    const savedTerrain = world.getState().terrainChunks.map((chunk) => ({ ...chunk, heights: chunk.heights ? [...chunk.heights] : null }));
+    const saved = world.createSnapshot("Slot 1");
+    world.applyForce("xmas-tree", { kind: "blast", force: 400 });
+    world.deleteObject(crate.id);
+    world.addObject({ templateId: "crate", name: "Later Crate", position: { x: 9, y: 4, z: 12 } });
+    world.sculptTerrain(4, 10, 4, 1.2, "lower");
+    expect(world.objects.get("xmas-tree")?.props.destroyed).toBe(true);
+    const restored = world.restoreSnapshot(saved.id);
+    const back = restored.objects.find((object) => object.id === "xmas-tree");
+    expect(back?.props.destroyed).not.toBe(true);
+    expect(Number(back?.props.hp ?? 1)).toBeGreaterThan(0);
+    expect(restored.objects.some((object) => object.id === crate.id)).toBe(true);
+    expect(restored.objects.some((object) => object.name === "Later Crate")).toBe(false);
+    expect(restored.terrainChunks).toEqual(savedTerrain);
+  });
+
   it("replaces a named save slot and lists newest saves first", () => {
     const { world } = tempWorld();
     world.createSnapshot("Slot 1");

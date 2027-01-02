@@ -1,5 +1,6 @@
 import type { Vec3 } from "./schema.ts";
-import { alienPose, ensureAlienBody, overlapsObstacle, stepAlien, type Obstacle } from "./alienAvoidance.ts";
+import { CHRISTMAS_ISLAND } from "./terrain.ts";
+import { PASSAGE_MARGIN, alienPose, ensureAlienBody, overlapsObstacle, stepAlien, type AlienBody, type Obstacle } from "./alienAvoidance.ts";
 
 export const runnerId="xmas-grey";
 export const home={x:6,z:166.4};
@@ -47,22 +48,6 @@ export function alienRuns(object:{id:string;templateId?:string;position:Vec3}) {
   return object.templateId==="village-grey";
 }
 
-export function alienPhase(id:string) {
-  let hash=0;
-  for (let i=0;i<id.length;i++) hash=(hash*33+id.charCodeAt(i))>>>0;
-  return (hash%1000)/1000*18;
-}
-
-export function alienAt(object:{id:string;templateId?:string;position:Vec3},seconds:number) {
-  if (object.id===runnerId) return runnerAt(seconds);
-  const phase=alienPhase(object.id);
-  const angle=seconds*0.55+phase;
-  return {
-    x:object.position.x+Math.cos(angle)*3.4,
-    z:object.position.z+Math.sin(angle)*3.4,
-  };
-}
-
 export function livePosition(object:{id:string;templateId?:string;position:Vec3},ground:(x:number,z:number)=>number) {
   if (!alienRuns(object)) return object.position;
   const pose=alienPose(object.id);
@@ -70,32 +55,112 @@ export function livePosition(object:{id:string;templateId?:string;position:Vec3}
   return {...p,y:ground(p.x,p.z)};
 }
 
-// Advance the patrol only after reaching a waypoint. A runner detouring around
-// a house should never chase a clock-driven target through the next wall.
-export function patrolAlien(object:{id:string;templateId?:string;position:Vec3},dt:number,obstacles:Obstacle[]){
+type Elevation = (x:number,z:number)=>number; // metres above the local waterline
+const shore=.32;
+
+function onChristmasIsland(x:number,z:number){
+  return Math.hypot(x-CHRISTMAS_ISLAND.x,z-CHRISTMAS_ISLAND.z)<CHRISTMAS_ISLAND.radius+2;
+}
+
+// Uniform samples over the island disk, so the interior is as likely as the rim.
+function islandRoam(body:AlienBody,obstacles:Obstacle[],height:Elevation,random:()=>number){
+  for(let i=0;i<28;i++){
+    const radius=Math.sqrt(random())*(CHRISTMAS_ISLAND.radius-4);
+    const angle=random()*Math.PI*2;
+    const x=CHRISTMAS_ISLAND.x+Math.cos(angle)*radius;
+    const z=CHRISTMAS_ISLAND.z+Math.sin(angle)*radius;
+    if(height(x,z)<shore)continue;
+    if(overlapsObstacle(x,z,obstacles,body.id,PASSAGE_MARGIN))continue;
+    return {x,z};
+  }
+  return undefined;
+}
+
+// Prefer a sustained forward run with an occasional broader turn. Score
+// destinations only when starting a leg, never roll a new heading per frame.
+function destination(body:AlienBody,obstacles:Obstacle[],height:Elevation,random:()=>number){
+  const memory=body.exploration!;
+  let best, bestScore=-Infinity;
+  const bend=(random()-.5)*1.9;
+  const initial=height(body.x,body.z);
+  const escaping=body.stuck>.45 || memory.elapsed>7;
+  const roam=memory.roam;
+  const before=roam?Math.hypot(roam.x-body.x,roam.z-body.z):0;
+  for(let i=0;i<16;i++){
+    const offset=(i%2===0?1:-1)*Math.ceil(i/2)*Math.PI/8;
+    const angle=body.heading+bend+offset;
+    const distance=i<12?5+random()*4:2+random()*2;
+    const dx=Math.sin(angle),dz=Math.cos(angle);
+    const x=body.x+distance*dx,z=body.z+distance*dz;
+    if(overlapsObstacle(x,z,obstacles,body.id,PASSAGE_MARGIN))continue;
+    // Check the whole leg, including narrow channels and steep banks.
+    let previous=initial,valid=true,climb=0;
+    const samples=Math.ceil(distance/.6);
+    for(let j=1;j<=samples;j++){
+      const t=distance*j/samples;
+      const h=height(body.x+t*dx,body.z+t*dz);
+      if(h<shore && h<=previous){valid=false;break;}
+      climb+=Math.abs(h-previous);
+      previous=h;
+    }
+    if(!valid)continue;
+    let novelty=9;
+    for(const p of memory.recent)novelty=Math.min(novelty,Math.hypot(x-p.x,z-p.z));
+    const toward=roam?before-Math.hypot(roam.x-x,roam.z-z):0;
+    const score=novelty*.22+Math.cos(offset)*(escaping?-.35:roam?.35:1.6)+random()*.7
+      +toward*.85-0.25*climb/distance;
+    if(score>bestScore){bestScore=score;best={x,z};}
+  }
+  return best;
+}
+
+export function patrolAlien(object:{id:string;templateId?:string;position:Vec3},dt:number,
+  obstacles:Obstacle[],height:Elevation=()=>5,random:()=>number=Math.random){
   const {x,z}=object.position;
   const village=object.id===runnerId;
   const body=ensureAlienBody(object.id,x,z,0,x,z);
-  if(body.patrolTime===undefined){
-    body.patrolTime=0;
+  if(!body.exploration){
+    body.exploration={recent:[],cruise:0,elapsed:0,stride:0};
     body.pause=village?0:1.4;
+    body.heading=random()*Math.PI*2;
   }
   if(body.pause>0){
     body.pause=Math.max(0,body.pause-dt);
     return body;
   }
-  let goal=body.goal;
-  if(!goal || Math.hypot(goal.x-body.x,goal.z-body.z)<.55 || body.stuck>.45){
-    // A waypoint can be inside a stall or a newly built wall. Skip it
-    // instead of running around to the far side and immediately turning back.
-    for(let i=0;i<7;i++){
-      body.patrolTime+=village?1.28:1.72;
-      goal=alienAt(object,body.patrolTime);
-      if(!overlapsObstacle(goal.x,goal.z,obstacles,body.id,.28))break;
+  const memory=body.exploration;
+  memory.elapsed+=dt;
+  if(onChristmasIsland(body.x,body.z)){
+    const roam=memory.roam;
+    if(!roam || Math.hypot(roam.x-body.x,roam.z-body.z)<1.4 || body.stuck>.45 || memory.elapsed>9){
+      memory.roam=islandRoam(body,obstacles,height,random);
     }
-    if(!goal)return body;
+  }else memory.roam=undefined;
+  let goal=body.goal;
+  if(!goal || Math.hypot(goal.x-body.x,goal.z-body.z)<.55 || body.stuck>.45 || memory.elapsed>7){
+    goal=destination(body,obstacles,height,random);
+    if(!goal){
+      body.pause=.4;
+      body.speed=0;
+      return body;
+    }
     if(!body.goal)body.heading=Math.atan2(goal.x-body.x,goal.z-body.z);
+    memory.recent.push({x:body.x,z:body.z});
+    if(memory.recent.length>10)memory.recent.shift();
+    memory.elapsed=0;
+    memory.cruise=(village?3.15:2.55)*(.89+random()*.22);
     body.stuck=0;
   }
-  return stepAlien(body,dt,body.heading,village?3.15:1.87,obstacles,goal);
+  // A route around a building can diverge from the tested leg. Check the
+  // actual step against raw terrain before committing it.
+  const ox=body.x,oz=body.z;
+  const level=height(ox,oz);
+  const ahead=height(ox+Math.sin(body.heading)*.6,oz+Math.cos(body.heading)*.6);
+  const pace=memory.cruise/Math.hypot(1,(ahead-level)/.6);
+  stepAlien(body,dt,body.heading,pace,obstacles,goal,(nx,nz)=>{
+    const h=height(nx,nz);
+    return h>=shore || (level<shore && h>level);
+  });
+  memory.stride+=Math.hypot(body.x-ox,body.z-oz)/3.15;
+  return body;
 }

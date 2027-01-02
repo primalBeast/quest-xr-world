@@ -12,7 +12,7 @@ it("applies distance falloff in one undoable blast and bounds vegetation damage"
   const world=openWorld(db);
   const point={x:300,y:2,z:300};
   const place=(dx:number)=>world.addObject({templateId:"granite-rock",position:{...point,x:300+dx}});
-  const near=place(1),edge=place(6),outside=place(7.1);
+  const near=place(1),edge=place(3.5),outside=place(4.1);
   const hp=edge.props.hp;
   const id="veg:rock:300.0,300.0";
   const revision=world.revision;
@@ -120,4 +120,19 @@ it("locates a cottage post after a two-hand rotation in three axes",()=>{
     world.applyForce(id,{point,kind:"blast",force:65});
     expect(world.objects.get(id)?.props.brokenPosts).toBe(4);
   } finally { db.close(); }
+});
+
+it("detonates on a moving shard before the object behind it and splits the debris once",()=>{
+  const scene=new T.Scene(),debris=collapseField(scene),origin={x:300,z:-60};
+  const piece=new T.Mesh(new T.BufferGeometry().setAttribute("position",
+    new T.Float32BufferAttribute([-1,0,-2,1,0,-2,0,3,-2],3)),new T.MeshBasicMaterial());
+  debris.drop(piece,0,origin);
+  const wall=new T.Mesh(new T.BoxGeometry(4,4,.02),new T.MeshBasicMaterial());
+  wall.position.z=-3;wall.userData.objectId="wall";wall.updateMatrixWorld();
+  const explode=vi.fn(async()=>{});
+  const sim=rockets({scene,debris,explode,effect:vi.fn(),getOrigin:()=>origin,groundY:()=>0} as unknown as XrContext);
+  sim.fire(new T.Vector3(0,1,0),new T.Vector3(0,0,-1));
+  sim.tick(.1,()=>[wall]);
+  expect(explode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({z:-62}),null);
+  expect(debris.targets).toHaveLength(2);
 });

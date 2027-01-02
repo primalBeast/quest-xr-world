@@ -1,8 +1,29 @@
+import { island, installIsland, islandFolder, loadIsland } from "../shared/heightmap.ts";
 import { destinations, type PortalGrip } from "../shared/portal.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ForceKind } from "../shared/physics.ts";
 import { APP_VERSION, SCHEMA_VERSION } from "../shared/version.ts";
+import { appCommit } from "./commit.ts";
+import {
+  acceptBugReport,
+  getStoredReport,
+  listBugReportSummaries,
+  bindBugAuth,
+  bugAuthFor,
+  noteLiveSession,
+  pendingBugRequest,
+  adoptPendingBug,
+  currentPendingBug,
+  finishPendingBug,
+  rememberReports,
+  reportsLoaded,
+  requestBugReport,
+} from "./bugReports.ts";
+import { BUG_REPORT_LIVE_MS } from "../shared/bugReport.ts";
+import type { BugReportInput, StoredBugReport } from "../shared/bugReport.ts";
 import { defaultCameraRig, type CameraRig, type Vec3 } from "../shared/schema.ts";
 import { openWorld, WorldEngine } from "./world.ts";
 import { WorldLibrary } from "./library.ts";
@@ -56,7 +77,10 @@ type ClientInfo = {
   forward: { x: number; z: number };
   worldId: string;
   mode: string;
+  clientId: string;
+  device: string;
   updatedAt: number;
+  authSessionId: string;
   socket: LiveSocket;
 };
 
@@ -68,6 +92,8 @@ type StoredPose = {
   yaw: number;
   fx: number;
   fz: number;
+  fy?: number;
+  pitch?: number;
   mode: string;
   updatedAt: number;
 };
@@ -77,6 +103,7 @@ type PresencePeer = {
   worldId: string;
   name: string;
   device: string;
+  deviceId: string;
   accent: string;
   x: number;
   y: number;
@@ -84,11 +111,13 @@ type PresencePeer = {
   yaw: number;
   fx: number;
   fz: number;
+  fy: number;
+  pitch: number;
   mode: string;
   updatedAt: number;
 };
 
-const PRESENCE_TTL_MS = 25_000;
+const PRESENCE_TTL_MS = 4_000;
 const localPresence = new Map<string, PresencePeer>();
 
 let storedPose: StoredPose | null = null;
@@ -117,7 +146,7 @@ async function loadStoredPose(): Promise<void> {
   const parsed = parseJson<StoredPose>(rows[0]?.payload);
   if (parsed && [parsed.x, parsed.y, parsed.z, parsed.yaw].every((value) => Number.isFinite(value))) {
     const stamped = rows[0]?.updated_at ? Date.parse(String(rows[0].updated_at)) : parsed.updatedAt;
-    storedPose = { ...parsed, worldId: POSE_KEY, updatedAt: Number.isFinite(stamped) ? stamped : parsed.updatedAt };
+    storedPose = { ...parsed, worldId: parsed.worldId && parsed.worldId !== POSE_KEY ? parsed.worldId : POSE_KEY, updatedAt: Number.isFinite(stamped) ? stamped : parsed.updatedAt };
   }
 }
 
@@ -129,14 +158,14 @@ function shouldKeepStoredPose(next: StoredPose): boolean {
 
 async function saveStoredPose(pose: StoredPose): Promise<void> {
   if (shouldKeepStoredPose(pose)) return;
-  storedPose = { ...pose, worldId: POSE_KEY };
+  storedPose = { ...pose, worldId: pose.worldId || POSE_KEY };
   if (!usingPostgres()) {
     worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("playerPose", JSON.stringify(storedPose));
     return;
   }
   await sql(
     "insert into player_pose(world_id, payload, updated_at) values ($1, $2, now()) on conflict (world_id) do update set payload = excluded.payload, updated_at = now()",
-    [POSE_KEY, JSON.stringify({ ...pose, worldId: POSE_KEY })],
+    [POSE_KEY, JSON.stringify(storedPose)],
   );
 }
 
@@ -163,6 +192,7 @@ async function ensurePresenceTable(): Promise<void> {
     world_id text not null,
     name text not null,
     device text not null,
+    device_id text not null default '',
     accent text not null,
     x double precision,
     y double precision,
@@ -170,16 +200,21 @@ async function ensurePresenceTable(): Promise<void> {
     yaw double precision,
     fx double precision,
     fz double precision,
+    fy double precision not null default 0,
+    pitch double precision not null default 0,
     mode text not null,
     updated_at bigint not null
   )`);
+  await sql(`alter table player_presence add column if not exists device_id text not null default ''`);
+  await sql(`alter table player_presence add column if not exists fy double precision not null default 0`);
+  await sql(`alter table player_presence add column if not exists pitch double precision not null default 0`);
 }
 
 function readLocalPresence(): void {
   const row = worldDb?.prepare("select value from world_meta where key = ?").get("playerPresence") as { value?: string } | undefined;
   const parsed = parseJson<PresencePeer[]>(row?.value);
   localPresence.clear();
-  for (const peer of parsed ?? []) localPresence.set(peer.clientId, peer);
+  for (const peer of parsed ?? []) localPresence.set(peer.clientId, { ...peer, deviceId: peer.deviceId ?? "" });
 }
 
 function writeLocalPresence(): void {
@@ -203,57 +238,251 @@ async function prunePresence(now = Date.now()): Promise<void> {
   writeLocalPresence();
 }
 
+function sameDevice(peer: PresencePeer, deviceId: string): boolean {
+  return Boolean(deviceId) && peer.deviceId === deviceId;
+}
+
 async function savePresence(peer: PresencePeer): Promise<void> {
   await prunePresence(peer.updatedAt);
+  if (peer.deviceId) {
+    const current = usingPostgres()
+      ? (await sql<PresencePeer & { client_id: string; device_id: string; updated_at: number; mode: string }>(
+        "select client_id, device_id, mode, updated_at from player_presence where device_id = $1",
+        [peer.deviceId],
+      )).map((row) => ({ clientId: row.client_id, deviceId: row.device_id, mode: row.mode, updatedAt: Number(row.updated_at) }))
+      : [...localPresence.values()].filter((item) => item.deviceId === peer.deviceId);
+    const liveVr = current.find((item) => item.mode === "vr" && peer.updatedAt - item.updatedAt < 2_000 && item.clientId !== peer.clientId);
+    if (liveVr && peer.mode !== "vr") return;
+  }
   if (usingPostgres()) {
+    if (peer.deviceId) await sql("delete from player_presence where device_id = $1 and client_id <> $2", [peer.deviceId, peer.clientId]);
     await sql(
-      `insert into player_presence(client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, mode, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      `insert into player_presence(client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        on conflict (client_id) do update set
-         world_id = excluded.world_id, name = excluded.name, device = excluded.device, accent = excluded.accent,
+         world_id = excluded.world_id, name = excluded.name, device = excluded.device, device_id = excluded.device_id, accent = excluded.accent,
          x = excluded.x, y = excluded.y, z = excluded.z, yaw = excluded.yaw, fx = excluded.fx, fz = excluded.fz,
-         mode = excluded.mode, updated_at = excluded.updated_at`,
-      [peer.clientId, peer.worldId, peer.name, peer.device, peer.accent, peer.x, peer.y, peer.z, peer.yaw, peer.fx, peer.fz, peer.mode, peer.updatedAt],
+         fy = excluded.fy, pitch = excluded.pitch, mode = excluded.mode, updated_at = excluded.updated_at`,
+      [peer.clientId, peer.worldId, peer.name, peer.device, peer.deviceId, peer.accent, peer.x, peer.y, peer.z, peer.yaw, peer.fx, peer.fz, peer.fy, peer.pitch, peer.mode, peer.updatedAt],
     );
     return;
+  }
+  if (peer.deviceId) {
+    for (const [id, item] of localPresence) {
+      if (item.deviceId === peer.deviceId && id !== peer.clientId) localPresence.delete(id);
+    }
   }
   localPresence.set(peer.clientId, peer);
   writeLocalPresence();
 }
 
-async function listPresence(clientId: string): Promise<PresencePeer[]> {
+async function listPresence(clientId: string, deviceId = ""): Promise<PresencePeer[]> {
   await prunePresence();
   const worldId = library.activeId || "active";
+  const own = (peer: PresencePeer) => peer.clientId === clientId || sameDevice(peer, deviceId);
   if (usingPostgres()) {
-    const rows = await sql<PresencePeer & { client_id: string; world_id: string; updated_at: number }>(
-      "select client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, mode, updated_at from player_presence where world_id = $1 and updated_at >= $2",
+    const rows = await sql<PresencePeer & { client_id: string; world_id: string; device_id: string; updated_at: number }>(
+      "select client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at from player_presence where world_id = $1 and updated_at >= $2",
       [worldId, Date.now() - PRESENCE_TTL_MS],
     );
     return rows
-      .filter((row) => row.client_id !== clientId)
-      .map((row) => ({
-        clientId: row.client_id,
-        worldId: row.world_id,
-        name: row.name,
-        device: row.device,
-        accent: row.accent,
-        x: Number(row.x),
-        y: Number(row.y),
-        z: Number(row.z),
-        yaw: Number(row.yaw),
-        fx: Number(row.fx),
-        fz: Number(row.fz),
-        mode: row.mode,
-        updatedAt: Number(row.updated_at),
-      }));
+      .map((row) => presenceFromRow(row))
+      .filter((peer) => !own(peer));
   }
-  return [...localPresence.values()].filter((peer) => peer.clientId !== clientId && peer.worldId === worldId);
+  return [...localPresence.values()].filter((peer) => !own(peer) && peer.worldId === worldId);
+}
+
+function presenceFromRow(row: PresencePeer & { client_id?: string; world_id?: string; device_id?: string; updated_at?: number }): PresencePeer {
+  return {
+    clientId: String(row.clientId ?? row.client_id ?? ""),
+    worldId: String(row.worldId ?? row.world_id ?? ""),
+    name: row.name,
+    device: row.device,
+    deviceId: String(row.deviceId ?? row.device_id ?? ""),
+    accent: row.accent,
+    x: Number(row.x),
+    y: Number(row.y),
+    z: Number(row.z),
+    yaw: Number(row.yaw),
+    fx: Number(row.fx),
+    fz: Number(row.fz),
+    fy: Number(row.fy ?? 0),
+    pitch: Number(row.pitch ?? 0),
+    mode: row.mode,
+    updatedAt: Number(row.updatedAt ?? row.updated_at ?? 0),
+  };
+}
+
+async function listWatchPlayers(): Promise<PresencePeer[]> {
+  await prunePresence();
+  const worldId = library.activeId || "active";
+  if (usingPostgres()) {
+    await ensurePresenceTable();
+    const rows = await sql<PresencePeer & { client_id: string; world_id: string; device_id: string; updated_at: number }>(
+      "select client_id, world_id, name, device, device_id, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at from player_presence where updated_at >= $1 and mode = $2",
+      [Date.now() - PRESENCE_TTL_MS, "vr"],
+    );
+    return rows.map((row) => presenceFromRow(row)).filter((peer) => !peer.worldId || peer.worldId === worldId || peer.worldId === "active");
+  }
+  return [...localPresence.values()]
+    .filter((peer) => peer.mode === "vr" && (!peer.worldId || peer.worldId === worldId || peer.worldId === "active"))
+    .map((peer) => ({ ...peer, fy: peer.fy ?? 0, pitch: peer.pitch ?? 0 }));
+}
+
+async function refreshLiveSessionsFromPresence(): Promise<void> {
+  await prunePresence();
+  const peers = usingPostgres()
+    ? await sql<PresencePeer>("select client_id, world_id, name, device, accent, x, y, z, yaw, fx, fz, fy, pitch, mode, updated_at from player_presence where updated_at >= $1", [Date.now() - PRESENCE_TTL_MS])
+    : [...localPresence.values()];
+  for (const peer of peers) {
+    const clientId = "clientId" in peer ? String(peer.clientId) : String((peer as PresencePeer & { client_id?: string }).client_id ?? "");
+    if (!clientId) continue;
+    noteLiveSession({
+      sessionId: clientId,
+      clientId,
+      device: peer.device,
+      mode: peer.mode,
+      worldId: peer.worldId,
+      updatedAt: Number(peer.updatedAt),
+    });
+  }
+  if (storedPose && Date.now() - storedPose.updatedAt < POSE_LIVE_MS) {
+    noteLiveSession({
+      sessionId: "live-pose",
+      clientId: "live-pose",
+      device: storedPose.mode === "vr" ? "Quest 3" : "Desktop",
+      mode: storedPose.mode,
+      worldId: storedPose.worldId,
+      updatedAt: storedPose.updatedAt,
+    });
+  }
+}
+
+type SharedPending = { requestId: string; sessionId: string; authSessionId: string; description: string };
+
+async function saveSharedPending(request: SharedPending): Promise<void> {
+  const payload = JSON.stringify(request);
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    await sql("insert into bug_channel(id, payload, updated_at) values ('pending', $1, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()", [payload]);
+    return;
+  }
+  worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("bugPending", payload);
+}
+
+async function loadSharedPending(sessionId: string): Promise<{ requestId: string; description: string; sessionId: string; authSessionId: string } | null> {
+  let parsed: SharedPending | null = null;
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    const rows = await sql<{ payload: string }>("select payload from bug_channel where id = 'pending'");
+    parsed = parseJson<SharedPending>(rows[0]?.payload);
+  } else {
+    const row = worldDb?.prepare("select value from world_meta where key = ?").get("bugPending") as { value?: string } | undefined;
+    parsed = parseJson<SharedPending>(row?.value);
+  }
+  if (!parsed?.requestId || !parsed.authSessionId) return null;
+  if (!sessionId || parsed.authSessionId !== sessionId) return null;
+  return parsed;
+}
+
+function publicPendingBug(pending: { requestId: string; description: string } | null) {
+  return pending ? { requestId: pending.requestId, description: pending.description } : null;
+}
+
+async function saveBugAuth(clientId: string, authSessionId: string): Promise<void> {
+  const payload = JSON.stringify({ clientId, authSessionId, updatedAt: Date.now() });
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    await sql("insert into bug_channel(id, payload, updated_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()", [`auth:${clientId}`, payload]);
+    return;
+  }
+  worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run(`bugAuth:${clientId}`, payload);
+}
+
+async function loadBugAuth(): Promise<void> {
+  const rows: Array<{ payload: string }> = [];
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    rows.push(...await sql<{ payload: string }>("select payload from bug_channel where id like 'auth:%'"));
+  } else {
+    rows.push(...((worldDb?.prepare("select value as payload from world_meta where key like 'bugAuth:%'").all() ?? []) as Array<{ payload: string }>));
+  }
+  for (const row of rows) {
+    const parsed = parseJson<{ clientId?: string; authSessionId?: string; updatedAt?: number }>(row.payload);
+    if (!parsed?.clientId || !parsed.authSessionId) continue;
+    if (parsed.updatedAt && Date.now() - parsed.updatedAt >= BUG_REPORT_LIVE_MS) continue;
+    bindBugAuth(parsed.clientId, parsed.authSessionId);
+  }
+}
+
+async function clearSharedPending(): Promise<void> {
+  if (usingPostgres()) {
+    await sql("delete from bug_channel where id = 'pending'");
+    return;
+  }
+  worldDb?.prepare("delete from world_meta where key = ?").run("bugPending");
+}
+
+async function saveSharedResponse(requestId: string, report: StoredBugReport): Promise<void> {
+  const payload = JSON.stringify({ requestId, report });
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_channel (id text primary key, payload text not null, updated_at timestamptz not null default now())`);
+    await sql("insert into bug_channel(id, payload, updated_at) values ('response', $1, now()) on conflict (id) do update set payload = excluded.payload, updated_at = now()", [payload]);
+    return;
+  }
+  worldDb?.prepare("insert into world_meta(key, value) values(?, ?) on conflict(key) do update set value = excluded.value").run("bugResponse", payload);
+}
+
+async function loadSharedResponse(): Promise<StoredBugReport | null> {
+  let parsed: { requestId?: string; report?: StoredBugReport } | null = null;
+  if (usingPostgres()) {
+    const rows = await sql<{ payload: string }>("select payload from bug_channel where id = 'response'").catch(() => []);
+    parsed = parseJson(rows[0]?.payload);
+  } else {
+    const row = worldDb?.prepare("select value from world_meta where key = ?").get("bugResponse") as { value?: string } | undefined;
+    parsed = parseJson(row?.value);
+  }
+  const pending = currentPendingBug();
+  if (!parsed?.report || !pending || parsed.requestId !== pending.requestId) return null;
+  return parsed.report;
+}
+
+async function loadBugReports(): Promise<void> {
+  if (reportsLoaded()) return;
+  await ensureStore();
+  const saved: StoredBugReport[] = [];
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_reports (id text primary key, payload text not null, created_at timestamptz not null default now())`);
+    const rows = await sql<{ payload: string }>("select payload from bug_reports order by created_at desc limit 40");
+    for (const row of rows) {
+      try { saved.push(JSON.parse(row.payload) as StoredBugReport); } catch { /* skip a damaged row */ }
+    }
+  } else {
+    worldDb?.prepare("create table if not exists bug_reports (id text primary key, payload text not null, created_at text not null)").run();
+    const rows = (worldDb?.prepare("select payload from bug_reports order by created_at desc limit 40").all() ?? []) as Array<{ payload: string }>;
+    for (const row of rows) {
+      try { saved.push(JSON.parse(row.payload) as StoredBugReport); } catch { /* skip a damaged row */ }
+    }
+  }
+  rememberReports(saved);
+}
+
+async function saveBugReport(report: StoredBugReport): Promise<void> {
+  const payload = JSON.stringify(report);
+  if (usingPostgres()) {
+    await sql(`create table if not exists bug_reports (id text primary key, payload text not null, created_at timestamptz not null default now())`);
+    await sql("insert into bug_reports(id, payload, created_at) values ($1, $2, now()) on conflict (id) do update set payload = excluded.payload", [report.id, payload]);
+    await sql("delete from bug_reports where id not in (select id from bug_reports order by created_at desc limit 40)");
+    return;
+  }
+  worldDb?.prepare("create table if not exists bug_reports (id text primary key, payload text not null, created_at text not null)").run();
+  worldDb?.prepare("insert into bug_reports(id, payload, created_at) values (?, ?, ?) on conflict(id) do update set payload = excluded.payload").run(report.id, payload, report.timestamp);
+  worldDb?.prepare("delete from bug_reports where id not in (select id from bug_reports order by created_at desc limit 40)").run();
 }
 
 function latestPose() {
   let best: ClientInfo | null = null;
   for (const client of clients.values()) {
-    if (client.worldId && client.worldId !== library.activeId) continue;
     if (!best || client.updatedAt > best.updatedAt) best = client;
   }
   if (best && (!storedPose || best.updatedAt >= storedPose.updatedAt)) return best;
@@ -262,6 +491,7 @@ function latestPose() {
     position: { x: storedPose.x, y: storedPose.y, z: storedPose.z },
     yaw: storedPose.yaw,
     forward: { x: storedPose.fx, z: storedPose.fz },
+    worldId: storedPose.worldId,
     updatedAt: storedPose.updatedAt,
   };
 }
@@ -288,8 +518,76 @@ async function openStore(): Promise<WorldStore> {
   return openSqlite(process.env.WORLD_SQLITE_PATH ?? "data/world.sqlite");
 }
 
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
+let islandLoad: Promise<void> | null = null;
+
+async function readIslandFile(name: string): Promise<Uint8Array> {
+  const roots = [process.cwd(), appRoot];
+  const folders = [
+    "public" + islandFolder,
+    "dist" + islandFolder,
+    "public/__cursor/assets/worlds/middle-earth/",
+    "dist/__cursor/assets/worlds/middle-earth/",
+  ];
+  for (const root of roots) {
+    for (const folder of folders) {
+      try { return await readFile(join(root, folder, name)); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
+  const port = process.env.PORT ?? "3000";
+  const urls = [
+    `http://127.0.0.1:${port}${islandFolder}${name}`,
+    `http://127.0.0.1:${port}/__cursor/assets/worlds/middle-earth/${name}`,
+    `https://quest-xr-world.apps.grok.bot${islandFolder}${name}`,
+    `https://quest-xr-world.apps.grok.bot/__cursor/assets/worlds/middle-earth/${name}`,
+  ];
+  let last: unknown;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        last = new Error(`${name} ${response.status}`);
+        continue;
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw last ?? Object.assign(new Error(name), { code: "ENOENT" });
+}
+
+async function ensureIsland(): Promise<void> {
+  if (island) return;
+  islandLoad ??= loadIsland(readIslandFile).then((data) => { installIsland(data); }).catch((error) => {
+    islandLoad = null;
+    throw error;
+  });
+  await islandLoad;
+}
+
+export async function activateIslandWorld(): Promise<void> {
+  await ensureRuntime();
+  try { await ensureIsland(); }
+  catch (error) {
+    console.warn("Middle-earth unavailable", error);
+    return;
+  }
+  if (!library) return;
+  const migrated=library.openDefaultWorld();
+  if (library.activeId) library.saveActive();
+  if (migrated) await persistPostgres();
+}
+
 async function bootStore(): Promise<void> {
   if (world && library) return;
+  try { await ensureIsland(); }
+  catch (error) {
+    console.warn("Middle-earth unavailable", error);
+  }
   const db = await openStore();
   worldDb = db;
   world = openWorld(db);
@@ -373,6 +671,7 @@ async function hydrateFromPostgres(): Promise<void> {
   const imported = parseJson<Parameters<WorldLibrary["importCatalog"]>[0]>(catalog[0]?.payload);
   let upgradedIsland = false;
   let restored = false;
+  const beforeActive = library.activeId;
   if (imported?.worlds?.length) {
     try {
       upgradedIsland = library.importCatalog(imported);
@@ -407,6 +706,7 @@ async function hydrateFromPostgres(): Promise<void> {
   try {
     world.ensureIslandPreset();
     world.repairStarterIsland();
+    upgradedIsland=library.openDefaultWorld() || upgradedIsland;
     if (library.activeId) library.saveActive();
   } catch (error) {
     console.error("[hydrate] island repair failed", error);
@@ -416,7 +716,7 @@ async function hydrateFromPostgres(): Promise<void> {
   } catch (error) {
     console.error("[hydrate] controller config load failed", error);
   }
-  if (!main || upgradedIsland) await persistPostgres();
+  if (!main || upgradedIsland || library.activeId !== beforeActive) await persistPostgres();
   lastBlobStamp = await blobStamp();
   lastHydrateAt = Date.now();
 }
@@ -551,14 +851,15 @@ async function persistOrThrow(): Promise<void> {
 }
 
 async function requestClientCapture(camera: unknown): Promise<string | undefined> {
-  const client = [...clients.values()].find((item) => item.role !== "visitor");
+  const connected = [...clients.values()].filter((item) => item.socket.readyState === 1);
+  const client = connected.find((item) => item.mode === "vr") ?? connected.find((item) => item.role !== "visitor") ?? connected[0];
   if (!client) return undefined;
   const requestId = `cap_${Date.now()}`;
   return await new Promise((resolve) => {
     const timer = setTimeout(() => {
       world.pendingCaptures.delete(requestId);
       resolve(undefined);
-    }, 2500);
+    }, 8000);
     world.pendingCaptures.set(requestId, (value) => {
       clearTimeout(timer);
       resolve(value.imageDataUrl);
@@ -623,16 +924,17 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
       const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
       await refreshWorldIfStale();
       await loadStoredPose();
+      await loadBugReports();
       if (!library.activeId) library.migrate();
       result = await callTool(world, name, args, {
-        teleport: (position) => broadcast({ type: "teleport", position }),
+        teleport: (position) => broadcast({ type: "teleport", position, yaw: position.yaw }),
         capture: requestClientCapture,
         library,
         getPose: () => {
           const pose = latestPose();
           if (!pose) return null;
           return {
-            worldId: library.activeId,
+            worldId: ("worldId" in pose && pose.worldId && pose.worldId !== POSE_KEY ? pose.worldId : library.activeId),
             x: pose.position.x,
             y: pose.position.y,
             z: pose.position.z,
@@ -640,6 +942,8 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
             fx: pose.forward.x,
             fz: pose.forward.z,
             connected: Date.now() - pose.updatedAt < POSE_LIVE_MS,
+            lastUpdated: new Date(pose.updatedAt).toISOString(),
+            ageMs: Math.max(0, Date.now() - pose.updatedAt),
           };
         },
         spawnInFront: (args) => spawnInFront(args),
@@ -663,6 +967,49 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
           const config = await resetVrControllerConfig(worldDb);
           broadcast({ type: "vr-controller-config", config });
           return config;
+        },
+        reportBug: async (args) => {
+          await loadBugReports();
+          await loadBugAuth();
+          await refreshLiveSessionsFromPresence();
+          const pendingWrite = requestBugReport({
+            description: args.description,
+            sessionId: args.sessionId,
+            notify: (session, request) => {
+              void saveSharedPending({ requestId: request.requestId, sessionId: session.sessionId, authSessionId: session.authSessionId || bugAuthFor(session.clientId || session.sessionId), description: request.description });
+              const authSessionId = session.authSessionId || bugAuthFor(session.clientId || session.sessionId);
+              for (const client of clients.values()) {
+                if (authSessionId && client.authSessionId === authSessionId && (client.clientId === session.sessionId || client.id === session.sessionId)) {
+                  client.socket.send(JSON.stringify({ type: "bug-report-request", requestId: request.requestId, description: request.description }));
+                }
+              }
+            },
+          });
+          const started = Date.now();
+          while (Date.now() - started < 20_000) {
+            const shared = await loadSharedResponse();
+            if (shared) {
+              finishPendingBug(shared);
+              await clearSharedPending();
+              return shared;
+            }
+            const settled = await Promise.race([
+              pendingWrite.then((report) => ({ report }), (error: unknown) => ({ error })),
+              new Promise<{ wait: true }>((resolve) => setTimeout(() => resolve({ wait: true }), 250)),
+            ]);
+            if ("report" in settled) {
+              await clearSharedPending();
+              return settled.report;
+            }
+            if ("error" in settled) throw settled.error;
+          }
+          return await pendingWrite;
+        },
+        listBugReports: () => listBugReportSummaries(),
+        getBugReport: (id) => {
+          const report = getStoredReport(id);
+          if (!report) throw new Error("Bug report not found");
+          return report;
         },
       });
       await persistOrThrow();
@@ -748,7 +1095,7 @@ const NESTED_API_ALIASES: Record<string, string> = {
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   url.pathname = NESTED_API_ALIASES[url.pathname] ?? url.pathname;
   if (url.pathname === "/api/version" && req.method === "GET") {
-    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, persistError: lastPersistError ? "save failed" : null });
+    json(res, 200, { version: APP_VERSION, schemaVersion: SCHEMA_VERSION, revision: world.revision, commit: appCommit(), persistError: lastPersistError ? "save failed" : null });
     return true;
   }
   if (url.pathname === "/api/vr-controller-config" && req.method === "GET") {
@@ -759,7 +1106,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   }
   if (url.pathname === "/api/play/preset" && req.method === "GET") {
     const preset = url.searchParams.get("destination");
-    if (preset !== "starter-island" && preset !== "object-mall") {
+    if (preset !== "starter-island" && preset !== "object-mall" && !(preset==="middle-earth" && island)) {
       json(res, 400, { error: "Unknown destination" });
       return true;
     }
@@ -792,20 +1139,33 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   if ((url.pathname === "/api/world/revision" || url.pathname === "/api/world/sync" || url.pathname === "/api/revision") && req.method === "GET") {
     await refreshWorldIfStale();
     const clientId = cleanClientId(url.searchParams.get("clientId") ?? "");
+    const deviceId = cleanClientId(url.searchParams.get("deviceId") ?? "");
+    const session = readSession(req);
     json(res, 200, {
       revision: world.revision,
       updatedAt: lastBlobStamp || world.getState().updatedAt,
       objectCount: world.objects.size,
       activeWorldId: library.activeId,
-      peers: await listPresence(clientId),
+      peers: await listPresence(clientId, deviceId),
       vrControllerUpdatedAt: getVrControllerConfig().updatedAt,
       vrControllerConfig: getVrControllerConfig(),
+      bugReport: session ? publicPendingBug(pendingBugRequest(session.id) ?? await loadSharedPending(session.id)) : null,
     });
     return true;
   }
   if (url.pathname === "/api/presence" && req.method === "GET") {
     const clientId = cleanClientId(url.searchParams.get("clientId") ?? "");
-    json(res, 200, { peers: await listPresence(clientId) });
+    const deviceId = cleanClientId(url.searchParams.get("deviceId") ?? "");
+    json(res, 200, { peers: await listPresence(clientId, deviceId) });
+    return true;
+  }
+  if (url.pathname === "/api/watch" && req.method === "GET") {
+    const players = await listWatchPlayers();
+    const session = cleanClientId(url.searchParams.get("session") ?? "");
+    json(res, 200, {
+      players,
+      player: session ? players.find((peer) => peer.clientId === session) ?? null : null,
+    });
     return true;
   }
   if (url.pathname === "/api/worlds" && req.method === "GET") {
@@ -830,7 +1190,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const rateKey = session.id || clientId || "pose";
     const now = Date.now();
     const last = poseWrites.get(rateKey) ?? 0;
-    if (now - last < 200) {
+    const minGap = body.mode === "vr" ? 33 : 200;
+    if (now - last < minGap) {
       json(res, 429, { error: "slow down" });
       return true;
     }
@@ -849,11 +1210,14 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const forward = body.forward as { x?: number; z?: number } | undefined;
     const fx = Number.isFinite(Number(body.fx)) ? Number(body.fx) : Number.isFinite(forward?.x) ? Number(forward?.x) : -Math.sin(yaw);
     const fz = Number.isFinite(Number(body.fz)) ? Number(body.fz) : Number.isFinite(forward?.z) ? Number(forward?.z) : -Math.cos(yaw);
+    const fy = Number.isFinite(Number(body.fy)) ? Number(body.fy) : 0;
+    const pitch = Number.isFinite(Number(body.pitch)) ? Number(body.pitch) : Math.asin(Math.max(-1, Math.min(1, fy)));
     const length = Math.hypot(fx, fz) || 1;
     const mode = body.mode === "playing" || body.mode === "vr" ? body.mode : "building";
     const updatedAt = Date.now();
+    const clientWorldId = typeof body.worldId === "string" && body.worldId ? body.worldId.slice(0, 80) : (library.activeId || POSE_KEY);
     await saveStoredPose({
-      worldId: POSE_KEY,
+      worldId: clientWorldId,
       x: position.x,
       y: position.y,
       z: position.z,
@@ -863,13 +1227,25 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       mode,
       updatedAt,
     });
+    const device = cleanLabel(body.device, "Desktop", 24);
+    const sessionId = clientId || session.id;
+    if (clientId && bindBugAuth(clientId, session.id)) void saveBugAuth(clientId, session.id);
+    noteLiveSession({
+      sessionId,
+      clientId: sessionId,
+      device,
+      mode,
+      worldId: typeof body.worldId === "string" ? body.worldId.slice(0, 80) : library.activeId,
+      updatedAt,
+      authSessionId: clientId ? bugAuthFor(clientId) || undefined : session.id,
+    });
     if (clientId) {
-      const device = cleanLabel(body.device, "Desktop", 24);
       await savePresence({
         clientId,
-        worldId: library.activeId || "active",
+        worldId: clientWorldId,
         name: cleanLabel(body.name, device, 40),
         device,
+        deviceId: cleanClientId(body.deviceId),
         accent: accentFor(clientId, body.accent),
         x: position.x,
         y: position.y,
@@ -877,13 +1253,37 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         yaw,
         fx: fx / length,
         fz: fz / length,
+        fy,
+        pitch,
         mode,
         updatedAt,
       });
     } else {
       await prunePresence(updatedAt);
     }
-    json(res, 200, { ok: true });
+    json(res, 200, { ok: true, bugReport: publicPendingBug(pendingBugRequest(session.id) ?? await loadSharedPending(session.id)) });
+    return true;
+  }
+  if (url.pathname === "/api/bug-report" && req.method === "POST") {
+    try {
+      const session = readSession(req);
+      if (!session) {
+        json(res, 401, { error: "session required" });
+        return true;
+      }
+      const body = JSON.parse((await readBody(req)) || "{}") as BugReportInput;
+      await loadBugReports();
+      if (!pendingBugRequest(session.id) && typeof body.requestId === "string") {
+        const shared = await loadSharedPending(session.id);
+        if (shared) adoptPendingBug({ requestId: shared.requestId, sessionId: shared.sessionId, authSessionId: shared.authSessionId, description: shared.description });
+      }
+      const report = acceptBugReport(body, { version: APP_VERSION, commit: appCommit(), authSessionId: session.id });
+      await saveBugReport(report);
+      await saveSharedResponse(typeof body.requestId === "string" ? body.requestId : report.id, report);
+      json(res, 200, { ok: true, id: report.id });
+    } catch (error) {
+      json(res, 400, { error: error instanceof Error ? error.message : "bug report rejected" });
+    }
     return true;
   }
   if ((url.pathname === "/api/worlds/updates" || (url.pathname.startsWith("/api/worlds/") && url.pathname.endsWith("/updates"))) && req.method === "GET") {
@@ -1006,8 +1406,9 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       else if (url.pathname === "/api/objects/delete") result = world.deleteObject(String(body.id));
       else if (url.pathname === "/api/environment") result = world.setEnvironment(body);
       else if (url.pathname === "/api/terrain/sculpt") result = body.mode === "carve" || body.mode === "fill"
-        ? world.carveTerrain({ x: Number(body.x), y: Number(body.y), z: Number(body.z), dx: Number(body.dx), dy: Number(body.dy), dz: Number(body.dz), amount: Number(body.amount ?? 1.1), fill: body.mode === "fill" })
+        ? world.carveTerrain({ x: Number(body.x), y: Number(body.y), z: Number(body.z), dx: Number(body.dx), dy: Number(body.dy), dz: Number(body.dz), amount: Number(body.amount ?? 1.1), fill: body.mode === "fill", precision:Number(body.precision??1) })
         : world.sculptTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 6), Number(body.amount ?? 1.4), (body.mode as never) ?? "raise");
+      else if (url.pathname === "/api/terrain/dent") result = world.deformGround(Number(body.x), Number(body.z), Number(body.mass), Number(body.speed), Number(body.footprint ?? 0.8));
       else if (url.pathname === "/api/terrain/paint") result = world.paintTerrain(Number(body.x), Number(body.z), Number(body.radius ?? 5), body.paint as never);
       else if (url.pathname === "/api/water") result = world.addWaterSource(Number(body.x), Number(body.z), Number(body.flow ?? 1));
       else if (url.pathname === "/api/build-requests") result = world.addBuildRequest(sanitizeText(body.text, 500), body.position as Vec3);
@@ -1016,7 +1417,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
         const name = sanitizeText(body.name ?? "", 80) || `Save ${stamp}`;
         result = world.createSnapshot(name, body.replace === true);
       }
-      else if (url.pathname === "/api/snapshots/restore") result = world.restoreSnapshot(String(body.id));
+      else if (url.pathname === "/api/snapshots/restore") result = library.restoreSnapshot(String(body.id),bearerMatches(req) || (session?.role==="builder" && isConfiguredOwner(await getIdentity(req))));
       else if (url.pathname === "/api/undo") result = world.undo();
       else if (url.pathname === "/api/redo") result = world.redo();
       else if (url.pathname === "/api/prefs") result = world.savePrefs(writer.sub, body.rig as CameraRig);
@@ -1035,7 +1436,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       }
       else if (url.pathname === "/api/physics/restore") result = world.restoreDestroyedObjects();
       else if (url.pathname === "/api/worlds") result = library.create(sanitizeText(body.name ?? "New World", 60), String(body.preset ?? "starter-island"));
-      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as "starter-island"|"object-mall",String(body.from ?? ""),body.carry as PortalGrip[]|undefined);
+      else if (url.pathname === "/api/worlds/travel") result = library.travel(body.destination as keyof typeof destinations,String(body.from ?? ""),body.carry as PortalGrip[]|undefined);
       else if (url.pathname === "/api/worlds/open") result = library.open(String(body.id ?? ""));
       else if (url.pathname === "/api/worlds/close") result = library.close(typeof body.thumbnail === "string" ? body.thumbnail : null);
       else if (url.pathname === "/api/worlds/rename") result = library.rename(String(body.id ?? ""), sanitizeText(body.name ?? "", 60));
@@ -1082,7 +1483,10 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
       forward: { x: 0, z: 1 },
       worldId: library.activeId,
       mode: "building",
+      clientId: "",
+      device: role === "visitor" ? "Quest 3" : "Desktop",
       updatedAt: Date.now(),
+      authSessionId: session?.id ?? "",
       socket,
     };
     clients.set(socket, info);
@@ -1112,9 +1516,22 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
           }
           if (typeof message.worldId === "string") info.worldId = message.worldId.slice(0, 80);
           if (message.mode === "playing" || message.mode === "building" || message.mode === "vr") info.mode = message.mode;
+          const clientId = cleanClientId(message.clientId);
+          if (clientId) info.clientId = clientId;
+          if (typeof message.device === "string") info.device = message.device.slice(0, 24);
           info.updatedAt = Date.now();
+          if (info.clientId && session?.id && bindBugAuth(info.clientId, session.id)) void saveBugAuth(info.clientId, session.id);
+          noteLiveSession({
+            sessionId: info.clientId || info.id,
+            clientId: info.clientId || info.id,
+            device: info.device,
+            mode: info.mode,
+            worldId: info.worldId,
+            updatedAt: info.updatedAt,
+            authSessionId: session?.id,
+          });
           void saveStoredPose({
-            worldId: library.activeId || "starter-island",
+            worldId: info.worldId || library.activeId || "starter-island",
             x: info.position.x,
             y: info.position.y,
             z: info.position.z,
@@ -1124,9 +1541,31 @@ export function attachSockets(server: import("node:http").Server, WebSocketServe
             mode: info.mode,
             updatedAt: info.updatedAt,
           });
+          if (info.clientId) {
+            const fy = Number.isFinite(Number(message.fy)) ? Number(message.fy) : 0;
+            const pitch = Number.isFinite(Number(message.pitch)) ? Number(message.pitch) : Math.asin(Math.max(-1, Math.min(1, fy)));
+            void savePresence({
+              clientId: info.clientId,
+              worldId: info.worldId || library.activeId || "active",
+              name: info.name,
+              device: info.device,
+              deviceId: cleanClientId(message.deviceId),
+              accent: accentFor(info.clientId, message.accent),
+              x: info.position.x,
+              y: info.position.y,
+              z: info.position.z,
+              yaw: info.yaw,
+              fx: info.forward.x,
+              fz: info.forward.z,
+              fy,
+              pitch,
+              mode: info.mode,
+              updatedAt: info.updatedAt,
+            });
+          }
           broadcast({ type: "presence", presence: presence() }, socket);
         }
-        if (role !== "visitor" && message.type === "capture-result" && typeof message.requestId === "string") {
+        if (message.type === "capture-result" && typeof message.requestId === "string") {
           world.pendingCaptures.get(message.requestId)?.({
             requestId: message.requestId,
             imageDataUrl: typeof message.imageDataUrl === "string" ? message.imageDataUrl : undefined,
@@ -1175,6 +1614,7 @@ export async function ensureRuntime(): Promise<void> {
   if (!usingPostgres()) {
     await refreshWorldIfStale();
     await loadStoredPose();
+    await loadBugReports();
     return;
   }
   runtimePhase = "cookie";
@@ -1191,6 +1631,11 @@ export async function ensureRuntime(): Promise<void> {
     await loadVrControllerConfig(worldDb);
   } catch (error) {
     console.error("[hydrate] controller config load failed", error);
+  }
+  try {
+    await loadBugReports();
+  } catch (error) {
+    console.error("[hydrate] bug report load failed", error);
   }
 }
 
@@ -1218,6 +1663,18 @@ export async function handleAppRequest(req: IncomingMessage, res: ServerResponse
     return;
   }
   await ensureRuntime();
+  if (!island) {
+    try {
+      await ensureIsland();
+      if (library) {
+        const migrated=library.openDefaultWorld();
+        if (library.activeId) library.saveActive();
+        if (migrated) await persistPostgres();
+      }
+    } catch (error) {
+      console.warn("Middle-earth unavailable", error);
+    }
+  }
   if (url.pathname === "/mcp" || url.pathname === "/api/mcp") {
     await handleMcp(req, res);
     return;

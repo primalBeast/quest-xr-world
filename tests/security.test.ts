@@ -1,8 +1,8 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { startServer, stopServer } from "./testServer.ts";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { onTestFinished, describe, expect, it } from "vitest";
 import { developmentMode, isConfiguredOwner, mcpAuthorized } from "../src/server/auth.ts";
 import { openSqlite } from "../src/server/sqlite.ts";
 import { openWorld } from "../src/server/world.ts";
@@ -10,31 +10,6 @@ import { openWorld } from "../src/server/world.ts";
 function tempWorld() {
   const dir = mkdtempSync(join(tmpdir(), "qxr-sec-"));
   return openWorld(openSqlite(join(dir, "world.sqlite")));
-}
-
-async function waitFor(url: string): Promise<void> {
-  for (let i = 0; i < 40; i++) {
-    try {
-      const res = await fetch(url);
-      if (res.ok || res.status === 401 || res.status === 503) return;
-    } catch {
-      // server still starting
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-  }
-  throw new Error(`server did not start: ${url}`);
-}
-
-async function waitUntilDown(url: string): Promise<void> {
-  for (let i = 0; i < 40; i++) {
-    try {
-      await fetch(url);
-    } catch {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`server did not stop: ${url}`);
 }
 
 describe("owner and mcp locks", () => {
@@ -70,30 +45,12 @@ describe("owner and mcp locks", () => {
 });
 
 describe("live server locks", () => {
-  let child: ChildProcess | undefined;
-
-  afterAll(() => {
-    child?.kill("SIGTERM");
-  });
-
   it("rejects cobuilder invite minting and MCP calls without the bearer token", async () => {
-    const port = 3451 + Math.floor(Math.random() * 40);
-    child = spawn("npx", ["tsx", "src/server/index.ts"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        MCP_BEARER_TOKEN: "test-mcp-token",
-        OWNER_EMAIL: "dev@example.com",
-        WORLD_SQLITE_PATH: join(mkdtempSync(join(tmpdir(), "qxr-live-")), "world.sqlite"),
-      },
-      stdio: "ignore",
-    });
-    await waitFor(`http://127.0.0.1:${port}/api/version`);
+    const { child, port } = await startServer(join(mkdtempSync(join(tmpdir(), "qxr-live-")), "world.sqlite"),
+      "test-mcp-token", { OWNER_EMAIL: "dev@example.com" });
+    onTestFinished(() => stopServer(child));
     const health = await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.json()) as { version?: string };
-    expect(health.version).toBe("0.5.65");
+    expect(health.version).toBe("0.6.43");
 
     const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -186,11 +143,11 @@ describe("live server locks", () => {
     const entered=await mall.json() as {worldId:string,worldName:string};
     expect(entered.worldName).toBe("Object Mall");
     const preview=await fetch(`http://127.0.0.1:${port}/api/play/preset?destination=starter-island&saved=1`,{headers:{cookie:ownerCookie}});
-    expect(await preview.json()).toMatchObject({worldId:worlds.activeId,buildRequests:[]});
+    expect(await preview.json()).toMatchObject({worldId:"starter-island",buildRequests:[]});
     const item={id:"exhibit-starlight-stag",offset:{x:1,y:2,z:4},rotation:{x:0,y:0,z:0,w:1}};
     const back=await travel(ownerCookie,entered.worldId,"starter-island",[item]);
     const received=await back.json() as {worldId:string,objects:{id:string}[]};
-    expect(received.worldId).toBe(worlds.activeId);
+    expect(received.worldId).toBe("starter-island");
     expect(received.objects.filter(o=>o.id===item.id)).toHaveLength(1);
     const staleMove=await fetch(`http://127.0.0.1:${port}/api/objects/move`,{
       method:"POST",headers:{"content-type":"application/json",cookie:ownerCookie},
@@ -246,33 +203,10 @@ describe("live server locks", () => {
 
   it("does not spend an invite for an unsigned visitor", async () => {
     const sqlite = join(mkdtempSync(join(tmpdir(), "qxr-invite-")), "world.sqlite");
-    const port = 3520 + Math.floor(Math.random() * 40);
-    const start = (extra: Record<string, string> = {}) => spawn("npx", ["tsx", "src/server/index.ts"], {
-      cwd: process.cwd(),
-      detached: true,
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        MCP_BEARER_TOKEN: "test-mcp-token",
-        OWNER_EMAIL: "dev@example.com",
-        WORLD_SQLITE_PATH: sqlite,
-        ...extra,
-      },
-      stdio: "ignore",
-    });
-    const stop = (child: ChildProcess) => {
-      if (!child.pid) return;
-      try {
-        process.kill(-child.pid, "SIGTERM");
-      } catch {
-        child.kill("SIGTERM");
-      }
-    };
-    let server = start();
+    const start = (extra: NodeJS.ProcessEnv = {}) => startServer(sqlite, "test-mcp-token",
+      { OWNER_EMAIL: "dev@example.com", ...extra });
+    let { child, port } = await start();
     try {
-      await waitFor(`http://127.0.0.1:${port}/api/version`);
       const ownerSession = await fetch(`http://127.0.0.1:${port}/api/session`);
       const ownerCookie = (ownerSession.headers.get("set-cookie") ?? "").split(";")[0];
       const invite = await fetch(`http://127.0.0.1:${port}/api/invites`, {
@@ -282,21 +216,15 @@ describe("live server locks", () => {
       });
       expect(invite.status).toBe(200);
       const token = (await invite.json() as { token: string }).token;
-      stop(server);
-      await waitUntilDown(`http://127.0.0.1:${port}/api/version`);
-
-      server = start({ VERCEL: "1" });
-      await waitFor(`http://127.0.0.1:${port}/api/version`);
+      await stopServer(child);
+      ({ child, port } = await start({ VERCEL: "1" }));
       for (let i = 0; i < 3; i++) {
         const unsigned = await fetch(`http://127.0.0.1:${port}/api/session?invite=${encodeURIComponent(token)}`);
         const body = await unsigned.json() as { role: string };
         expect(body.role).toBe("visitor");
       }
-      stop(server);
-      await waitUntilDown(`http://127.0.0.1:${port}/api/version`);
-
-      server = start();
-      await waitFor(`http://127.0.0.1:${port}/api/version`);
+      await stopServer(child);
+      ({ child, port } = await start());
       const again = await fetch(`http://127.0.0.1:${port}/api/session`);
       const againCookie = (again.headers.get("set-cookie") ?? "").split(";")[0];
       const listed = await fetch(`http://127.0.0.1:${port}/api/invites`, { headers: { cookie: againCookie } });
@@ -308,32 +236,37 @@ describe("live server locks", () => {
       const afterInvites = await after.json() as { invites: Array<{ token: string; uses: number }> };
       expect(afterInvites.invites.find((entry) => entry.token === token)?.uses).toBe(1);
     } finally {
-      stop(server);
+      await stopServer(child);
     }
   }, 30000);
 
   it("serves production assets when NODE_ENV is unset", async () => {
-    const port = 3492 + Math.floor(Math.random() * 40);
-    const prod = spawn("npx", ["tsx", "src/server/index.ts"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NODE_ENV: "",
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        MCP_BEARER_TOKEN: "test-mcp-token",
-        WORLD_SQLITE_PATH: join(mkdtempSync(join(tmpdir(), "qxr-prod-")), "world.sqlite"),
-      },
-      stdio: "ignore",
-    });
+    const cwd = mkdtempSync(join(tmpdir(), "qxr-prod-"));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+    const { build } = await import("vite");
+    await build({ logLevel: "error", build: { outDir: join(cwd, "dist") } });
+    symlinkSync(join(process.cwd(), "public"), join(cwd, "public"), "dir");
+    const { child, port } = await startServer(join(cwd, "world.sqlite"), "test-mcp-token", { NODE_ENV: undefined }, cwd);
     try {
-      await waitFor(`http://127.0.0.1:${port}/api/version`);
       const page = await fetch(`http://127.0.0.1:${port}/`);
+      expect(page.status).toBe(200);
       const html = await page.text();
       expect(html).not.toContain("/@vite/client");
       expect(html).toContain("/assets/");
+      const folder = "worlds/middle-earth";
+      if (existsSync(join("public", folder))) {
+        for (const name of ["metadata.json", "landmarks.json", "hydrology.json", "heightmap_16bit.png",
+          "albedo_map.webp", "normal_map.webp", "ao_map.png"]) {
+          const asset = await fetch(`http://127.0.0.1:${port}/${folder}/${name}`);
+          expect(asset.status).toBe(200);
+          expect(Buffer.from(await asset.arrayBuffer()).equals(readFileSync(join("public", folder, name))), name).toBe(true);
+        }
+        const preset = await fetch(`http://127.0.0.1:${port}/api/play/preset?destination=middle-earth`);
+        expect(preset.status).toBe(200);
+        expect(await preset.json()).toMatchObject({ worldId: "play-middle-earth", objects: expect.arrayContaining([expect.objectContaining({id:"shire-bag"}),expect.objectContaining({id:"shire-bridge"})]) });
+      }
     } finally {
-      prod.kill("SIGTERM");
+      await stopServer(child);
     }
   }, 20000);
 });

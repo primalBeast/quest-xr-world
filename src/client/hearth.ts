@@ -173,6 +173,7 @@ export function combustion() {
       }`,
   });
   const mesh = new T.Mesh(geometry, material);
+  mesh.renderOrder = 4;
   mesh.raycast = () => {};
   return mesh;
 }
@@ -199,6 +200,7 @@ function reflection() {
       toneMapped: false,
     }),
   );
+  mesh.renderOrder = 3;
   mesh.raycast = () => {};
   return mesh;
 }
@@ -211,8 +213,9 @@ export function firePit(x: number, z: number, y: number, index: number, ground: 
   const stones = bed.clone();
   stones.rotation.y = index * 1.7;
   const flame = independent ? combustion() : (fires[index] ??= combustion());
-  const light = new T.PointLight("#ff8a3a", 2.4, 5, 2);
+  const light = new T.PointLight("#ff8a3a", 0, 5, 2);
   light.position.y = 0.65;
+  group.userData.nightLights = [{ x: 0, y: 0.65, z: 0, nx: 0, nz: 0, flame: true }];
   const spill = independent ? reflection() : (reflections[index] ??= reflection());
   const p = spill.geometry.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)) - y + 0.034);

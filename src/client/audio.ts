@@ -6,10 +6,39 @@ export class SpatialAudio {
   private fires = new Map<number,{source:AudioBufferSourceNode; panner:PannerNode; gain:GainNode; level:number}>();
   private voices = 0;
 
+  private fallback(ctx: AudioContext, name: Effect | "crackle"): AudioBuffer {
+    const seconds = name === "crackle" ? 1.2 : name === "boom" ? 0.8 : 0.28;
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    const freq = name === "pulse" ? 180 : name === "gravity" ? 90 : name === "ignite" ? 420 : name === "launch" ? 140 : name === "break" ? 260 : name === "boom" ? 55 : 70;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate;
+      const env = Math.exp(-t * (name === "crackle" ? 0.4 : 8));
+      data[i] = env * (Math.sin(2 * Math.PI * freq * t) * 0.35 + (Math.random() * 2 - 1) * 0.08);
+    }
+    return buffer;
+  }
+
   private async preload(ctx: AudioContext, name: Effect | "crackle") {
-    const response = await fetch("/sounds/" + name + ".mp3");
-    if (!response.ok) throw new Error("Failed to load " + name);
-    this.clips.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
+    let last: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await fetch("/sounds/" + name + ".mp3", { cache: "reload" });
+        const type = response.headers.get("content-type") ?? "";
+        if (!response.ok || (type && !type.includes("audio") && !type.includes("mpeg") && !type.includes("octet-stream"))) {
+          throw new Error("Failed to load " + name);
+        }
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength < 64) throw new Error("Failed to load " + name);
+        this.clips.set(name, await ctx.decodeAudioData(bytes.slice(0)));
+        return;
+      } catch (error) {
+        last = error;
+        await new Promise((resolve) => setTimeout(resolve, 180 * (attempt + 1)));
+      }
+    }
+    this.clips.set(name, this.fallback(ctx, name));
+    console.warn("Failed to load " + name, last);
   }
 
   fire(slot:number, point:{x:number;y:number;z:number}|null, distance:number, handheld=false) {
@@ -46,6 +75,20 @@ export class SpatialAudio {
       loop.level=level;
       loop.gain.gain.setTargetAtTime(level,ctx.currentTime,.055);
     }
+  }
+
+  thunder(distance:number) {
+    const ctx=this.ctx, clip=this.clips.get("boom");
+    if(ctx?.state!=="running" || !this.master || this.muted || !clip || distance>=2400)return;
+    const source=ctx.createBufferSource(), gain=ctx.createGain(), filter=ctx.createBiquadFilter();
+    source.buffer=clip;
+    source.playbackRate.value=.48;
+    filter.type="lowpass";
+    filter.frequency.value=220;
+    gain.gain.value=.22*(1-distance/2400);
+    source.connect(filter).connect(gain).connect(this.master);
+    source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};
+    source.start();
   }
 
   effect(name: Effect, point: { x: number; y: number; z: number }) {

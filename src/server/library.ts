@@ -1,3 +1,5 @@
+import { seedMiddleEarth } from "../shared/middleEarthSeed.ts";
+import { island } from "../shared/heightmap.ts";
 import { repairChristmas } from "../shared/islandRepair.ts";
 import { destinations, portalTarget, type Destination, type PortalGrip } from "../shared/portal.ts";
 import { createId, nowIso } from "../shared/ids.ts";
@@ -14,9 +16,10 @@ export interface WorldCard {
   objectCount: number;
 }
 
-const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean", "object-mall"];
+const PRESETS: WorldPresetId[] = ["starter-island", "archipelago", "alpine-valley", "calm-ocean", "object-mall", "middle-earth"];
 const MAX_WORLDS = 24;
 export const STARTER_WORLD_ID = "starter-island";
+export const MIDDLE_EARTH_WORLD_ID = "middle-earth";
 
 export class WorldLibrary {
   activeId = "";
@@ -31,6 +34,8 @@ export class WorldLibrary {
 
   private load(row: NonNullable<ReturnType<WorldLibrary["row"]>>) {
     const state = JSON.parse(row.payload) as WorldState;
+    // Persist migration markers in the saved slot as well as the active tables.
+    if(seedMiddleEarth(state))this.writeRecord(row.id,row.name,"middle-earth",state,row.thumbnail);
     const revision=this.world.revision;
     this.world.restoreFromState({...state, worldId: row.id, worldName: row.name});
     this.world.revision=Math.max(revision,this.world.revision);
@@ -64,6 +69,7 @@ export class WorldLibrary {
       this.activeId = id;
       this.setMeta("activeWorldId", id);
       this.world.worldId = id;
+      this.openDefaultWorld();
       return;
     }
     this.upgradeIsland();
@@ -71,6 +77,39 @@ export class WorldLibrary {
     const row = this.row(this.activeId);
     if (row) this.load(row);
     this.world.repairStarterIsland();
+    this.openDefaultWorld();
+  }
+
+  private ensureMiddleEarth(): string | null {
+    if (!island) return null;
+    const existing = this.row(MIDDLE_EARTH_WORLD_ID) ?? this.list().find((world) => world.preset === "middle-earth");
+    if (existing) return existing.id;
+    if (this.activeId && this.row(this.activeId)) this.saveActive();
+    this.world.resetToPreset("middle-earth");
+    this.world.worldId = MIDDLE_EARTH_WORLD_ID;
+    this.world.worldName = "Middle-earth";
+    const state = this.world.getState();
+    state.worldId = MIDDLE_EARTH_WORLD_ID;
+    state.worldName = "Middle-earth";
+    state.startPreset = "middle-earth";
+    this.writeRecord(MIDDLE_EARTH_WORLD_ID, "Middle-earth", "middle-earth", state, null);
+    return MIDDLE_EARTH_WORLD_ID;
+  }
+
+  openDefaultWorld(): boolean {
+    if (!island) return false;
+    const startup=island.grid.shire?"shire-0.6.7":"middle-earth-0.6.5";
+    if(this.meta("defaultStartup")===startup)return false;
+    if (this.activeId && this.row(this.activeId)) this.saveActive();
+    const id = this.ensureMiddleEarth();
+    if (!id) return false;
+    this.activeId = id;
+    this.load(this.row(id)!);
+    this.saveActive();
+    this.setMeta("defaultStartup", startup);
+    this.setMeta("activeWorldId", id);
+    this.world.announce();
+    return true;
   }
 
   list(): WorldCard[] {
@@ -114,6 +153,7 @@ export class WorldLibrary {
 
   create(name: string, preset: string): WorldCard {
     if (this.list().length >= MAX_WORLDS) throw new Error("World limit reached");
+    if(preset==="middle-earth" && !island)throw Error("Middle-earth assets unavailable");
     const start = PRESETS.includes(preset as WorldPresetId) ? (preset as WorldPresetId) : "starter-island";
     this.saveActive();
     this.clearHistory();
@@ -138,7 +178,7 @@ export class WorldLibrary {
 
   travel(destination:Destination,from:string,carry:PortalGrip[]=[]):WorldState {
     if (this.activeId!==from) throw new Error("World changed. Choose your destination again.");
-    if (destination!=="starter-island" && destination!=="object-mall") throw new Error("Unknown destination");
+    if (destination!=="starter-island" && destination!=="object-mall" && destination!=="middle-earth") throw new Error("Unknown destination");
     const target=this.destinationCard(destination);
     if (!Array.isArray(carry) || carry.length>2) throw new Error("Invalid portal grips");
     if (carry.length) {
@@ -184,6 +224,7 @@ export class WorldLibrary {
   open(id: string): WorldState {
     const row = this.row(id);
     if (!row) throw new Error("World not found");
+    if(row.preset==="middle-earth" && !island)throw Error("Middle-earth assets unavailable");
     if (this.activeId === id) return this.world.getState();
     if (this.activeId && this.row(this.activeId)) this.saveActive();
     this.clearHistory();
@@ -192,6 +233,17 @@ export class WorldLibrary {
     this.setMeta("activeWorldId", id);
     this.world.announce();
     return this.world.getState();
+  }
+
+  restoreSnapshot(id:string,canTravel=true):WorldState {
+    const row=this.db.prepare("select payload from snapshots where id = ?").get(id) as {payload:string}|undefined;
+    if(!row)throw Error("Snapshot not found");
+    const saved=JSON.parse(row.payload) as WorldState;
+    if(saved.worldId!==this.activeId && (saved.biomeRules?.preset==="middle-earth" || this.world.biomeRules.preset==="middle-earth")){
+      if(!saved.worldId || !canTravel)throw Error("Open the saved world before restoring this snapshot");
+      this.open(saved.worldId);
+    }
+    return this.world.restoreSnapshot(id);
   }
 
   close(thumbnail?: string | null): { closed: true; worlds: WorldCard[] } {
@@ -228,7 +280,7 @@ export class WorldLibrary {
     return { deleted: id, worlds: this.list() };
   }
 
-  exportCatalog(): { activeId: string; worlds: Array<WorldCard & { payload: string }> } {
+  exportCatalog(): { defaultStartup:string; activeId: string; worlds: Array<WorldCard & { payload: string }> } {
     const rows = this.db.prepare("select id, name, preset, updated_at, thumbnail, payload from saved_worlds").all() as Array<{
       id: string;
       name: string;
@@ -238,6 +290,7 @@ export class WorldLibrary {
       payload: string;
     }>;
     return {
+      defaultStartup:this.meta("defaultStartup"),
       activeId: this.activeId,
       worlds: rows.map((row) => ({
         id: row.id,
@@ -251,7 +304,7 @@ export class WorldLibrary {
     };
   }
 
-  importCatalog(catalog: { activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): boolean {
+  importCatalog(catalog: { defaultStartup?:string; activeId?: string; worlds?: Array<{ id?: string; name?: string; preset?: WorldPresetId; updatedAt?: string; thumbnail?: string | null; payload?: unknown }> }): boolean {
     const worlds = Array.isArray(catalog.worlds) ? catalog.worlds : [];
     if (!worlds.length) throw new Error("catalog has no worlds");
     this.db.prepare("delete from saved_worlds").run();
@@ -276,6 +329,7 @@ export class WorldLibrary {
       imported += 1;
     }
     if (!imported) throw new Error("catalog worlds could not be imported");
+    this.setMeta("defaultStartup",catalog.defaultStartup??"");
     const upgraded = this.upgradeIsland();
     const activeId = catalog.activeId && this.row(catalog.activeId) ? catalog.activeId : (this.db.prepare("select id from saved_worlds order by updated_at asc limit 1").get() as { id: string }).id;
     this.activeId = activeId;

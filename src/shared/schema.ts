@@ -66,7 +66,7 @@ export interface EnvironmentState {
   atmosphereEpoch?: number;
 }
 
-export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean" | "object-mall";
+export type WorldPresetId = "starter-island" | "archipelago" | "alpine-valley" | "calm-ocean" | "object-mall" | "middle-earth";
 
 export interface BiomeRules {
   seed: number;
