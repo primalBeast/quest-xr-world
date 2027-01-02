@@ -1,3 +1,4 @@
+import { morgulSite, morgulPosts } from "./minasMorgul.ts";
 import { osgiliathSite, osgiliathPosts } from "./osgiliath.ts";
 import { cirithUngolSite, cirithPosts, tower } from "./cirithUngol.ts";
 import { fangornSite } from "./fangorn.ts";
@@ -18,7 +19,7 @@ import type { Vec3, WorldObject } from "./schema.ts";
 export const BLAST_RADIUS = 4;
 export const cottageYaw = [0.4,-0.5,2.4,-2.5,0.1];
 export function framed(o:WorldObject){
-  if(osgiliathSite(o.templateId,o.id))return true;
+  if(morgulSite(o.templateId,o.id) || osgiliathSite(o.templateId,o.id))return true;
   const cirith=cirithUngolSite(o.templateId,o.id);
   if(cirith)return cirith.id===tower;
   return (!!fortressSite(o.templateId) && !fangornSite(o.templateId)) || isShireBuilding(o.templateId) ||
@@ -51,6 +52,7 @@ function frameDistances(o:WorldObject,point:Vec3) {
   const z = v*Math.cos(yaw)+u*Math.sin(yaw);
   const cirith=cirithUngolSite(o.templateId,o.id);
   const supports:(Vec3 & {height:number;width?:number;depth?:number})[]=
+    morgulSite(o.templateId,o.id) ? morgulPosts(o.id) :
     osgiliathSite(o.templateId,o.id) ? osgiliathPosts(o.id) :
     cirith ? (cirith.id===tower ? cirithPosts : []) :
     fangornSite(o.templateId) ? [] :

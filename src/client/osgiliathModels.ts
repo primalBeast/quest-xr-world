@@ -19,7 +19,7 @@ const leaf=new T.ConeGeometry(.5,1,4,1,true);
 
 // Stone faces have their own normals. Project courses in metres so one
 // block doesn't stretch from the foot of a wall to its parapet.
-class Faces{
+export class Faces{
   positions:number[]=[];uv:number[]=[];rgb:number[]=[];indices:number[]=[];
   constructor(readonly origin=new V()){}
   quad(a:T.Vector3,b:T.Vector3,c:T.Vector3,d:T.Vector3,col:number,k=1){

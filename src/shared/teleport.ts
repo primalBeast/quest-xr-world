@@ -1,3 +1,4 @@
+import { morgulArrivals } from "./minasMorgul.ts";
 import { osgiliathArrivals } from "./osgiliath.ts";
 import { cirithUngolArrivals } from "./cirithUngol.ts";
 import { fangornArrivals } from "./fangorn.ts";
@@ -46,7 +47,7 @@ function near(a: { x: number; z: number }, b: { x: number; z: number }, metres: 
   return Math.hypot(a.x - b.x, a.z - b.z) < metres;
 }
 
-const deckArrivals=[...ereborArrivals,...breeArrivals,...weathertopArrivals,...fangornArrivals,...cirithUngolArrivals,...osgiliathArrivals];
+const deckArrivals=[...ereborArrivals,...breeArrivals,...weathertopArrivals,...fangornArrivals,...cirithUngolArrivals,...osgiliathArrivals,...morgulArrivals];
 export function teleportDestinations(world: TeleportWorld): TeleportDestination[] {
   const destinations: TeleportDestination[] = [];
   const add = (destination: TeleportDestination) => {

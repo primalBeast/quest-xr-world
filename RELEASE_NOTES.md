@@ -1,3 +1,9 @@
+## v0.6.42 — 2027-01-01
+
+- Added Minas Morgul to Middle-earth. Teleport to **Minas Morgul** or **Morgul Bridge**, cross the Morgulduin and follow the switchbacks past the marching column to the west gate.
+- Open the gate in desktop or VR Play and climb the terraces to the turning tower. Green lamps light the way, and the crown sends a signal into the clouds every 78 seconds.
+- The bridge, ascent, gate and tower share the existing damage and restoration system. Collapsed sections lose their lights, collision and walking surfaces.
+
 ## v0.6.41 — 2027-01-01
 
 - Added Osgiliath on both banks of the Anduin in Middle-earth. Teleport to **Osgiliath** for the western ruins or **Osgiliath Bridge** for the east square. Explore the surviving bridge approaches, quays and arcades, then climb into the Tower of the Stone beneath its shattered dome. Cool river haze separates the pale arcades and broken bridge houses from the mountains beyond.

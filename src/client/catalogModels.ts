@@ -1,3 +1,5 @@
+import { morgulSite } from "../shared/minasMorgul.ts";
+import { morgulModel } from "./minasMorgulModels.ts";
 import { osgiliathModel } from "./osgiliathModels.ts";
 import { osgiliathSite } from "../shared/osgiliath.ts";
 import { cirithUngolModel } from "./cirithUngolModels.ts";
@@ -50,7 +52,8 @@ function fixedLandmark(id:string){
   return {root,tick:(...args:Parameters<Tick>)=>{
     if(!tick){
       const site=osgiliathSite(id,root.userData.objectId);
-      tick=site ? osgiliathModel(site,root) : cirithUngolModel(id,root).tick;
+      const morgul=morgulSite(id,root.userData.objectId);
+      tick=morgul ? morgulModel(morgul,root) : site ? osgiliathModel(site,root) : cirithUngolModel(id,root).tick;
       root.userData.syncPosts(mask);
     }
     tick(...args);
@@ -58,7 +61,7 @@ function fixedLandmark(id:string){
 }
 
 export function catalogModel(id:string) {
-  const fortress=cirithUngolSite(id) || osgiliathSite(id) ? fixedLandmark : fangornSite(id) ? fangornModel : weathertopSite(id) ? weathertopModel : breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
+  const fortress=cirithUngolSite(id) || osgiliathSite(id) || morgulSite(id) ? fixedLandmark : fangornSite(id) ? fangornModel : weathertopSite(id) ? weathertopModel : breeSite(id) ? breeModel : id==="erebor-smaug" ? smaugModel : ereborSite(id) ? ereborModel : minasTirithSite(id) ? minasTirithModel : rivendellSite(id) ? rivendellModel : blackGateSite(id) ? blackGateModel : baradDurSite(id) ? baradDurModel : isengardSite(id) ? isengardModel : helmsSite(id) ? helmsDeepModel : undefined;
   if(fortress){
     const {root,tick}=fortress(id);
     modelTicks.set(root,tick);

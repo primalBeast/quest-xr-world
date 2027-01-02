@@ -8,7 +8,7 @@ export function nightGlow(sunAltitudeDeg:number){
 export { REAL_LIGHT_BUDGET };
 
 type Pane={x:number,y:number,z:number,nx:number,nz:number};
-type Source={key:string,position:T.Vector3,normal:T.Vector3,flame:boolean,phase:number,score:number};
+type Source={key:string,position:T.Vector3,normal:T.Vector3,flame:boolean,green:boolean,phase:number,score:number};
 type Height=(x:number,z:number)=>number;
 const capacity=384;
 
@@ -22,14 +22,15 @@ function glowBatch(halo:boolean){
     uniforms:{glow:{value:0},time:{value:0}},
     vertexShader:`
       varying vec2 delta;
-      varying float power;
+      varying float power,green;
       uniform float time;
       ${halo?"":"attribute vec3 row0,row1,row2;"}
       void main(){
         delta=uv*2.-1.;
         power=instanceColor.r;
         float phase=instanceColor.g;
-        float flicker=1.+instanceColor.b*(.045*sin(time*5.1+phase)+.025*sin(time*8.7+phase*2.3));
+        green=step(instanceColor.b,-.5);
+        float flicker=1.+abs(instanceColor.b)*(.045*sin(time*5.1+phase)+.025*sin(time*8.7+phase*2.3));
         power*=flicker;
         ${halo?`
           vec4 p=modelViewMatrix*instanceMatrix[3];
@@ -45,11 +46,11 @@ function glowBatch(halo:boolean){
       }`,
     fragmentShader:`
       varying vec2 delta;
-      varying float power;
+      varying float power,green;
       uniform float glow;
       void main(){
         float falloff=max(0.,1.-length(delta));
-        gl_FragColor=vec4(1.,.54,.21,glow*power*falloff*falloff*falloff);
+        gl_FragColor=vec4(mix(vec3(1.,.54,.21),vec3(.32,1.,.55),green),glow*power*falloff*falloff*falloff);
       }`
   });
   const mesh=new T.InstancedMesh(geometry,material,halo?capacity:capacity*2);
@@ -87,14 +88,15 @@ export class ShireLighting {
     let count=0;
     this.dirty ||= terrainDirty || origin.x!==this.origin.x || origin.z!==this.origin.y;
     this.origin.set(origin.x,origin.z);
-    const add=(matrix:T.Matrix4,local:{x:number;y:number;z:number;nx:number;nz:number},flame:boolean)=>{
-      const source=this.sources[count]??={key:"",position:new T.Vector3(),normal:new T.Vector3(),phase:0,score:0,flame};
+    const add=(matrix:T.Matrix4,local:{x:number;y:number;z:number;nx:number;nz:number;green?:boolean},flame:boolean)=>{
+      const source=this.sources[count]??={key:"",position:new T.Vector3(),normal:new T.Vector3(),phase:0,score:0,green:false,flame};
       const {position:p,normal:n}=source;
       const {x,y,z}=p;
       p.set(local.x,local.y,local.z).applyMatrix4(matrix);
       n.set(local.nx,0,local.nz).transformDirection(matrix);
-      if(x!==p.x || y!==p.y || z!==p.z || source.flame!==flame)this.dirty=true;
+      if(x!==p.x || y!==p.y || z!==p.z || source.flame!==flame || source.green!==!!local.green)this.dirty=true;
       source.flame=flame;
+      source.green=!!local.green;
       source.phase=((p.x+origin.x)*2.21+(p.z+origin.z)*3.71+p.y)%6.283;
       source.key=`${Math.round(p.x*4)}:${Math.round(p.y*4)}:${Math.round(p.z*4)}`;
       count++;
@@ -163,13 +165,14 @@ export class ShireLighting {
       const s=slot.key?byKey.get(slot.key):undefined;
       const held=Boolean(s && wanted.has(slot.key));
       const f=s?1+.045*Math.sin(time*5.1+s.phase)+.025*Math.sin(time*8.7+s.phase*2.3):1;
-      const target=held && s?glow*(s.flame?32*f:10):0;
+      const target=held && s?glow*(s.green?21*f:s.flame?32*f:10):0;
       slot.intensity=stepNightLight(slot.intensity,target,dt||1/60);
       if(!s || slot.intensity<=0.02 && !held){
         light.intensity=0;
         if(!held)slot.key="";
         continue;
       }
+      light.color.setHex(s.green?0x78eea4:0xffb46b);
       light.position.copy(s.position).addScaledVector(s.normal,.52);
       light.intensity=slot.intensity;
     }
@@ -186,9 +189,9 @@ export class ShireLighting {
     const matrix=new T.Matrix4(),centre=new T.Vector3(),params=new T.Color();
     pools.count=halos.count=0;
     const rows=[0,1,2].map(i=>pools.geometry.getAttribute("row"+i) as T.InstancedBufferAttribute);
-    for(const {position:p,normal:n,flame,phase} of this.visibleSources){
-      // Pack brightness, phase and flame flag into the instance colour attribute.
-      params.setRGB(flame?.67:.38,phase,+flame);
+    for(const {position:p,normal:n,flame,green,phase} of this.visibleSources){
+      // Pack brightness, phase and signed flame flag (negative for green) into the instance colour attribute.
+      params.setRGB(flame?.67:.38,phase,green?-1:+flame);
       centre.copy(p).addScaledVector(n,.14);
       const size=flame?2.8:3.1;
       halos.setMatrixAt(halos.count,matrix.makeScale(size,size,size).setPosition(centre));

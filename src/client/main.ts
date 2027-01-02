@@ -1,3 +1,5 @@
+import { morgulMist } from "./minasMorgulMaterials.ts";
+import { gate as morgulGate, morgulArrivals, morgulSite } from "../shared/minasMorgul.ts";
 import { night as isengardNight, forgeHeat, pitHeat } from "./isengardLighting.ts";
 import { fortressSite } from "../shared/fortress.ts";
 import { ShireGandalf } from "./shireGandalf.ts";
@@ -395,6 +397,7 @@ function sceneViews(): SceneObjectView[] {
 
 function placeMesh(object: WorldObject, mesh: THREE.Object3D, base=origin) {
   mesh.userData.objectId = object.id;
+  if(object.id===morgulGate)mesh.userData.gateOpen=object.props.open!==false;
   mesh.userData.lane = object.templateId.startsWith("cafe-");
   if (object.templateId==="village-grey") {
     const patrol=alienRuns(object) && object.position.y<=meshHeightAt(object.position.x,object.position.z)+.35;
@@ -614,6 +617,7 @@ function applyState(next: WorldState, paths?: WaterPath[], hot = false, respawn=
     for (const o of next.objects) {
       const prior=old.get(o.id);
       if (hot && prior && !o.props.destroyed && !villageOnly(o) && ((o.id===runnerId && onRoute(prior.position)!==onRoute(o.position)) ||
+          (o.id===morgulGate && prior.props.open!==o.props.open) ||
           prior.props.lean !== o.props.lean ||
           prior.rotation.x !== o.rotation.x || prior.rotation.y !== o.rotation.y ||
           prior.rotation.z !== o.rotation.z || prior.rotation.w !== o.rotation.w)) {
@@ -763,7 +767,8 @@ function applyEnvironment(lightning = 0) {
   scene.environmentIntensity = snap.environment;
   const shire=onIsland() && island?.grid.shire
     ? 1-THREE.MathUtils.smoothstep(Math.hypot(player.x-shireArrival.x,player.z-shireArrival.z),102,158) : 0;
-  anduinMist.value=onIsland() && island?.grid.shire ? riverMist(player.x,player.z) : 0;
+  const vale=onIsland() && island?.grid.shire ? morgulMist(player.x,player.z) : 0;
+  anduinMist.value=onIsland() && island?.grid.shire ? Math.max(riverMist(player.x,player.z),vale) : 0;
   const overcast=anduinMist.value*snap.daylight;
   hemi.intensity = snap.ambient+shire*snap.daylight*1.18+overcast*1.52;
   keyLight.intensity*=1-.26*overcast;
@@ -816,6 +821,14 @@ function applyEnvironment(lightning = 0) {
     top.uniforms.bottom.value.lerp(smoke,ash*.93);
     top.uniforms.horizon.value.lerp(smoke,ash*.93);
     top.uniforms.top.value.lerp(smoke,ash*.93);
+  }
+  if(vale){
+    const haze=ashTint.set(0x153137).lerp(smoke.set(0x647882),snap.daylight);
+    fog.color.lerp(haze,vale*.88);
+    fog.density+=vale*.0029;
+    top.uniforms.horizon.value.lerp(haze,vale*.85);
+    top.uniforms.top.value.lerp(haze,vale*.8);
+    hemi.intensity*=1-.28*vale*snap.daylight;
   }
   outdoorLight.key=keyLight.intensity;
   outdoorLight.fill=fillLight.intensity;
@@ -1859,6 +1872,10 @@ function teleportToPlace(id: string) {
   const destination = teleportDestinations(input).find((place) => place.id === id);
   if (!destination) return;
   const pose = resolveTeleport(destination, input);
+  if(state.biomeRules.preset==="middle-earth" && morgulArrivals.some(a=>a.id===id)){
+    player.y=pose.y;
+    if(!renderer.xr.isPresenting)player.pitch=id==="minas-morgul"?.39:.36;
+  }
   teleportTo(pose.x, pose.z, pose.yaw);
   setStatus("Teleported to " + destination.name);
 }
@@ -2128,7 +2145,7 @@ async function interactPlay(event: PointerEvent) {
   const object = state.objects.find((item) => item.id === id);
   if (!object) return;
   await audio.unlock();
-  if (object.templateId === "door") {
+  if (object.templateId === "door" || morgulSite(object.templateId,id)?.id===morgulGate) {
     await api("/api/objects/update", { id, patch: { props: { ...object.props, open: !object.props.open } } });
     audio.ping(object.position.x, object.position.y, object.position.z, 220);
   } else if (object.templateId === "switch" || object.templateId === "lantern") {
@@ -3372,7 +3389,7 @@ const xrSystem = createXrSystem({
   playInteract: async (id) => {
     const object = state?.objects.find((item) => item.id === id);
     if (!object) return;
-    if (object.templateId === "door") {
+    if (object.templateId === "door" || morgulSite(object.templateId,id)?.id===morgulGate) {
       await api("/api/objects/update", { id, patch: { props: { ...object.props, open: !object.props.open } } });
     } else if (object.templateId === "switch" || object.templateId === "lantern") {
       const lantern = state?.objects.find((item) => item.templateId === "lantern");

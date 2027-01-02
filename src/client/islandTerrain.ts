@@ -1,3 +1,4 @@
+import { valeSurface, valeRock } from "./minasMorgulMaterials.ts";
 import { anduinMist, osgiliathSurface } from "./osgiliathMaterials.ts";
 import { portalCuts } from "./cirithUngolMaterials.ts";
 import { forestCover, trailDistance, woodland } from "../shared/fangorn.ts";
@@ -411,6 +412,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       `:""}
       ${shire?portalCuts:""}
       ${shire?osgiliathSurface:""}
+      ${shire?valeSurface:""}
       ${shire?forestSurface:""}
       diffuseColor.rgb=diffuseColor.rgb*(1.-painted.a)+painted.rgb;
       if(closeUp>0. || midDetail>0.) detail=(1.-ashPlain)*(closeUp*(pasture>.5 ? meadow(village*6.)+.55*meadow(village*23.) : grain(ground*2.)+.45*grain(ground*13.))+midDetail*(.7*grain(terrainPoint.xz*.55)+.35*grain(terrainPoint.xz*2.4)));
@@ -426,7 +428,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
       ${shire?"outgoingLight+=diffuseColor.rgb*woodland.x*.19*(1.-night); outgoingLight=mix(outgoingLight,vec3(.097,.116,.092)*(1.-.86*night),forestMist*woodland.x*.83*smoothstep(12.,83.,distanceM));":""}
       ${shire?`
         // Lift the steep valley walls into the skylight beyond the quays.
-        float vapour=anduinMist*smoothstep(15.,155.,distanceM);
+        float vapour=anduinMist*(1.-.94*vale)*smoothstep(15.,155.,distanceM);
         float ridges=clamp(dot(diffuseColor.rgb,vec3(.9,1.6,.8)),.02,.65);
         outgoingLight=mix(outgoingLight,vec3(.29,.36,.42)*(.64+ridges)*(1.-.95*night),.59*vapour);
         if(shadow>0.){
@@ -437,6 +439,7 @@ function surface(map:T.Texture,baked:T.Texture,ao:T.Texture,size:number,cliff:T.
           outgoingLight=mix(outgoingLight,twilight+.14*outgoingLight,shadow);
         }
       `:""}
+      ${shire?"outgoingLight+=vale*night*vec3(.011,.024,.026)*(.5+diffuseColor.g*5.);":""}
       outgoingLight+=strikeLight*${shire?"(1.-.92*shadow)*":""}vec3(1.,.69,.43)*(.13+3.4*diffuseColor.rgb);
       #include <opaque_fragment>
     `).replace("#include <roughnessmap_fragment>",`
@@ -472,6 +475,7 @@ export async function prepareIsland(cliff:T.Texture,groundFlash:T.Uniform<T.Vect
     })
   ] as const);
   const water=buildHydrology(data.water);
+  if(data.grid.shire)valeRock.value=cliff;
   const terrain=new IslandTerrain(data.grid,surface(map,normal,ao,data.grid.size,cliff,data.grid.shire,groundFlash));
   installIsland(data);
   return {terrain,water};

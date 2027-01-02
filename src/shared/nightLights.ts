@@ -8,6 +8,7 @@ export type NightLight = {
   nx: number;
   nz: number;
   flame: boolean;
+  green?: boolean;
 };
 
 export const NIGHT_LIGHT_PLACES = [
@@ -18,6 +19,7 @@ export const NIGHT_LIGHT_PLACES = [
   "rivendell",
   "minas-tirith",
   "osgiliath",
+  "minas-morgul",
   "helms-deep",
   "isengard",
   "erebor",

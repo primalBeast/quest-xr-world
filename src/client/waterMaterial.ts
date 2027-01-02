@@ -72,7 +72,8 @@ export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMateri
         vec3 color=mix(water,reflection,.09+.77*fresnel);
         float opacity=.96;
         #ifdef DEEPING_STREAM
-          if(anduinMist>0.){
+          float vale=1.-smoothstep(58.,153.,length(sea-vec2(2920.,3430.)));
+          if(max(anduinMist,vale)>0.){
             // Carry the valley haze up the Morgulduin as well as along the
             // Anduin. Fade the reflection with distance on the uphill reach.
             float distanceM=length(cameraPosition-vWorld);
@@ -82,10 +83,21 @@ export function makeOceanMaterial(sky: THREE.ShaderMaterial): THREE.ShaderMateri
             vec2 reach=abs(sea-vec2(2473.,3640.));
             float shade=(1.-smoothstep(6.,13.,reach.y))*smoothstep(21.,30.,reach.x);
             channel*=1.-shade*.49;
+            if(vale>0.){
+              vec2 flow=sea*vec2(.073,.16)+vec2(uTime*.09,0.);
+              float whirl=texture2D(field,flow+.06*swell).g;
+              float curl=texture2D(field,flow*3.7+.17*whirl).r;
+              channel=mix(channel,vec3(.013,.039,.037)*(.32+daylight)*(.46+whirl+curl*curl)
+                +vec3(.032,.123,.076)*pow(eddies,3.),vale);
+              // Short, broken runs of foam on the steep descent from the spring.
+              float rapids=smoothstep(.61,.97,.59*whirl+.41*curl+.12*ripple.y+.09*swell.x);
+              channel+=vale*vec3(.16,.25,.24)*(.12+daylight)*rapids;
+              reflection*=1.-.84*vale;
+            }
             channel=mix(channel,reflection,.025+(.06+.19*eddies)*fresnel);
-            channel=mix(channel,vec3(.205,.255,.31)*light,smoothstep(65.,255.,distanceM)*.93);
+            channel=mix(channel,vec3(.205,.255,.31)*light,smoothstep(65.,255.,distanceM)*(.93-.71*vale));
             channel=mix(channel,horizon,smoothstep(200.,880.,distanceM));
-            color=mix(color,channel,anduinMist);
+            color=mix(color,channel,max(anduinMist,vale));
           }
           // Sheltered Entwash bend. Leave a little moving sky in the troughs.
           float wash=1.-smoothstep(132.,210.,length(sea-vec2(-581.,1304.)));
